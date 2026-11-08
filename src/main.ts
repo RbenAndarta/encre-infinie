@@ -10,6 +10,7 @@ import {
   MeshSimple,
   Rectangle,
   RenderTexture,
+  Sprite,
   State,
   Texture,
   TexturePool,
@@ -607,7 +608,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, coinsImage, texelEn, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { ATTENUATION, COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, fournirPapierImages, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type EntreeResidence, type MoteurTeleversement, type PosteImage } from './images/rendu'
+import { ATTENUATION, COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, fournirPapierImages, rendreEtatRenderer, rendreEtatTextures, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type EntreeResidence, type MoteurTeleversement, type PosteImage } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -986,7 +987,11 @@ function attraperFrame(e: unknown): void {
   filet.n++
   filet.serie = filet.image ? 0 : filet.serie + 1
   try {
-    app.renderer.resetState()
+    // Par `rendreEtatRenderer`, jamais nu (A100) : la frame a pu lever en plein
+    // composite, une cible restée liée sur une unité ≥ 1. (`sabotageImage` est
+    // déclaré plus bas, mais aucun `await` ne l'en sépare : aucune frame ne
+    // tourne avant sa déclaration.)
+    rendreEtatRenderer(app.renderer as unknown as MoteurTeleversement & { resetState(): void }, sabotageImage.filetSansLiaisons)
   } catch {
     // Renderer détruit : il n'y a plus d'état à resynchroniser.
   }
@@ -1727,6 +1732,10 @@ const sabotageImage = {
   allouerEnTrait: false,
   /** Garde T3b, m2 : le remplissage d'une empreinte morte n'est pas abandonné. */
   garderMortes: false,
+  /** A100 : après le GL brut de la résidence, seule l'unité 0 est rendue à la texture vide. */
+  etatTexturesUniteZero: false,
+  /** Garde A100 : le filet du ticker remet le renderer à neuf sans rendre les unités. */
+  filetSansLiaisons: false,
   /** Garde T3b, passe 2 : l'abandon fait dans la tâche même de la mort (m2 v1). */
   abandonImmediat: false,
   /** Garde T3b, passe 2 : la capture ne demande pas la vignette d'une image absente. */
@@ -42585,6 +42594,57 @@ app.ticker.add(
     couvertureVol: tiles.couvertureVol,
   }),
   strokes,
+  /**
+   * LE BANC DES LIAISONS DE TEXTURES (A100) : une cible de rendu liée par Pixi sur
+   * l'unité 8, puis l'état rendu à Pixi après le GL brut de la résidence
+   * (`rendreEtatTextures`) ou par le filet du ticker (`chemin` = 'filet',
+   * `rendreEtatRenderer`) — rend les unités où le GL ne lie PAS ce que le cache
+   * de Pixi croit, et l'erreur GL d'un rendu DANS cette cible (1282 : la boucle
+   * de rétroaction). L'état est rendu sain avant de sortir.
+   */
+  liaisonsTextures: (chemin: 'residence' | 'filet' = 'residence') => {
+    type Tex = { bind(t: Texture, u: number): void; getGlSource(s: Texture['source']): { texture: WebGLTexture }; _boundTextures: (Texture['source'] | null)[] }
+    const r = app.renderer as unknown as MoteurTeleversement & { texture: Tex }
+    const gl = r.gl
+    const rt = RenderTexture.create({ width: 4, height: 4 })
+    try {
+      r.texture.bind(rt, 8)
+      // Comme la résidence avant son GL brut (bandes, mipmaps, pose d'export) —
+      // ou le filet du ticker après une frame qui a levé (le MÊME appel que
+      // `attraperFrame`, sans ses compteurs ni son bandeau).
+      gl.activeTexture(gl.TEXTURE0)
+      if (chemin === 'filet') rendreEtatRenderer(r as unknown as MoteurTeleversement & { resetState(): void }, sabotageImage.filetSansLiaisons)
+      else rendreEtatTextures(r, sabotageImage.etatTexturesUniteZero)
+      const cache = r.texture._boundTextures
+      const incoherentes: number[] = []
+      for (let u = 0; u < cache.length; u++) {
+        gl.activeTexture(gl.TEXTURE0 + u)
+        const lie = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null
+        const s = cache[u]
+        if (lie !== (s ? r.texture.getGlSource(s).texture : null)) incoherentes.push(u)
+      }
+      while (gl.getError() !== gl.NO_ERROR) {
+        // vidée : on ne lit que l'erreur du rendu qui suit
+      }
+      const spr = new Sprite(Texture.WHITE)
+      spr.width = 4
+      spr.height = 4
+      app.renderer.render({ container: spr, target: rt, clear: true })
+      const erreurGl = gl.getError()
+      spr.destroy()
+      // Coût CPU d'un rendu d'état (µs, moyenne de 200), toutes unités vs unité 0 seule.
+      const cout = (zero: boolean): number => {
+        const t0 = performance.now()
+        for (let i = 0; i < 200; i++) rendreEtatTextures(r, zero)
+        return Math.round(((performance.now() - t0) / 200) * 1000 * 10) / 10
+      }
+      const coutUs = { toutes: cout(false), zero: cout(true) }
+      return { unites: cache.length, incoherentes, erreurGl, coutUs }
+    } finally {
+      rendreEtatTextures(r, false)
+      rt.destroy(true)
+    }
+  },
   /** LE FILET DU TICKER (A57), lu par les bancs : exceptions attrapées, série
    * sans image, ralenti, bandeau tel qu'on le VOIT (attribut `hidden`). */
   filet: () => ({

@@ -55,8 +55,12 @@
  * Témoin : `ENCRE_URL_TEMOIN` (c95eeff, sans T4) — phases 1 à 4 y sont jouées et
  * doivent y être ROUGES (la photo disparaît en vue dense).
  *
+ * A100 : aucune « boucle de rétroaction » GL de toute la séance (console, tout type —
+ * Chrome les écrit en avertissement) ; `LOINTAIN_FREIN=6` freine le CPU (CDP) dès le
+ * document posé : la charge sous laquelle la vue proche restait papier.
+ *
  * Usage : ENCRE_URL=http://127.0.0.1:PORT/ [ENCRE_URL_TEMOIN=…] [PEINTURE_N=24000]
- *         [LOINTAIN_QUERY='?seed=1&legacy=1'] node bancs/banc-image-lointain.mjs
+ *         [LOINTAIN_QUERY='?seed=1&legacy=1'] [LOINTAIN_FREIN=6] node bancs/banc-image-lointain.mjs
  */
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, reglerTaille } from './pilote.mjs'
@@ -64,6 +68,7 @@ import { png } from './images-synthetiques.mjs'
 
 const URL_TESTE = process.env.ENCRE_URL
 const URL_TEMOIN = process.env.ENCRE_URL_TEMOIN ?? null
+const FREIN = Number(process.env.LOINTAIN_FREIN ?? 0)
 if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE) || (URL_TEMOIN && /:(5173|4180)\b/.test(URL_TEMOIN))) {
   console.error('banc:image-lointain — ENCRE_URL requis, jamais 5173 ni 4180')
   process.exit(2)
@@ -925,6 +930,8 @@ async function jouerSur(j, base, tag, complet) {
   const { page, cdp } = s
   const consoleErreurs = []
   page.on('console', (m) => { if (m.type() === 'error') consoleErreurs.push(m.text()) })
+  const boucles = []
+  page.on('console', (m) => { if (/feedback loop/i.test(m.text())) boucles.push(m.text()) })
   if (process.env.ENCRE_LIVE === '1') page.on('pageerror', (e) => console.error('PAGEERROR', (e.stack || String(e)).split('\n').slice(0, 6).join(' ⏎ ')))
   try {
     await moniteur(page)
@@ -936,6 +943,7 @@ async function jouerSur(j, base, tag, complet) {
       L.traits >= N && L.images === 4 && L.niveauD === 0 && L.bandes.length === 1 && L.bandes[0].order > L.ordreA && L.verrous.length >= 1 &&
         ecartMax(rgbDe(L.verrous[0].color), VIOLET) > 40 && ecartMax(rgbDe(L.verrous[0].color), rgbDe(C.rouge)) > 40 && L.ecrete && L.base === sc.ids.baseB && sc.modeGomme === 'pixel')
     if (L.verrous.length >= 1) ATTENDU.verrouC = rgbDe(L.verrous[0].color)
+    if (FREIN > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: FREIN })
     const filet = async (quoi) => {
       const f = await page.evaluate(() => window.__encre.filet())
       j.cas(`${tag} · ${quoi} : aucune exception dans une frame (filet du ticker)`, '0', `${f.n}${f.dernier ? ' · ' + f.dernier : ''}`, f.n === 0)
@@ -955,6 +963,7 @@ async function jouerSur(j, base, tag, complet) {
       await filet('6')
     }
   } finally {
+    j.cas(`${tag} · A100 · GL : aucune boucle de rétroaction cible ↔ texture liée${FREIN > 1 ? ` (CPU freiné ×${FREIN})` : ''}`, '0', boucles.length ? `${boucles.length} · ${boucles[0].slice(0, 140)}` : '0', boucles.length === 0)
     if (complet) j.cas(`${tag} · console sans erreur`, '0', consoleErreurs.length ? consoleErreurs.slice(0, 3).join(' | ') : '0', consoleErreurs.length === 0)
     await s.fermer()
   }

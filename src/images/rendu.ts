@@ -583,6 +583,8 @@ export interface SabotageResidence {
   readonly allouerEnTrait: boolean
   /** Garde T3b, m2 : le remplissage d'une empreinte MORTE n'est pas abandonné. */
   readonly garderMortes: boolean
+  /** A100 : après le GL brut, seule l'unité 0 est rendue à la texture vide. */
+  readonly etatTexturesUniteZero: boolean
 }
 
 export interface NiveauImage {
@@ -1314,13 +1316,9 @@ export class ResidenceImages {
     if (t.ligne >= t.lh && !this.sabotage.garderCopieCpu) t.rgba = null
   }
 
-  /** L'unité 0 rendue à la texture vide de Pixi, puis le cache de liaisons de
-   * Pixi vidé (`GlTextureSystem.resetState` : il reliera tout ce qu'il dessine au
-   * lieu de croire ses liaisons en place, et remet l'envoi non prémultiplié). */
+  /** L'état de textures rendu à Pixi après notre GL brut (`rendreEtatTextures`). */
   private rendreEtatTextures(m: MoteurTeleversement): void {
-    const gl = m.gl
-    gl.bindTexture(gl.TEXTURE_2D, m.texture.getGlSource(Texture.EMPTY.source).texture)
-    m.texture.resetState()
+    rendreEtatTextures(m, this.sabotage.etatTexturesUniteZero)
   }
 
   private noterPic(): void {
@@ -1553,6 +1551,62 @@ export class ResidenceImages {
       budget: this.budget, octetsCpu, frame: this.frame, niveaux,
     }
   }
+}
+
+/** Unités de texture des fragments (`MAX_TEXTURE_IMAGE_UNITS`), lue une fois : Pixi
+ * ne lie jamais au-delà (son lot en prend au plus autant). */
+let unitesTextures = 0
+
+/** TOUTES les unités liées à la texture vide de Pixi, de la plus haute à 0 :
+ * l'unité active en sortant est 0. Voir `rendreEtatTextures`. */
+function lierVideToutesUnites(m: MoteurTeleversement): void {
+  const gl = m.gl
+  const vide = m.texture.getGlSource(Texture.EMPTY.source).texture
+  if (unitesTextures === 0) unitesTextures = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number
+  for (let u = unitesTextures - 1; u >= 0; u--) {
+    gl.activeTexture(gl.TEXTURE0 + u)
+    gl.bindTexture(gl.TEXTURE_2D, vide)
+  }
+}
+
+/**
+ * L'ÉTAT DE TEXTURES RENDU À PIXI APRÈS NOTRE GL BRUT (bandes, mipmaps, pose
+ * d'export) : TOUTES les unités rendues à la texture vide de Pixi, puis le cache
+ * de liaisons de Pixi vidé (`GlTextureSystem.resetState`, qui remet aussi l'envoi
+ * non prémultiplié).
+ *
+ * ⚠️ TOUTES, et non la seule unité 0 (A100) : `resetState` DÉCLARE chaque unité
+ * liée à la texture vide sans l'y lier. Une cible de rendu (le calque composé)
+ * restée liée sur une unité ≥ 1 y restait, invisible pour Pixi — qui ne la
+ * déliait donc plus avant de dessiner DEDANS ; le programme du lot, qui
+ * échantillonne toutes ses unités, formait alors une boucle de rétroaction
+ * (« Feedback loop formed between Framebuffer and active Texture »), le dessin
+ * était rejeté, et la vue proche restait papier tant que la liaison durait (plus
+ * de 60 s sous charge). Ici le GL et le cache de Pixi disent la même chose.
+ * RÈGLE (garde A100) : tout `resetState` qui touche les textures passe par ici ou
+ * par `rendreEtatRenderer` — jamais nu.
+ * Coût : 2 appels GL par unité (16 au banc headless), par bande — hors du geste.
+ * Exportée pour le banc des liaisons (`banc:liaisons-textures`).
+ */
+export function rendreEtatTextures(m: MoteurTeleversement, uniteZeroSeule: boolean): void {
+  if (uniteZeroSeule) {
+    // Contre-preuve : l'ancien rendu d'état, unité active (0) seule.
+    const gl = m.gl
+    gl.bindTexture(gl.TEXTURE_2D, m.texture.getGlSource(Texture.EMPTY.source).texture)
+  } else lierVideToutesUnites(m)
+  m.texture.resetState()
+}
+
+/**
+ * LE RENDERER ENTIER REMIS À NEUF (`renderer.resetState`, le filet du ticker après
+ * une frame qui a levé) — même règle : les unités d'abord rendues à la texture
+ * vide. Une frame interrompue en plein composite laisse justement une cible liée
+ * sur une unité ≥ 1 ; le `resetState` nu du filet fabriquait alors A100.
+ * `sansLiaisons` : la contre-preuve (l'ancien filet).
+ */
+export function rendreEtatRenderer(m: MoteurTeleversement & { resetState(): void }, sansLiaisons: boolean): void {
+  if (!sansLiaisons) lierVideToutesUnites(m)
+  m.resetState()
 }
 
 /** Octets GPU d'un niveau RGBA8 et de ses mipmaps (×4/3). */
