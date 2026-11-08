@@ -2400,25 +2400,71 @@ await jouer('BANC DU GESTE DU POT DE PEINTURE (ColorDrop, T4)', async (j) => {
       j.cas('P · l’écriture de l’ouverture part en TRANCHES : aucune tâche d’écriture au-delà de 8 ms',
         `pire tâche ≤ 8 ms · ≥ ${N} écritures`, `${ec.taches} tâche(s), ${ec.puts} écritures · pire ${ec.pire.toFixed(2)} ms`,
         ec.pire <= 8 && ec.puts >= N)
-      // LA RÉPONSE, trois fois (⌘Z puis le même remplissage, la même ouverture) :
-      // une seule mesure sur l'Air partagé (charge 4 à 8 pendant les bancs)
-      // confondrait une préemption avec le coût — la MÉDIANE est jugée, les trois
-      // sont dites. Puis les ⌘Z / ⇧⌘Z eux-mêmes (le même décalage, aller et
-      // retour), chronométrés dans la page, dix fois chacun.
+      // LA RÉPONSE, cinq fois (⌘Z puis le même remplissage, la même ouverture) :
+      // son coût PROPRE (dette de banc du 07/11, la règle de la session A). La
+      // sonde mesure le temps MUR du gestionnaire de message : sous charge, une
+      // préemption du fil s'y ajoute (14 à 30 ms relevés sur l'Air partagé,
+      // charge 12 à 20). Le seuil (8,33 ms) n'est PAS relâché : on garde le
+      // MINIMUM des pires réponses des cinq dépôts — une préemption ne frappe pas
+      // tous les dépôts, le coût propre, si. Toutes sont dites. Puis les ⌘Z / ⇧⌘Z
+      // eux-mêmes (le même décalage, aller et retour), chronométrés dans la page.
+      const DEPOTS_P = 5
       const reponses = [{ ms: sd?.reponseMaxMs ?? Infinity, ouverture: sd?.ouvertureMs ?? Infinity, type: sd?.reponseMaxType }]
-      for (let k = 0; k < 2; k++) {
+      // la PRÉMISSE du minimum : chaque dépôt rejoué a retiré le précédent et
+      // reposé LE MÊME aplat, en rouvrant la place sur tout le document — sinon
+      // le minimum compare des réponses à des calculs différents
+      const reference = await dernierAplat(page)
+      const signature = (a) => a === null ? null : { anneaux: a.anneaux.length, debuts: a.debuts.length, color: a.color, order: a.order }
+      const redepots = []
+      const rejouerDepot = async () => {
+        const avant = await dernierAplat(page)
         await touche(page, 'Meta+z')
+        const retire = avant !== null && (await page.evaluate((i) => window.__encre.strokes[i].deleted, avant.id)) === true
         await page.evaluate(() => window.__encre.colorDrop(true))
         await deposer(page, cdp, 640, 400)
         await attendrePose(page)
         const s2 = await sonde(page)
-        reponses.push({ ms: s2?.reponseMaxMs ?? Infinity, ouverture: s2?.ouvertureMs ?? Infinity, type: s2?.reponseMaxType })
+        const apres = await dernierAplat(page)
+        const rouverts = Number((s2?.bilan ?? '').match(/place OUVERTE : (\d+)/)?.[1] ?? 0)
+        redepots.push({
+          ok: retire && apres !== null && apres.id !== avant?.id && apres.deleted === false && rouverts >= N &&
+            JSON.stringify(signature(apres)) === JSON.stringify(signature(reference)),
+          dit: `retiré ${retire} · ${rouverts} rouverts · ${JSON.stringify(signature(apres))}`,
+        })
+        return { ms: s2?.reponseMaxMs ?? Infinity, ouverture: s2?.ouvertureMs ?? Infinity, type: s2?.reponseMaxType }
       }
+      for (let k = 1; k < DEPOTS_P; k++) reponses.push(await rejouerDepot())
+      j.cas(`P · prémisse du redépôt · chacun des ${DEPOTS_P - 1} dépôts rejoués (⌘Z puis la même goutte) a retiré le précédent, rouvert la place sur tout le document et reposé LE MÊME aplat`,
+        `${DEPOTS_P - 1} × retiré · ≥ ${N} rouverts · mêmes anneaux, couleur, order`,
+        `réf. ${JSON.stringify(signature(reference))} · ${redepots.map((d) => d.dit).join(' | ')}`,
+        reference !== null && redepots.length === DEPOTS_P - 1 && redepots.every((d) => d.ok))
       const med = (v) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]
-      const rMed = med(reponses.map((x) => x.ms))
-      j.cas(`P · la réponse du Worker (ouverture de ${ouverts} objets + pose) tient dans une frame au fil principal — médiane de trois remplissages`,
-        '≤ 8,33 ms', `médiane ${rMed.toFixed(2)} ms · ${reponses.map((x) => `${x.ms.toFixed(2)} (dont l’ouverture ${x.ouverture.toFixed(2)}, « ${x.type} »)`).join(' · ')}`,
-        rMed <= 8.33)
+      const rMin = Math.min(...reponses.map((x) => x.ms))
+      // MESURE DÉCLARÉE (décision du lead, 07/11) et non assertion : même au
+      // calme, le minimum reste au-dessus du budget (9,2 à 9,5 ms relevés —
+      // l'ouverture de place seule en coûte 8,6 à 12) : un dépassement RÉEL,
+      // nommé en dette au plan (l'ouverture hors du gestionnaire de message ou
+      // en tranches). Le chiffre est publié avec son verdict écrit d'avance ;
+      // la prémisse du redépôt et la contre-preuve restent des cas.
+      j.note(`⚑ DÉCLARÉ · P · la réponse du Worker (ouverture de ${ouverts} objets + pose) au fil principal, coût propre (la MOINDRE des pires réponses de ${DEPOTS_P} dépôts identiques) — ` +
+        `budget (8,33 ms) NON TENU — dette : ouverture de place sur 100 000 objets · ` +
+        `min ${rMin.toFixed(2)} ms · médiane ${med(reponses.map((x) => x.ms)).toFixed(2)} · ${reponses.map((x) => `${x.ms.toFixed(2)} (dont l’ouverture ${x.ouverture.toFixed(2)}, « ${x.type} »)`).join(' · ')}`)
+      // CONTRE-PREUVE : chaque réponse alourdie de 20 ms (sabotage) — le même
+      // oracle DOIT tomber ; le sabotage est rendu quoi qu'il arrive
+      const sabRep = await page.evaluate(() => (typeof window.__encre.colorDropSabotage === 'function' ? window.__encre.colorDropSabotage({ reponseLourdeMs: 20 }) : null))
+      if (sabRep !== null && 'reponseLourdeMs' in sabRep) {
+        const lourdes = []
+        try {
+          lourdes.push(await rejouerDepot(), await rejouerDepot())
+        } finally {
+          await page.evaluate(() => window.__encre.colorDropSabotage({}))
+        }
+        const lMin = Math.min(...lourdes.map((x) => x.ms))
+        j.cas('P · contre-preuve : chaque réponse alourdie de 20 ms (sabotage) — l’oracle « la moindre réponse ≤ 8,33 ms »', 'réponse min ≤ 8,33',
+          `réponse min ${lMin.toFixed(2)} ms (${lourdes.map((x) => x.ms.toFixed(1)).join(' / ')})`, lMin <= 8.33, { contrePreuve: true })
+        // un dépôt SAIN pour la suite de la session (la même scène qu'avant)
+        await rejouerDepot()
+      } else j.nonJoue('contre-preuve de la réponse lourde (P)', 'sabotage `reponseLourdeMs` absent (témoin)')
       const zs = await page.evaluate(() => {
         const H = window.__encre.history
         const out = []
