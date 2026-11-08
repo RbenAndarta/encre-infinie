@@ -27,7 +27,7 @@ de route : modules mélangés) — toujours depuis un worktree figé.
 | A4 | A39 — mesure dans le moteur, puis remède borné OU coupe exacte (R4-slots, `conception-coupe-exacte.md` § 9, tranches 1-6) — ferme aussi A84 tranche 2 | en cours (agent a39) |
 | A5 | ColorDrop T4 (patch rangé `docs/atelier/en-attente/` + 4 points de la garde) puis T5-T9 | T4 FAIT (7ea3e98), T5 (71fa102), T6a (7cacf7d) ; T6b-T6c en garde ; T7-T9 ensuite |
 | A6 | P1 — encre sous la pointe dès la 1re image | FAIT (bc4feaa) |
-| A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | |
+| A7 | Calque-image T6 transformer, T7 export, T8 calquer (référence flottante), T9 aplatir | T6, T7a, T7b-1/2 faits ; T8/T9 découpés le 08/11 : image-T8a (Désaturer / Atténuer) → image-T8c (pastille, opacité) → image-T8b (ajustements exacts) → image-T8d (fenêtre de référence, retrait de `reference.ts`) → image-T9 (Aplatir, Pixelliser) ; défauts retenus en spec image § 10 |
 | A8 | Interface : Sélection et Transformation à deux étages → Galerie plein écran → Texte → Guides → Ajustements → onglets d'Actions à icônes → QuickMenu → toast en pilule → Infos du canvas → Contrôles gestuels | |
 | A9 | Outil Dégradé G0-G9 (`docs/degrade/spec.md`, défauts du § 10 retenus) | G0 FAIT (07/11) ; G1a-1 en garde ; G1a-2 prêt en copie. **Coût du composite exigé dès qu'un dégradé existe : NON MESURÉ en vrai Chrome (headless non fiable) — mesurer frame p95, 1 calque, avec et sans dégradé hors vue, AVANT G3.** **Condition (07/11)** : G0-G2 peuvent atteindre 4180 sans drapeau (aucun geste ne crée de dégradé avant G3) ; **G3 (le geste) n'atteint PAS 4180 avant G5** (transport du repère par les transformations, recoloration d'un aplat dégradé) |
 | A10 | Constats ouverts du tri (`constats.md`) : chaque MAJEUR fermé, chaque mineur corrigé ou accepté nommément | |
@@ -84,5 +84,8 @@ merge et mise en ligne SUR SON FEU VERT.
 - Dette ColorDrop T6a (garde passe 2, 07/11) : accroc possible au début d'un pincement en mode armé (« Continuer à
   remplir ») sur planche dense — le premier doigt lance le calcul anticipé de la carte (`commencerLotColorDrop`) avant
   que le second ne fasse du geste une navigation ; piste : différer `commencerLotColorDrop` d'une image au doigt.
+- Dette (08/11, garde image-T8a) : un build ANTÉRIEUR qui ouvre une base portant une clef facultative qu'il ne
+  connaît pas (ex. `couleur` d'une photo) la réécrit absente à sa première sauvegarde — classe commune à tout champ
+  facultatif ajouté. Piste : le chargeur PRÉSERVE les clefs inconnues d'un objet, en une fois pour tous les genres.
 - A92 (07/11) : la barre rouverte par la pastille reste dépliée sous un glissé à la main jusqu'à la fin de la
   sélection (Échap / nouvelle sélection la referment) — décision de l'agent, validée.

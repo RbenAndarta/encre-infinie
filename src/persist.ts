@@ -1,7 +1,7 @@
 import type { BrushOptions } from './tessellate'
 import type { LayerGroup, LayerRec } from './layers'
 import { ndValide } from './etage'
-import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
+import { formeConnue, genreInattendu, genrePeintureConnu, type CouleurSauvee, type FiltreImage, type Peinture } from './types'
 import { degradeDuFutur } from './degrade/peinture'
 // LA TABLE DES MÉTAS DE LA FAÇADE, IMPORTÉE ET NON DÉCLARÉE ICI — elle vit dans
 // `src/metas.ts` depuis le constat I4, pour que `encre.ts` puisse en dériver
@@ -378,6 +378,8 @@ export interface SavedImage {
   /** 9 réels en f64 (`ImageRec.m`) — le clone structuré les rend au bit. */
   m: Float64Array
   filtre: FiltreImage
+  /** Désaturer / Atténuer (image-T8a) — absent : neutre. */
+  couleur?: CouleurSauvee
   /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
   plancherVerrou?: number
 }

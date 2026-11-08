@@ -123,7 +123,7 @@ une texture dans un calque où l'on peint déjà (§ 10, Q1).
 | Warp, Liquify | V2 (maillage déformant l'image) | chantiers P5 |
 | Ciseaux, cutter, lame | ignorent les images, refus nommé (n°124) | idem aplats |
 | Recolorer | refus nommé ; « Désaturer / Atténuer » sont au menu de l'image (§ 7.1) | une photo n'a pas UNE couleur |
-| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes…) | V1 : appliqués aux images via leur matrice de couleur (Teinte/Sat./Lum., Balance) ; ceux qui n'ont pas d'expression matricielle (Courbes, Carte de dégradé) disent « les N photos de ce calque ne sont pas ajustées » | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
+| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes, Carte de dégradé…) | **décision du 08/11 (image-T8b)** : appliqués EXACTEMENT aux images — les fonctions point par point de `ajust.ts` portées dans le shader (Courbes et Carte de dégradé par une LUT), oracle sur 512 couleurs ; une liste d'au plus 8 opérations par photo, au-delà refus nommé et « Pixelliser » (T9). Remplace la matrice approchée et le refus des Courbes d'abord écrits ici | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
 | Effets raster de calque (flou, bruit…) | gratuits de près (la passe lit le calque entier) ; absents au champ lointain comme pour l'encre (mur n°2) | `passeFx`, `layers.ts` |
 | Alpha Lock du calque | on peint sur la photo seulement là où elle est opaque | blend `alpha-lock` sur la cible du calque (de près) ; stencil en tuile (§ 4.3) |
 | Écrêtage | une photo écrêtée sur une forme, ou un calque écrêté sur une photo : gratuits de près | `clipTex` = le calque de base rendu |
@@ -719,7 +719,9 @@ un coin d'écran (n°131). Bancs de coût sur l'Air M2, Chrome VISIBLE (fenêtre
   PDF rastérisé par `sips` (macOS) ≡ PNG, à la tolérance du banc d'export ; JPEG intégré égal à l'original octet pour
   octet (hors l'octet d'orientation) ; Distort → image rastérisée + avertissement au devis ; export d'une zone jamais
   visitée : niveau préparé, jamais une photo floue.
-- **T8 ✋ — Calquer (M)** : opacité rapide, pastille « Verrouiller la photo ? », Désaturer / Atténuer, ajustements de
+- **T8 ✋ — Calquer (M)** — découpé le 08/11 en **image-T8a** (Désaturer / Atténuer), **image-T8c** (pastille et
+  opacité rapide), **image-T8b** (ajustements exacts), **image-T8d** (fenêtre de référence, retrait de
+  `reference.ts`), puis **image-T9** ; décisions au § 10. Texte d'origine : opacité rapide, pastille « Verrouiller la photo ? », Désaturer / Atténuer, ajustements de
   couleur sur les images (§ 1.4), fenêtre de référence flottante (mode Image, persistée), retrait de `reference.ts`.
   Banc : Désaturer ≡ oracle de luminance (Rec. 709) ; réglages relus après rechargement avec les DEUX valeurs de chaque
   booléen (n°80) ; ajustement Courbes sur un calque photo → message nommé, photo intacte ; fenêtre : pipette dedans,
@@ -790,3 +792,27 @@ T4 n'attend pas D3′, et D3′ réutilise `dessinerImage`.
   refuser le fichier entier ?
 - **Q13** — Déposer plusieurs photos : un calque par photo, en cascade (défaut) ?
 - **Q14** — Pastille « Verrouiller la photo ? » à la validation de la première transformation : aide, ou bruit ?
+
+### Décisions du lead (08/11) — défauts retenus pour T8 / T9
+
+1. **Atténuer** : 60 % vers le PAPIER du document, relu au rendu (le papier change, la photo pâle suit).
+2. **Désaturer / Atténuer réversibles** : deux entrées COCHABLES de la barre de la photo, non destructives, un pas
+   d'annulation chacune ; persistées (absentes = neutre, base et `.encre` identiques à avant).
+3. **Ajustements EXACTS** sur les photos : les fonctions de `ajust.ts` dans le shader, oracle sur 512 couleurs
+   OBLIGATOIRE (n°66 : deux écritures d'une formule) ; Courbes et Carte de dégradé ACCEPTÉES (§ 1.4 mis à jour).
+4. **Plafond de 8 opérations** empilées par photo, puis refus nommé et « Pixelliser ».
+5. **Pastille « Verrouiller la photo ? »** (Q14) : une fois par photo, 4 s.
+6. **Fenêtre de référence** comme Procreate (ouverte en haut à droite, ¼ de l'écran, pipette au maintien dedans,
+   position et taille par document, jamais exportée).
+7. **Retrait de `reference.ts`** sans migration (Q8).
+8. **Aplatir** en ISOLEMENT : le dessus cuit dans le dessous, le calque garde le mode et l'opacité du DESSOUS ; le
+   comportement (un Multiplier du dessus ne voit plus les calques sous les deux là où le dessous est transparent) est
+   dit dans le message (Q10).
+9. **Contenu sous le pixel** au zoom de l'aplatissement : avertir, sans refuser.
+10. **« Pixelliser »** au menu de chaque calque.
+L'aperçu en direct des ajustements (image-T8b) est mesuré ; « geler la tuile pendant le glissé » est pré-validé si la
+mesure l'exige.
+
+**Papier masqué** (image-T8a, garde) : « Atténuer » vise TOUJOURS la couleur du papier du document, même caché — un
+export PNG à fond transparent montre donc la photo atténuée teintée du papier. Décision du lead (08/11), comme Procreate
+n'a pas d'équivalent : la photo pâle est un réglage de la photo, pas une transparence.

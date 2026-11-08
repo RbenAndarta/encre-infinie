@@ -304,6 +304,7 @@ import {
   decimalesPour,
   fenetreDuCadre,
   majorantFenetre,
+  matriceCouleur,
   poidsDecimales,
   recalerPresDuCadre,
   regimeOrigine,
@@ -550,7 +551,7 @@ import {
 import { exactSelfTest, type SabotageExact } from './exact'
 import {
   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
-  type AplatRec, type FiltreImage, type ImageRec, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
+  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
@@ -571,7 +572,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, coinsImage, texelEn, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement, type PosteImage } from './images/rendu'
+import { ATTENUATION, COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, fournirPapierImages, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement, type PosteImage } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1635,6 +1636,16 @@ const sabotageImage = {
   exportRecalculePlans: false,
   /** T7b-2 (garde, mineur 1) : le profil ICC d'un JPEG n'est PAS écrit (`/DeviceRGB`). */
   pdfSansIcc: false,
+  /** image-T8a : un réglage de couleur ne fait PAS recuire les tuiles de la photo. */
+  couleurSansTuile: false,
+  /** image-T8a : le réglage de couleur n'est PAS écrit sur le disque. */
+  couleurSansPersistance: false,
+  /** image-T8a : le SVG n'écrit PAS le filtre de couleur d'une photo. */
+  couleurSansExportSvg: false,
+  /** image-T8a (garde) : changer le papier ne rafraîchit PAS la vignette d'un calque à photo atténuée. */
+  papierSansVignette: false,
+  /** image-T8a (garde) : la signature d'une photo préparée ignore son réglage de couleur. */
+  signatureSansCouleur: false,
   /** T7 : le drain de capture n'attend pas les tuiles PÉRIMÉES (l'ancien niveau capturé). */
   captureSansPerimees: false,
   /** T7 : Échap n'annule PAS la préparation des photos d'un export (l'ancien état sans sortie). */
@@ -3139,7 +3150,7 @@ function rendreImages(capture = false): void {
       const c = rgbDe(s.selTint)
       teinte = (c[0] << 16) | (c[1] << 8) | c[2]
     }
-    mi.poser(poseImage, niv?.source ?? null, lw, lh, Chunk.depthFor(s.order), ancre, filtre, transparente, teinte, selTintMix)
+    mi.poser(poseImage, niv?.source ?? null, lw, lh, Chunk.depthFor(s.order), ancre, filtre, transparente, teinte, selTintMix, s.couleur)
     rangerImage(s, mi, transparente)
   }
   // Les demandes de la frame, une fois TOUTES les images vues datées : une
@@ -13155,6 +13166,7 @@ const historyHooks: HistoryHooks = {
     peindreCouleurs(layerId, ids, colors, ids.length, true)
   },
   applyFiltres: (ids, filtres) => poserFiltres(ids, filtres),
+  applyCouleurs: (ids, couleurs) => poserCouleurs(ids, couleurs),
   // La peinture d'un aplat (dégradé, G0) : le MÊME écrivain que la pose.
   applyPeinture: (id, peinture, couleur) => appliquerPeinture(id, peinture, couleur),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
@@ -23592,6 +23604,49 @@ function poserFiltres(ids: readonly number[], filtres: readonly FiltreImage[]): 
 }
 
 /**
+ * DÉSATURER / ATTÉNUER (image-T8a ; spec § 7.1) — deux entrées COCHABLES de la
+ * barre d'une photo : la clef bascule pour TOUTES les photos de la sélection, à
+ * l'inverse de son état sur la PREMIÈRE (le motif d'Interpolation). Non
+ * destructif : le shader lit `couleur` à chaque pose. Un pas d'annulation.
+ */
+function basculerCouleurPhotos(cle: 'desature' | 'attenue'): void {
+  const ids: number[] = []
+  const before: (CouleurImage | null)[] = []
+  for (const s of imagesDuDoc) {
+    if (!selected.has(s)) continue
+    ids.push(s.id)
+    before.push(s.couleur)
+  }
+  if (ids.length === 0) {
+    toast(`${cle === 'desature' ? 'Désaturer' : 'Atténuer'} : la sélection ne porte aucune photo`)
+    return
+  }
+  const vers = !(before[0]?.[cle] ?? false)
+  const after = before.map((c) =>
+    cle === 'desature' ? couleurImage(vers, c?.attenue ?? false) : couleurImage(c?.desature ?? false, vers),
+  )
+  poserCouleurs(ids, after)
+  history.push({ type: 'image-couleur', ids, before, after })
+}
+
+/** L'ÉCRIVAIN du réglage de couleur des photos (le geste, l'historique, le banc) :
+ * le document, le disque, les tuiles qui l'ont cuite (recuisson DOUCE : la tuile
+ * garde l'ancienne couleur jusqu'à son remplacement en place — ni trou ni fondu,
+ * n°47), la vignette du calque, les boutons. Le motif de `poserFiltres`. */
+function poserCouleurs(ids: readonly number[], couleurs: readonly (CouleurImage | null)[]): void {
+  for (let k = 0; k < ids.length; k++) {
+    const s = strokes[ids[k]!]
+    if (s === undefined || s.forme !== 'image' || s.deleted) continue
+    s.couleur = couleurs[k] ?? null
+    persist.markDirty(s.id)
+    stack.touch(s.layerId)
+    if ((s.nd ?? 0) === 0 && !sabotageImage.couleurSansTuile) tiles.rafraichir(s, 1)
+  }
+  majBoutonsImage()
+  camera.dirty = true
+}
+
+/**
  * LES BOUTONS PROPRES AUX PHOTOS (calque-image T6) : « Taille réelle » pour UNE
  * photo seule, « Interpolation » dès qu'une photo est sélectionnée, avec le filtre
  * de la première. Appelée par `syncSelectionBar` — donc depuis `clearSelection`,
@@ -23619,6 +23674,16 @@ function majBoutonsImage(): void {
       const t = `Interpolation : ${f === 'net' ? 'Net' : f === 'bicubique' ? 'Bicubique' : 'Lisse'}`
       if (it.textContent !== t) it.textContent = t
     }
+  }
+  // DÉSATURER / ATTÉNUER (image-T8a) : cochés selon la PREMIÈRE photo.
+  for (const [id, cle] of [['btn-sel-desaturer', 'desature'], ['btn-sel-attenuer', 'attenue']] as const) {
+    const b = document.getElementById(id)
+    if (b === null) continue
+    if (b.hidden !== (premiere === null)) b.hidden = premiere === null
+    // La couleur au rendu (`#selection-bar button.actif`, n°83) ET l'état lu.
+    const on = premiere !== null && premiere.couleur !== null && premiere.couleur[cle]
+    if (b.classList.contains('actif') !== on) b.classList.toggle('actif', on)
+    if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on))
   }
 }
 
@@ -28674,7 +28739,7 @@ function copierObjet(s: StrokeRec, layerId: number, alphaLocked = s.alphaLocked)
     case 'image':
       // MÊME EMPREINTE, zéro octet de plus (spec § 1.4) : la copie désigne le même
       // original, que la purge garde tant que l'une ou l'autre vit.
-      return addImage(s.img, s.w, s.h, s.m, s.filtre, s.originX, s.originY, s.drawZoom, layerId, s.nd ?? 0, alphaLocked)
+      return addImage(s.img, s.w, s.h, s.m, s.filtre, s.couleur, s.originX, s.originY, s.drawZoom, layerId, s.nd ?? 0, alphaLocked)
     default:
       return genreInattendu(s)
   }
@@ -28865,7 +28930,7 @@ async function insererImages(fichiers: readonly File[], point: [number, number] 
       const groupe = groupAtPosition(calque.id)
       if (groupe !== undefined) stack.setLayerGroup(calque.id, groupe)
       ops.push({ type: 'layer-add', rec: { ...stack.layers().find((l) => l.id === calque.id)! }, index: stack.orderIndex(calque.id) })
-      const rec = addImage(r.img, r.w, r.h, m, 'lisse', ox, oy, drawZoom, calque.id, nd)
+      const rec = addImage(r.img, r.w, r.h, m, 'lisse', null, ox, oy, drawZoom, calque.id, nd)
       ops.push({ type: 'add', id: rec.id })
       persist.markDirty(rec.id)
       stack.touch(calque.id)
@@ -28993,6 +29058,9 @@ function addImage(
   h: number,
   m: Float64Array,
   filtre: FiltreImage,
+  /** Désaturer / Atténuer (image-T8a) — OBLIGATOIRE : un copieur qui l'oublierait
+   * (la classe « champ oublié ») ne compile pas. */
+  couleur: CouleurImage | null,
   originX: number,
   originY: number,
   drawZoom: number,
@@ -29037,6 +29105,7 @@ function addImage(
     h,
     m: sansZeroNegatif(m),
     filtre,
+    couleur,
     color: COULEUR_IMAGE,
     selTint: null,
     minX,
@@ -30424,6 +30493,8 @@ const persist = new Persistence((id): SavedStroke | null => {
       h: s.h,
       m: s.m,
       filtre: s.filtre,
+      // Désaturer / Atténuer (image-T8a) : la clef n'existe que cochée.
+      ...((c) => (c === undefined || sabotageImage.couleurSansPersistance ? {} : { couleur: c }))(couleurEcrite(s.couleur)),
       // Le PLANCHER DE VERROU (A62) : la clef n'existe que posée.
       ...(s.plancherVerrou !== undefined ? { plancherVerrou: s.plancherVerrou } : {}),
     }
@@ -30938,7 +31009,7 @@ function appliquerBase(
     const rec: StrokeRec = r.forme === 'aplat'
       ? addAplat(r.anneaux, r.debuts, peintureRelue(r.peinture, r.id), r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
       : r.forme === 'image'
-        ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
+        ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), couleurLue(r.couleur), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
         : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
     // Le PLANCHER DE VERROU (A62), tous genres : relu tel quel, vérifié par sa pose.
     poserPlancherVerrou(rec, r.plancherVerrou)
@@ -32358,6 +32429,11 @@ const layerOps: LayerPanelHooks = {
 }
 const panel = installLayerPanel(stack, layerOps)
 
+/** LE PAPIER des photos atténuées (image-T8a) : lu dans la pile à chaque pose,
+ * l'aperçu du sélecteur compris (de près ; les tuiles suivent au relâché, avec
+ * leur recuisson du fond). Posé après `stack` : la fermeture ne le lit qu'au rendu. */
+fournirPapierImages(() => parseInt(stack.background.color.slice(1), 16))
+
 /** Aperçu pendant le drag du sélecteur : compose() lit la base par frame
  * et le fond du renderer est un simple état — coût nul, rien d'invalidé. */
 function previewBackgroundColor(hex: string): void {
@@ -32372,6 +32448,13 @@ function commitBackgroundColor(hex: string): void {
   app.renderer.background.color = stack.background.color
   tiles.setBackground(stack.background.color)
   tiles.clear() // les tuiles cuites au vieil arrière-plan mentent → recuisson
+  // Les VIGNETTES des calques à photo ATTÉNUÉE (image-T8a, garde) : leur pâleur
+  // vise le papier — elles suivent son changement.
+  if (!sabotageImage.papierSansVignette) {
+    const calques = new Set<number>()
+    for (const s of imagesDuDoc) if (!s.deleted && s.couleur !== null && s.couleur.attenue) calques.add(s.layerId)
+    for (const l of calques) stack.touch(l)
+  }
   persist.markBackground({ ...stack.background })
   camera.dirty = true
   // Second USAGE ENGAGÉ (vague 5 T5) : le fond POSÉ, pas l'aperçu — c'est
@@ -32655,6 +32738,8 @@ for (const [bid, fn] of [
   ['btn-sel-ajuster', () => ajusterSelectionALEcran()],
   ['btn-sel-taille-reelle', () => tailleReelleImage()],
   ['btn-sel-interpolation', () => interpolationSuivante()],
+  ['btn-sel-desaturer', () => basculerCouleurPhotos('desature')],
+  ['btn-sel-attenuer', () => basculerCouleurPhotos('attenue')],
   // Modes de transformation (T17), dérivés de `XFORM_MODES` — jamais réénumérés
   // (leçon n°79) : Distort n'ajoutera qu'une ligne à la donnée et son onglet.
   ...XFORM_MODES.map((m) => [`btn-xform-${m.id}`, () => setXformMode(m.id)] as [string, () => void]),
@@ -34858,6 +34943,7 @@ function documentPourEncre(): EncreSource {
           h: s.h,
           m: s.m,
           filtre: s.filtre,
+          couleur: couleurEcrite(s.couleur), // image-T8a — absent, la clef n'est pas écrite
           plancherVerrou: s.plancherVerrou, // A62 — absent, la clef n'est pas écrite
         }
       : s.forme !== undefined
@@ -35131,7 +35217,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
           layerId, ndRestaure(t.nd), t.alock, t.order,
         )
       : t.forme === 'image'
-      ? addImage(t.img, t.w, t.h, t.m, t.filtre, t.ox, t.oy, t.drawZoom, layerId, ndRestaure(t.nd), t.alock, t.order)
+      ? addImage(t.img, t.w, t.h, t.m, t.filtre, couleurLue(t.couleur), t.ox, t.oy, t.drawZoom, layerId, ndRestaure(t.nd), t.alock, t.order)
       : addStroke(
           t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
           t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
@@ -37108,7 +37194,13 @@ function sourceVectorielle(
           const p = def.pdf
           octetsPdf.set(`${pl.ref}|${net ? 1 : 0}`, p.sorte === 'dct' ? p.octets.size + 200 + (p.icc === null ? 0 : p.icc.length + 120) : p.sorte === 'flate' ? p.rvb.size + 250 + (p.alpha === null ? 0 : p.alpha.size + 200) : 0)
         }
-        traits.push({ genre: 'image', ref: pl.ref, mat: pl.mat, net })
+        // DÉSATURER / ATTÉNUER (image-T8a), SVG : un `feColorMatrix` sur le `<use>`
+        // (la définition reste partagée). Le PDF porte la couleur dans ses PIXELS
+        // (`preparerUnePhotoPdf`), une rastérisée l'a déjà (rendue par `dessinerImage`).
+        const couleur = format === 'svg' && s.couleur !== null && pl.sorte !== 'rasterisee' && !sabotageImage.couleurSansExportSvg
+          ? matriceCouleur(s.couleur.desature, s.couleur.attenue, ATTENUATION, parseInt(stack.background.color.slice(1), 16))
+          : undefined
+        traits.push({ genre: 'image', ref: pl.ref, mat: pl.mat, net, ...(couleur === undefined ? {} : { couleur }) })
         continue
       }
       // Un APLAT n'a pas encore de chemin vectoriel : son `evenodd` sous ses
@@ -37183,7 +37275,12 @@ const aucunePhotoPreparee = (): PhotosPreparees => ({ photos: new Map(), placeme
 
 /** La géométrie d'une photo telle qu'un plan la lit. */
 function signaturePhoto(s: ImageRec): string {
-  return `${s.img}|${s.m.join(',')}|${s.originX}|${s.originY}|${s.drawZoom}|${s.nd ?? 0}|${s.w}|${s.h}`
+  // Le RÉGLAGE DE COULEUR aussi (image-T8a, garde) — et le papier quand il atténue :
+  // un changement pendant la préparation tombe dans le filet, jamais écrit à l'ancien.
+  const c = s.couleur === null || sabotageImage.signatureSansCouleur
+    ? ''
+    : `|${s.couleur.desature ? 'D' : '-'}${s.couleur.attenue ? `A${stack.background.color}` : '-'}`
+  return `${s.img}|${s.m.join(',')}|${s.originX}|${s.originY}|${s.drawZoom}|${s.nd ?? 0}|${s.w}|${s.h}${c}`
 }
 
 /** Au-delà, un lecteur qui compose la matrice d'un `<use>` en float32 la rend fausse
@@ -37242,7 +37339,7 @@ function planPhotoVectorielle(
   const ref = `p${s.img.slice(0, 16)}`
   let plan: PlanPhoto
   const originale = pdf
-    ? f.type === 'image/jpeg' && !forcerTranscodage && !sabotageImage.pdfReencode
+    ? f.type === 'image/jpeg' && !forcerTranscodage && !sabotageImage.pdfReencode && s.couleur === null
     : (f.type === 'image/jpeg' || (f.type === 'image/png' && f.orientation === 1)) && !forcerTranscodage
   if (originale) {
     const [lw, lh] = dimensionsBrutes(f.orientation, f.w, f.h)
@@ -37265,7 +37362,9 @@ function planPhotoVectorielle(
     }
     const echelleTexel: Affine = [f.w / lw, 0, 0, f.h / lh, 0, 0]
     plan = {
-      sorte: 'transcodee', ref: `${forcerTranscodage ? 't' : 'p'}${reduite ? 'r' : ''}${s.img.slice(0, 16)}`,
+      // PDF : une photo AJUSTÉE (image-T8a) porte sa couleur dans ses pixels — une
+      // définition par réglage.
+      sorte: 'transcodee', ref: `${forcerTranscodage ? 't' : 'p'}${reduite ? 'r' : ''}${pdf && s.couleur !== null ? `c${(s.couleur.desature ? 1 : 0) + (s.couleur.attenue ? 2 : 0)}` : ''}${s.img.slice(0, 16)}`,
       mat: composerAffine(repere, composerAffine(aff, echelleTexel)), lw, lh,
       octets: pdf ? octetsFlatePdf(f.type, f.taille, f.w, f.h, f.opaque, lw, lh) : Math.round(lw * lh * 4 * 0.5 * (4 / 3)),
     }
@@ -37565,7 +37664,12 @@ async function preparerUnePhotoPdf(
     if (typeof png === 'string') return `Export refusé : la rastérisation de « ${nom} » ${png}`
     source = await png
   }
-  const px = await magasin.flate(source, pl.lw, pl.lh, sabotageImage.smaskPremultiplie)
+  // DÉSATURER / ATTÉNUER (image-T8a) : dans les pixels, par la matrice du SVG —
+  // pas pour une rastérisée, rendue par `dessinerImage`, qui l'a déjà appliquée.
+  const matrice = pl.sorte === 'transcodee' && s.couleur !== null
+    ? matriceCouleur(s.couleur.desature, s.couleur.attenue, ATTENUATION, parseInt(stack.background.color.slice(1), 16))
+    : null
+  const px = await magasin.flate(source, pl.lw, pl.lh, sabotageImage.smaskPremultiplie, matrice)
   if (px === null) return `Export refusé : « ${nom} » n'a pas pu être lue pour être écrite en pixels`
   return { ref: pl.ref, mime: 'image/png', dataUrl: '', lw: pl.lw, lh: pl.lh, orientee: true, pdf: { sorte: 'flate', rvb: px.rvb, alpha: px.alpha } }
 }
@@ -42355,7 +42459,7 @@ app.ticker.add(
     if (stack.isLocked(layerId)) return { ok: false, raison: `calque ${layerId} verrouillé` }
     const vivantes = imagesVivantes()
     if (vivantes >= IMAGES_MAX) return { ok: false, raison: `${IMAGES_MAX} images au plus par document (il y en a ${vivantes})` }
-    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
+    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), null, o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose (même raison que l'aplat) — d'ordinaire
@@ -42364,6 +42468,20 @@ app.ticker.add(
     stack.touch(layerId)
     camera.dirty = true
     return { ok: true, id: rec.id }
+  },
+  /** Le réglage de couleur de photos (image-T8a) par l'ÉCRIVAIN du geste, un pas
+   * d'annulation — le banc des tuiles et de la persistance (le geste lui-même est
+   * joué à la barre). `null` : neutre. */
+  /** Le papier posé par le chemin ENGAGÉ (celui du sélecteur et des thèmes) —
+   * le banc des vignettes à photo atténuée (image-T8a). */
+  papierPoser: (hex: string) => commitBackgroundColor(hex),
+  couleurPhotos: (ids: number[], c: { desature: boolean; attenue: boolean } | null) => {
+    const vivants = ids.filter((i) => strokes[i]?.forme === 'image' && strokes[i]?.deleted === false)
+    const before = vivants.map((i) => (strokes[i] as ImageRec).couleur)
+    const after = vivants.map(() => (c === null ? null : couleurImage(c.desature, c.attenue)))
+    poserCouleurs(vivants, after)
+    history.push({ type: 'image-couleur', ids: vivants, before, after })
+    return vivants.length
   },
   /** L'image `id` telle que le DOCUMENT la porte — l'oracle du banc (leçon n°48) ;
    * l'homographie en tableau de f64 (`evaluate` les rend au bit). `null` : pas une image. */
@@ -42384,6 +42502,7 @@ app.ticker.add(
       h: s.h,
       m: Array.from(s.m),
       filtre: s.filtre,
+      couleur: s.couleur,
       locked: s.locked === true,
       groupId: s.groupId ?? null,
       wx0: s.wx0,

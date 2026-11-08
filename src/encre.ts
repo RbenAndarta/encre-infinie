@@ -15,7 +15,7 @@ import { couvertureLisible } from './couverture/modele'
 import { CLES_META_API, type CleMetaApi } from './metas'
 // LES GENRES D'OBJETS (T2) — les prédicats du module feuille et la règle de
 // géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
-import { formeConnue, genreInattendu, genrePeintureConnu, type FiltreImage, type Peinture } from './types'
+import { couleurEcrite, couleurLue, formeConnue, genreInattendu, genrePeintureConnu, type CouleurSauvee, type FiltreImage, type Peinture } from './types'
 import { degradeDuFutur, relirePeinture } from './degrade/peinture'
 import { raisonAnneauxInvalides } from './aplat'
 // LA RELECTURE D'UNE IMAGE (calque-image T2) — la règle du module pur, la même
@@ -266,6 +266,8 @@ export interface EncreImageObjetMeta {
   h: number
   m: number[]
   filtre: FiltreImage
+  /** Désaturer / Atténuer (image-T8a) — absent : neutre (fichier identique à avant). */
+  couleur?: CouleurSauvee
   /** Le plancher de verrou (A62), comme sur le trait — absent tant qu'il n'est pas posé. */
   plancherVerrou?: number
 }
@@ -752,6 +754,7 @@ function stripImage(
   if (groupId !== undefined) m.groupId = groupId
   if (nd !== undefined && nd > 0) m.nd = nd
   if (objLock === true) m.objLock = true
+  if (s.couleur !== undefined) m.couleur = s.couleur
   if (s.plancherVerrou !== undefined) m.plancherVerrou = s.plancherVerrou
   return m
 }
@@ -1458,6 +1461,7 @@ function lireImageObjet(
     h: r.h as number,
     m,
     filtre: r.filtre === 'net' || r.filtre === 'bicubique' ? r.filtre : 'lisse',
+    ...((c) => (c === undefined ? {} : { couleur: c }))(couleurEcrite(couleurLue(r.couleur))),
     ...plancherVerrouLu(r, `image #${i}`, noter),
   }
 }

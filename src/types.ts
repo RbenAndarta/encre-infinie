@@ -465,6 +465,44 @@ export interface AplatRec extends ObjetCommun {
 export type FiltreImage = 'lisse' | 'net' | 'bicubique'
 
 /**
+ * LES RÉGLAGES DE COULEUR d'une photo (image-T8a ; spec § 7.1) — NON destructifs,
+ * relus au RENDU (shader de `dessinerImage` et de près : de près, en tuile, en
+ * vignette, à l'export) : `desature` — la luminance Rec. 709 (`ajust.ts`) ;
+ * `attenue` — 60 % vers le PAPIER du document, relu au rendu (le papier change,
+ * la photo pâle suit). Immuable : un réglage en pose un neuf. `null` sur la photo
+ * = NEUTRE (jamais `{ false, false }` : `couleurImage` normalise).
+ */
+export interface CouleurImage {
+  readonly desature: boolean
+  readonly attenue: boolean
+}
+
+/** La forme NORMALISÉE d'un réglage : `null` quand rien n'est coché. */
+export function couleurImage(desature: boolean, attenue: boolean): CouleurImage | null {
+  return desature || attenue ? { desature, attenue } : null
+}
+
+/** Le réglage sur le DISQUE et dans le `.encre` : seules les clefs cochées sont
+ * écrites ; une photo neutre n'a PAS de clef `couleur` (une base ou un fichier
+ * sans réglage s'écrit comme avant image-T8a, au bit). */
+export interface CouleurSauvee {
+  desature?: true
+  attenue?: true
+}
+
+export function couleurEcrite(c: CouleurImage | null): CouleurSauvee | undefined {
+  if (c === null) return undefined
+  return { ...(c.desature ? { desature: true as const } : {}), ...(c.attenue ? { attenue: true as const } : {}) }
+}
+
+/** Relu défensivement (disque, fichier) : seul `true` coche. */
+export function couleurLue(v: unknown): CouleurImage | null {
+  if (typeof v !== 'object' || v === null) return null
+  const o = v as { desature?: unknown; attenue?: unknown }
+  return couleurImage(o.desature === true, o.attenue === true)
+}
+
+/**
  * UNE IMAGE (calque-image, T2 ; spec § 2.2) — une photo posée dans un calque :
  * l'EMPREINTE de son original (le magasin d'images, `src/images/magasin.ts`, la
  * garde ; l'objet ne porte jamais les octets) et une HOMOGRAPHIE texel → repère
@@ -499,6 +537,8 @@ export interface ImageRec extends ObjetCommun {
    */
   m: Float64Array
   filtre: FiltreImage
+  /** Désaturer / Atténuer (image-T8a) — `null` : neutre. */
+  couleur: CouleurImage | null
 }
 
 export type StrokeRec = TraitRec | AplatRec | ImageRec

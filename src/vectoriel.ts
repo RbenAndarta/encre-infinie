@@ -83,6 +83,29 @@ export interface ImageVectorielle {
   /** Filtre « Net » : pixels carrés au zoom (le seul des trois que les deux
    * formats sachent dire). */
   net: boolean
+  /** Désaturer / Atténuer (image-T8a), SVG seulement : la matrice 4 × 5 du
+   * `feColorMatrix` (couleur droite, 0..1). Absente : neutre, ou déjà dans les
+   * pixels (photo rastérisée ; le PDF l'écrit toujours dans ses pixels). */
+  couleur?: readonly number[]
+}
+
+/**
+ * LA MATRICE DE COULEUR d'une photo (image-T8a), en couleur DROITE 0..1, rangée
+ * 4 × 5 (R, G, B, A ; la 5ᵉ colonne est l'offset) — la même algèbre que le shader
+ * (`images/rendu.ts`) : désaturer (luminance Rec. 709) PUIS atténuer (`att` vers le
+ * papier `papier`, 0xrrggbb). Pour le `feColorMatrix` du SVG et les pixels du PDF.
+ */
+export function matriceCouleur(desature: boolean, attenue: boolean, att: number, papier: number): number[] {
+  const l = [0.2126, 0.7152, 0.0722]
+  const k = attenue ? 1 - att : 1
+  const p = [((papier >> 16) & 255) / 255, ((papier >> 8) & 255) / 255, (papier & 255) / 255]
+  const m: number[] = []
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) m.push(k * (desature ? l[c]! : r === c ? 1 : 0))
+    m.push(0, attenue ? att * p[r]! : 0)
+  }
+  m.push(0, 0, 0, 1, 0)
+  return m
 }
 
 /** Les OCTETS d'une photo, une fois par fichier : JPEG ou PNG, `lw × lh` pixels,
@@ -960,7 +983,7 @@ export function planifierVectoriel(
   if (photosTranscodees > 0) {
     avertir(
       fmt.nom === 'PDF'
-        ? `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} non JPEG (PNG, WebP, AVIF, GIF…) ${photosTranscodees > 1 ? 'sont écrites' : 'est écrite'} en pixels, sans perte (≤ 4 096 px de côté) : le PDF ne porte tels quels que les JPEG.`
+        ? `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} non JPEG (PNG, WebP, AVIF, GIF…) ou désaturée${photosTranscodees > 1 ? 's' : ''} / atténuée${photosTranscodees > 1 ? 's' : ''} ${photosTranscodees > 1 ? 'sont écrites' : 'est écrite'} en pixels, sans perte (≤ 4 096 px de côté) : le PDF ne porte tels quels que les JPEG sans réglage.`
         : `${nb(photosTranscodees)} photo${photosTranscodees > 1 ? 's' : ''} (WebP, AVIF, GIF…, ou une orientation qui ne s'écrit pas dans le fichier) ${photosTranscodees > 1 ? 'sont transcodées' : 'est transcodée'} en PNG (≤ 4 096 px de côté) : peu d'éditeurs vectoriels lisent leur format d'origine.`,
       fmt.nom === 'PDF' ? `Photos écrites en pixels · ${nb(photosTranscodees)}` : `Photos transcodées en PNG · ${nb(photosTranscodees)}`,
     )

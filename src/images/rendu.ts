@@ -1,7 +1,7 @@
 import { Buffer, BufferImageSource, BufferUsage, Geometry, GlProgram, Mesh, Shader, Texture, TextureSource, UniformGroup } from 'pixi.js'
 import type { Container, Renderer, RenderTarget, RenderTexture } from 'pixi.js'
 import { poserImageVue, type PoseImage, type VueImage } from './geometrie'
-import type { ImageRec } from '../types'
+import type { CouleurImage, ImageRec } from '../types'
 
 /**
  * LE RENDU DE PRÈS D'UNE IMAGE (calque-image T3 ; spec § 3.3-3.7, § 4.1) — la
@@ -35,6 +35,16 @@ import type { ImageRec } from '../types'
  * grave dans les sources GLSL ci-dessous : elles vivent dans des littéraux de
  * gabarit (leçon n°86).
  */
+
+/** ATTÉNUER (image-T8a) : la part du papier dans la photo pâle — 60 % (spec § 7.1). */
+export const ATTENUATION = 0.6
+
+/** LE PAPIER relu au rendu (`0xrrggbb`) — fourni par l'hôte (`main.ts`), qui le
+ * lit dans la pile à chaque appel : aucune copie à tenir à jour. */
+let papierImages: () => number = () => 0xffffff
+export function fournirPapierImages(f: () => number): void {
+  papierImages = f
+}
 
 const VERTEX = /* glsl */ `#version 300 es
   precision highp float;
@@ -70,6 +80,11 @@ const FRAGMENT = /* glsl */ `#version 300 es
   uniform vec4 uParams;
   // Teinte de selection : rgb droit, a = melange.
   uniform vec4 uTeinte;
+  // REGLAGE DE COULEUR (image-T8a) : x = desaturer (0/1, luminance Rec. 709 de
+  // ajust.ts) ; y = attenuer (melange vers le papier : 0 ou 0,6) ; zw libres.
+  uniform vec4 uCouleur;
+  // Le PAPIER du document, rgb droit (relu au rendu).
+  uniform vec3 uPapier;
   // ECRITURE HORS ECRAN (dessinerImage, T4) : x = opacite du calque, y = seuil
   // de MARQUAGE (alpha sous lequel le fragment est ecarte). Neutre (1, 0) de
   // pres : x 1.0 et max(0.0, seuil) rendent les memes bits qu'avant.
@@ -132,6 +147,11 @@ const FRAGMENT = /* glsl */ `#version 300 es
         c = mix(mix(lu(i0, n), lu(i0 + ivec2(1, 0), n), f.x), mix(lu(i0 + ivec2(0, 1), n), lu(i0 + ivec2(1, 1), n), f.x), f.y);
       }
     }
+    // Le reglage de couleur, en PREMULTIPLIE : la luminance d'une couleur
+    // premultipliee est la luminance premultipliee ; le papier est pondere par
+    // l'alpha (une photo detouree ne palit que la ou elle est).
+    if (uCouleur.x > 0.5) c.rgb = vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    c.rgb = mix(c.rgb, uPapier * c.a, uCouleur.y);
     // Une image a transparence est dans le flux et ECRIT sa profondeur : la ou
     // elle n'a rien, elle ne doit rien cacher.
     if (uParams.z > 0.5 && c.a < max(uCuisson.y, 0.5 / 255.0)) discard;
@@ -166,6 +186,8 @@ export class MailleImage {
   private readonly taille = new Float32Array(2)
   private readonly params = new Float32Array(4)
   private readonly teinte = new Float32Array(4)
+  private readonly couleurU = new Float32Array(4)
+  private readonly papierU = Float32Array.of(1, 1, 1)
   /** Opacité et seuil de marquage d'une écriture hors écran (`dessinerImage`) —
    * (1, 0) partout ailleurs. */
   private readonly cuissonU = Float32Array.of(1, 0)
@@ -200,6 +222,8 @@ export class MailleImage {
       uTaille: { value: this.taille, type: 'vec2<f32>' },
       uParams: { value: this.params, type: 'vec4<f32>' },
       uTeinte: { value: this.teinte, type: 'vec4<f32>' },
+      uCouleur: { value: this.couleurU, type: 'vec4<f32>' },
+      uPapier: { value: this.papierU, type: 'vec3<f32>' },
       uCuisson: { value: this.cuissonU, type: 'vec2<f32>' },
       uProfondeur: { value: 0, type: 'f32' },
     })
@@ -227,6 +251,9 @@ export class MailleImage {
     transparente: boolean,
     teinteRvb: number | null,
     melangeTeinte: number,
+    /** Désaturer / Atténuer (image-T8a) — OBLIGATOIRE à chaque pose : une écriture
+     * qui l'oublierait rendrait la photo en couleur dans un seul des chemins. */
+    couleur: CouleurImage | null,
   ): void {
     const n = p.n
     this.nPose = n
@@ -271,6 +298,14 @@ export class MailleImage {
       this.teinte[1] = ((teinteRvb >> 8) & 255) / 255
       this.teinte[2] = (teinteRvb & 255) / 255
       this.teinte[3] = melangeTeinte
+    }
+    this.couleurU[0] = couleur !== null && couleur.desature ? 1 : 0
+    this.couleurU[1] = couleur !== null && couleur.attenue ? ATTENUATION : 0
+    if (couleur !== null && couleur.attenue) {
+      const p = papierImages()
+      this.papierU[0] = ((p >> 16) & 255) / 255
+      this.papierU[1] = ((p >> 8) & 255) / 255
+      this.papierU[2] = (p & 255) / 255
     }
     ;(this.u.uniforms as { uProfondeur: number }).uProfondeur = profondeur
     this.lier(source)
@@ -392,7 +427,7 @@ export function dessinerImage(
   // RÉGIME ANCRÉ dès qu'un texel de niveau couvre un px de la CIBLE (la règle de
   // près, `rendreImages`, dont le px machine est ici le texel de la cible).
   const filtre = rec.filtre === 'net' ? 1 : rec.filtre === 'bicubique' ? 2 : 0
-  mi.poser(pose, niveau.source, niveau.lw, niveau.lh, profondeur ?? 0, pose.pxParTexelMin >= 1, filtre, niveau.transparente, null, 0)
+  mi.poser(pose, niveau.source, niveau.lw, niveau.lh, profondeur ?? 0, pose.pxParTexelMin >= 1, filtre, niveau.transparente, null, 0, rec.couleur)
   const m = mi.mesh
   m.state.depthTest = profondeur !== null
   poste.racine.addChild(m)

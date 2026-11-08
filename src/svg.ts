@@ -155,10 +155,17 @@ export function octetsTraitSvg(t: TraitVectoriel): number {
  * nombres f64, la partie linéaire à 8 décimales, la translation à 4 : l'erreur
  * reste sous le millième d'unité de sortie pour une photo de 10⁴ px de côté.
  */
-function lignePhoto(p: ImageVectorielle): string {
+function lignePhoto(p: ImageVectorielle, filtres: Map<string, string>): string {
   const m = p.mat
   const style = p.net ? ' style="image-rendering:pixelated"' : ''
-  return `<use xlink:href="#${p.ref}" transform="matrix(${num(m[0], 8)} ${num(m[1], 8)} ${num(m[2], 8)} ${num(m[3], 8)} ${num(m[4], 4)} ${num(m[5], 4)})"${style}/>\n`
+  const f = p.couleur === undefined ? undefined : filtres.get(valeursCouleur(p.couleur))
+  const filtre = f === undefined ? '' : ` filter="url(#${f})"`
+  return `<use xlink:href="#${p.ref}" transform="matrix(${num(m[0], 8)} ${num(m[1], 8)} ${num(m[2], 8)} ${num(m[3], 8)} ${num(m[4], 4)} ${num(m[5], 4)})"${style}${filtre}/>\n`
+}
+
+/** Les `values` d'un `feColorMatrix` (image-T8a) — aussi la clef de partage du filtre. */
+function valeursCouleur(m: readonly number[]): string {
+  return m.map((v) => num(v, 6)).join(' ')
 }
 
 export function ecrireSvg(src: SvgSource): string {
@@ -173,6 +180,7 @@ export function ecrireSvg(src: SvgSource): string {
 export function ecrireSvgMorceaux(src: SvgSource): string[] {
   const t0: string[] = []
   const photos = src.photos ?? []
+  const filtres = new Map<string, string>()
   // `xlink:href` (et son espace de noms) plutôt que le `href` nu de SVG 2 : les
   // éditeurs vectoriels qui ouvriront le fichier ne lisent pas tous le second.
   // L'espace de noms seulement AVEC des photos : un fichier sans photo reste
@@ -200,6 +208,19 @@ export function ecrireSvgMorceaux(src: SvgSource): string[] {
         `<image id="${p.ref}" width="${p.lw}" height="${p.lh}" preserveAspectRatio="none" xlink:href="${p.dataUrl}"/>\n`,
       )
     }
+    // DÉSATURER / ATTÉNUER (image-T8a) : un filtre par matrice distincte, en sRGB
+    // (`color-interpolation-filters` vaut `linearRGB` par défaut : la luminance y
+    // serait calculée sur des valeurs linéarisées, l'écran ne le fait pas).
+    for (const c of src.calques) {
+      for (const t of c.traits) {
+        if (!estImageVectorielle(t) || t.couleur === undefined) continue
+        const v = valeursCouleur(t.couleur)
+        if (filtres.has(v)) continue
+        const id = `c${filtres.size}`
+        filtres.set(v, id)
+        t0.push(`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${v}"/></filter>\n`)
+      }
+    }
     t0.push('</defs>\n')
   }
   if (src.fond !== null) {
@@ -217,7 +238,7 @@ export function ecrireSvgMorceaux(src: SvgSource): string[] {
     t0.push(`<g ${attrs.join(' ')}>\n`)
     for (const t of c.traits) {
       if (estImageVectorielle(t)) {
-        t0.push(lignePhoto(t))
+        t0.push(lignePhoto(t, filtres))
         continue
       }
       const l = ligneTrait(t)

@@ -311,6 +311,8 @@ export class MagasinImages {
     lw: number,
     lh: number,
     premultiplie = false,
+    /** La matrice de couleur 4 × 5 (image-T8a, `matriceCouleur`) — `null` : aucune. */
+    matrice: readonly number[] | null = null,
   ): Promise<{ rvb: Blob; alpha: Blob | null } | null> {
     const jeton = this.jeton
     let blob: Blob
@@ -319,7 +321,7 @@ export class MagasinImages {
       if (r === null || jeton !== this.jeton) return null
       blob = r.octets
     } else blob = source
-    const t = await this.decodeurVivant().demander({ quoi: 'flate', blob, lw, lh, premultiplie })
+    const t = await this.decodeurVivant().demander({ quoi: 'flate', blob, lw, lh, premultiplie, ...(matrice === null ? {} : { matrice: [...matrice] }) })
     if (jeton !== this.jeton || !t.ok || t.quoi !== 'flate') return null
     return { rvb: t.rvb, alpha: t.alpha }
   }

@@ -29,7 +29,7 @@ export type DemandeDecodeur =
   | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
   | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
   | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number }
-  | { id: number; quoi: 'flate'; blob: Blob; lw: number; lh: number; premultiplie: boolean }
+  | { id: number; quoi: 'flate'; blob: Blob; lw: number; lh: number; premultiplie: boolean; matrice?: number[] }
 
 export type ReponseDecodeur =
   | { id: number; ok: true; quoi: 'analyser'; type: string; w: number; h: number; orientation: number; opaque: boolean; vignette: Blob }
@@ -267,7 +267,7 @@ async function deflate(u: Uint8Array): Promise<Blob> {
  * prémultipliée y serait assombrie deux fois (frange noire au bord d'un détouré).
  * Tout ici, hors du fil principal : décodage, réduction, séparation, compression.
  */
-async function flate(id: number, blob: Blob, lw: number, lh: number, premultiplie: boolean): Promise<ReponseDecodeur> {
+async function flate(id: number, blob: Blob, lw: number, lh: number, premultiplie: boolean, matrice: number[] | null): Promise<ReponseDecodeur> {
   const bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
   let red: ImageBitmap | null = null
   let d: Uint8ClampedArray
@@ -287,6 +287,19 @@ async function flate(id: number, blob: Blob, lw: number, lh: number, premultipli
   const rvb = new Uint8Array(n * 3)
   const alpha = new Uint8Array(n)
   let transparent = false
+  // DÉSATURER / ATTÉNUER (image-T8a) : la matrice 4 × 5 du `feColorMatrix`, sur la
+  // couleur DROITE 0..1 — la même algèbre que le shader de l'écran.
+  if (matrice !== null) {
+    for (let j = 0; j < d.length; j += 4) {
+      const r = d[j]! / 255
+      const g = d[j + 1]! / 255
+      const b = d[j + 2]! / 255
+      for (let c = 0; c < 3; c++) {
+        const o = 5 * c
+        d[j + c] = Math.round(255 * (matrice[o]! * r + matrice[o + 1]! * g + matrice[o + 2]! * b + matrice[o + 4]!))
+      }
+    }
+  }
   for (let k = 0, j = 0; k < n; k++, j += 4) {
     const a = d[j + 3]!
     alpha[k] = a
@@ -315,7 +328,7 @@ portee.onmessage = (ev) => {
         : q.quoi === 'png'
           ? png(q.id, q.blob, q.lw, q.lh)
           : q.quoi === 'flate'
-            ? flate(q.id, q.blob, q.lw, q.lh, q.premultiplie)
+            ? flate(q.id, q.blob, q.lw, q.lh, q.premultiplie, q.matrice ?? null)
             : texel(q.id, q.blob, q.x, q.y)
   r.then(
     (rep) => portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : []),
