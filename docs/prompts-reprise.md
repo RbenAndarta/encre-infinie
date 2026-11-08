@@ -1,8 +1,10 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
-> # 🎯 2026-11-08 (~17:30) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = bfd3736 ; 4180 = bfd3736
+> # 🎯 2026-11-08 (~17:30, mis à jour 18:15) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = 4972bcb (src = bfd3736) ; 4180 = bfd3736
 >
-> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 08/11 17:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+> **⏸️ 18:10 : les QUATRE agents ont atteint la limite HEBDOMADAIRE du compte (reprise le 14/11 à 8 h).** Leurs travaux en vol sont MIS À L'ABRI dans `docs/atelier/en-attente/2026-11-08/` (README = état exact + ordre de reprise). Les agents de la session peuvent être relancés par message (ils gardent leur contexte) ; sinon, nouveaux implémenteurs à partir du README.
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 08/11 17:30 en tête de `docs/prompts-reprise.md` et le README de `docs/atelier/en-attente/2026-11-08/` — le goal produit fini continue. »
 >
 > **Intégré depuis 03:30** : A97a plomberie voisins (948c4bc) ; constat A98 f32 des aplats (5af7459) ; Dégradé G3a le geste (651c8be) + correctif surcouches (d6b079b), G3b les cibles (2efa92c), G3c-1 le panneau (fa789e1), G3c-2 croix + pile de séance (ad92f90) ; A97b voisins visibles, écartés cachés (1cb98e3) ; coupe exacte 3a + 3a-bis (497fa1d) ; image-T8b-1 ajustements CUITS dans le niveau (9e0c95c, bfd3736) ; constats A99 (étage profond dense = écran vide) 8e936d0, A100 (vue proche vide après téléport, machine lente) 6e286c7 ; leçons 237-242.
 >
