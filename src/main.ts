@@ -412,6 +412,8 @@ import {
   reciblerDegrade,
   sabotageGeste,
   sondeGesteDegrade,
+  boiteCercle,
+  tracerCercle,
   terminerDegrade,
   type ModeDegrade,
   type SeanceDegrade,
@@ -580,7 +582,7 @@ import {
   type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
-import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
+import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type EtendueDegrade, type FormeDegrade, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
 import { compilerProgrammesEnFond, construireMaillageDegrade, rechargerMaillageDegrade, repeindreMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu, trianglesAplat } from './aplat-rendu'
 import {
@@ -9150,6 +9152,33 @@ let choixCibleDegrade: CibleDegrade | 'auto' = 'auto'
 /** Contre-preuve de G3b : toute cible écrit la vue (l'hôte de G3a). */
 let sabotageDegradeCibleVue = false
 /**
+ * LE PANNEAU C3 (G3c-1, spec § 5.2) — la forme, l'étendue et l'inversion du prochain
+ * dégradé ; un tap pendant la séance la repeint (la frame suivante, par `camera.dirty`).
+ * Tenus pour la SESSION, pas seulement le mode — Procreate reprend le dernier réglage ;
+ * le panneau les écrit chaque fois que le mode s'ouvre (jamais un état sans indicateur).
+ */
+let formeDegrade: FormeDegrade = 'lineaire'
+let etendueDegrade: EtendueDegrade = 'prolonger'
+let inverseDegrade = false
+/** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
+ * barre de sélection n'est plus cachée en mode ; `sansBlur` — le focus reste sur le bouton. */
+const sabotagePanneau = { sansClasse: false, sansBlur: false }
+/** Contre-preuve de G3c-1 : l'APERÇU ignore le panneau (toujours linéaire, prolongé,
+ * dans l'ordre) — la pose, elle, le suit ; le banc doit voir l'écart au pixel. */
+let sabotageDegradePanneauApercu = false
+const FORMES_DEGRADE: readonly FormeDegrade[] = ['lineaire', 'radial', 'angulaire']
+const NOMS_FORME_DEGRADE: Record<FormeDegrade, string> = { lineaire: 'Linéaire', radial: 'Radial', angulaire: 'Angulaire' }
+const ETENDUES_DEGRADE: readonly EtendueDegrade[] = ['prolonger', 'repeter', 'miroir']
+/** Le panneau C3 suit les choix (`aria-pressed`) — aux transitions et aux taps, jamais par frame. */
+function majPanneauDegrade(): void {
+  for (const f of FORMES_DEGRADE) document.getElementById(`degrade-${f}`)?.setAttribute('aria-pressed', String(formeDegrade === f))
+  for (const e of ETENDUES_DEGRADE) document.getElementById(`degrade-${e}`)?.setAttribute('aria-pressed', String(etendueDegrade === e))
+  document.getElementById('degrade-inverser')?.setAttribute('aria-pressed', String(inverseDegrade))
+  // C1 écrit la forme (la bande dit TOUJOURS ce que le prochain appui posera).
+  const c1 = document.getElementById('degrade-forme')
+  if (c1 !== null) c1.textContent = `${NOMS_FORME_DEGRADE[formeDegrade]} ·`
+}
+/**
  * LA CIBLE RÉSOLUE de la séance — écrite par `ouvrirCible`, lue par l'aperçu et la
  * pose. `zone` = la zone FIXE (sélection, aplat) en px de dessin relatifs à
  * `(ox, oy)` au `drawZoom` de la séance, triangulée UNE fois à l'ouverture (spec
@@ -9343,13 +9372,21 @@ function zoneVueDegrade(s: SeanceDegrade, sortie: Float32Array): boolean {
   return true
 }
 /** La peinture de la séance, son repère en px de dessin (`dz`) relatifs à `(ox, oy)`
- * (unités du nœud de la séance) ; courante → précédente. */
-function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: number): PeintureDegrade | null {
+ * (unités du nœud de la séance) ; courante → précédente, ou l'inverse (Inverser) ; la
+ * forme et l'étendue du panneau C3. `apercu` : la contre-preuve n'y touche que là. */
+function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: number, apercu = false): PeintureDegrade | null {
   // A ≡ B (un tap) : un repère singulier — pas de peinture, pas d'aperçu.
   if (!(Math.hypot((s.bx - s.ax) * dz, (s.by - s.ay) * dz) > 1e-9)) return null
+  const brut = apercu && sabotageDegradePanneauApercu
+  const c0 = currentColor
+  const c1 = paletteApi.getPrecedente()
+  // Inverser = t → 1 − t sur les deux pistes : à deux arrêts, l'échange des couleurs
+  // (l'opacité est la piste neutre, invariante).
+  const inv = inverseDegrade && !brut
   const n = normaliserDegrade({
-    genre: 'degrade', forme: 'lineaire', repere: repereDepuisAB((s.ax - ox) * dz, (s.ay - oy) * dz, (s.bx - ox) * dz, (s.by - oy) * dz), etendue: 'prolonger', espace: 'srgb', role: 'peindre',
-    couleurs: [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }],
+    genre: 'degrade', forme: brut ? 'lineaire' : formeDegrade, repere: repereDepuisAB((s.ax - ox) * dz, (s.ay - oy) * dz, (s.bx - ox) * dz, (s.by - oy) * dz),
+    etendue: brut ? 'prolonger' : etendueDegrade, espace: 'srgb', role: 'peindre',
+    couleurs: [{ t: 0, hex: inv ? c1 : c0 }, { t: 1, hex: inv ? c0 : c1 }],
     opacites: [{ t: 0, a: 1 }],
   })
   return n.ok ? n.peinture : null
@@ -9357,6 +9394,7 @@ function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: num
 installerGesteDegrade({
   camera,
   ouvrirCible: ouvrirCibleDegrade,
+  forme: () => formeDegrade,
   overlay: degradeGfx,
   apercu: (s) => {
     /**
@@ -9385,7 +9423,7 @@ installerGesteDegrade({
     // Zone FIXE : le repère relatif à l'appui ; la vue : relatif à A (G3a).
     const ox = z.zone === null ? s.ax : z.ox
     const oy = z.zone === null ? s.ay : z.oy
-    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
+    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom, true)
     if (p === null || (z.zone === null && !zoneVueDegrade(s, ANNEAU_VUE))) {
       apercuDegradeMontre = false
       if (apercuDegrade !== null) apercuDegrade.visible = false
@@ -9502,6 +9540,11 @@ installerGesteDegrade({
   barre: (mode: ModeDegrade) => {
     const b = document.getElementById('degrade-barre')
     if (b !== null) b.hidden = mode === 'ferme'
+    const c3 = document.getElementById('degrade-panneau')
+    if (c3 !== null) c3.hidden = mode === 'ferme'
+    // Le mode ouvert cache la barre de sélection et sa pastille (CSS `body.degrade-ouvert`).
+    document.body.classList.toggle('degrade-ouvert', mode !== 'ferme' && !sabotagePanneau.sansClasse)
+    if (mode !== 'ferme') majPanneauDegrade()
     // Le choix de cible vit le temps du mode : fermé, il revient à `auto`.
     if (mode === 'ferme') choixCibleDegrade = 'auto'
     else majCiblesDegrade(mode === 'seance')
@@ -9547,6 +9590,31 @@ installerGesteDegrade({
   }
   document.getElementById('degrade-annuler')?.addEventListener('click', () => {
     if (!annulerSeanceDegrade()) degradeTerminerImplicite()
+  })
+  // C3 : un tap règle le prochain dégradé ; en séance, l'aperçu et l'overlay suivent à
+  // la frame suivante (`degradeFrame` repeint quand la vue est « sale »).
+  for (const f of FORMES_DEGRADE) {
+    document.getElementById(`degrade-${f}`)?.addEventListener('click', (ev) => {
+      formeDegrade = f
+      majPanneauDegrade()
+      camera.dirty = true
+      // Le focus ne reste pas sur le bouton : Espace (le pan) le re-cliquerait.
+      ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+    })
+  }
+  for (const e of ETENDUES_DEGRADE) {
+    document.getElementById(`degrade-${e}`)?.addEventListener('click', (ev) => {
+      etendueDegrade = e
+      majPanneauDegrade()
+      camera.dirty = true
+      ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
+    })
+  }
+  document.getElementById('degrade-inverser')?.addEventListener('click', (ev) => {
+    inverseDegrade = !inverseDegrade
+    majPanneauDegrade()
+    camera.dirty = true
+    ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
   })
 }
 
@@ -43510,6 +43578,47 @@ app.ticker.add(
       ecran.push([camera.ecrX, camera.ecrY])
     }
     return { nd: selLassoNd, ecran }
+  },
+  /** Garde de G3c-1 : le CERCLE d'overlay aux bornes du f64 — tracé dans un Graphics
+   * jetable (banc seulement) ; rend ses instructions, ses nombres non finis, sa plus
+   * grande coordonnée et son emprise. */
+  degradeCercle: (cx: number, cy: number, r: number) => {
+    const g = new Graphics()
+    const trace = tracerCercle(g, cx, cy, r, camera.viewW, camera.viewH)
+    let instructions = 0
+    let nonFinis = 0
+    let maxAbs = 0
+    // L'étendue des SOMMETS réellement posés (moveTo/lineTo) : un arc dégénéré en point
+    // (φ arrondi à 0) a une étendue nulle, même si sa boîte d'emprise est grande.
+    const pose = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    for (const i of g.context.instructions as unknown as { data?: { path?: { instructions?: { action: string; data: unknown[] }[] } } }[]) {
+      for (const p of i.data?.path?.instructions ?? []) {
+        instructions++
+        for (const d of p.data) {
+          if (typeof d !== 'number') continue
+          if (!Number.isFinite(d)) nonFinis++
+          else maxAbs = Math.max(maxAbs, Math.abs(d))
+        }
+        if ((p.action === 'moveTo' || p.action === 'lineTo') && typeof p.data[0] === 'number' && typeof p.data[1] === 'number') {
+          pose.x0 = Math.min(pose.x0, p.data[0])
+          pose.x1 = Math.max(pose.x1, p.data[0])
+          pose.y0 = Math.min(pose.y0, p.data[1])
+          pose.y1 = Math.max(pose.y1, p.data[1])
+        }
+      }
+    }
+    g.destroy()
+    return { trace, instructions, nonFinis, maxAbs, boite: trace ? { ...boiteCercle } : null, pose: Number.isFinite(pose.x0) ? pose : null }
+  },
+  /** Contre-preuves de la garde de G3c-1 : `cercleCosinus` (ancienne loi du cercle),
+   * `sansClasse` (barre de sélection non cachée), `sansBlur` (focus gardé). */
+  sabotageDegradeG3c1: (nom: 'cercleCosinus' | 'sansClasse' | 'sansBlur', on: boolean) => {
+    if (nom === 'cercleCosinus') sabotageGeste.cercleCosinus = on
+    else sabotagePanneau[nom] = on
+  },
+  /** Contre-preuve de G3c-1 : l'aperçu ignore le panneau C3 (la pose le suit). */
+  sabotageDegradePanneauApercu: (on: boolean) => {
+    sabotageDegradePanneauApercu = on
   },
   /** Contre-preuve de G3b : toute cible écrit la vue. */
   sabotageDegradeCibleVue: (on: boolean) => {

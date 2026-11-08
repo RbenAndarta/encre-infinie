@@ -1,6 +1,7 @@
 import type { Graphics } from 'pixi.js'
 import type { Camera } from '../camera'
-import { pointTracable, rog, rognerSegment, TRACE_MARGE_PX } from '../trace'
+import { pointTracable, rog, rognerSegment, tousTracables, tracerPolyligneRognee, TRACE_MARGE_PX } from '../trace'
+import type { FormeDegrade } from './peinture'
 
 /**
  * LE GESTE DU DÉGRADÉ (tranches G3a-G3b, `docs/degrade/spec.md` § 5) — le MODE et
@@ -52,6 +53,8 @@ export interface HoteGesteDegrade {
    * gardée, son nœud relu.
    */
   ouvrirCible(x: number, y: number, retrace: boolean): number | null
+  /** La forme du panneau C3 (G3c-1) : le radial et l'angulaire tracent leur cercle. */
+  forme(): FormeDegrade
   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
    * A, B ou la vue ont changé. */
   apercu(s: SeanceDegrade | null): void
@@ -85,7 +88,7 @@ const emprise = { x0: 0, y0: 0, x1: 0, y1: 0, vide: true }
 /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
-export const sabotageGeste = { racine: false, ecran: false }
+export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false }
 /**
  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
@@ -424,10 +427,95 @@ function dessinerOverlay(): void {
     etendre(rog.x0, rog.y0)
     etendre(rog.x1, rog.y1)
   }
+  // RADIAL et ANGULAIRE (G3c-1, spec § 5.2) : le cercle de rayon |AB| autour de A — le
+  // bord où t = 1 ; l'angulaire y ajoute son rayon de départ, qui EST la ligne A→B.
+  if (hote.forme() !== 'lineaire' && tracerCercle(g, ax, ay, Math.hypot(bx - ax, by - ay), W, H)) {
+    etendre(boiteCercle.x0, boiteCercle.y0)
+    etendre(boiteCercle.x1, boiteCercle.y1)
+  }
   // Deux appels et pas une boucle sur un tableau : rien d'alloué par frame de séance.
   tracerPoignee(g, ax, ay, W, H)
   tracerPoignee(g, bx, by, W, H)
 }
+/**
+ * UN CERCLE D'OVERLAY SOUS LA GARDE DU TRACÉ (leçons n°179, n°182) : son coût ne croît
+ * JAMAIS avec le zoom. Petit (rayon ≤ 2 diagonales de vue) : le cercle entier, assez de
+ * côtés pour une flèche ≤ ½ px (24 à 128). Grand : seul l'ARC qui passe dans la vue
+ * élargie (l'angle où le cercle est à moins d'une demi-diagonale du centre de la vue),
+ * en 64 côtés — la flèche y reste sous le pixel. Hors de la vue : rien. Une polyligne
+ * dont un sommet sort de la borne est ROGNÉE (`tracerPolyligneRognee`). Aucun tableau
+ * alloué : un tampon de module.
+ */
+const CERCLE = new Float64Array(2 * 129)
+/** L'emprise du dernier cercle TRACÉ, bornée à la vue élargie et toujours finie. */
+export const boiteCercle = { x0: 0, y0: 0, x1: 0, y1: 0 }
+/** Vrai s'il a tracé quelque chose (alors `boiteCercle` est à jour). Exportée pour la
+ * sonde du banc (`__encre.degradeCercle`), qui l'exerce aux bornes du f64. */
+export function tracerCercle(g: Graphics, cx: number, cy: number, r: number, W: number, H: number): boolean {
+  if (!(r > 0.5) || !Number.isFinite(r) || !Number.isFinite(cx) || !Number.isFinite(cy)) return false
+  // Au-delà de 2⁵², l'ulp d'un f64 dépasse le pixel : l'arc serait DÉCALÉ — on s'abstient,
+  // comme une poignée hors de `TRACE_BORNE_PX` (leçon n°179 : jamais un trait faux).
+  if (Math.max(r, Math.abs(cx), Math.abs(cy)) > 2 ** 52) return false
+  const vx = W / 2
+  const vy = H / 2
+  const demi = Math.hypot(W, H) / 2 + TRACE_MARGE_PX
+  const d = Math.hypot(vx - cx, vy - cy)
+  // L'anneau ne passe pas dans le disque de la vue élargie : rien à tracer.
+  if (!(Math.abs(d - r) <= demi)) return false
+  let n: number
+  let a0: number
+  let pas: number
+  let ferme: boolean
+  if (r <= 4 * demi) {
+    n = Math.min(128, Math.max(24, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.5 / r)))))
+    a0 = 0
+    pas = (2 * Math.PI) / n
+    ferme = true
+  } else {
+    // L'arc visible est ±φ autour de V : |P − V|² = δ² + 4rd·sin²(φ/2) ≤ demi², δ = d − r.
+    // La forme STABLE (garde de G3c-1) : la loi des cosinus soustrait r² + d² ≈ 2r² à
+    // demi² et perd tout à r ≫ demi (×10⁹ : cos arrondi à 1, φ = 0, plus d'arc) ; ici,
+    // aucun terme de taille r² n'est soustrait ; et les deux racines sont prises À PART
+    // (√(a)·√(b), a = (demi − δ)/2r, b = (demi + δ)/2d) : le produit 4rd déborderait au-delà
+    // de r ~ 10¹⁵⁴, et sin²(φ/2) ~ (demi/r)² sous-déborderait bien avant.
+    const dl = d - r
+    const sin2 = Math.sqrt(Math.max(0, (demi - dl) / (2 * r))) * Math.sqrt(Math.max(0, (demi + dl) / (2 * d)))
+    // CONTRE-PREUVE `cercleCosinus` : l'ancienne loi des cosinus (l'arc perdu à r ≫ demi).
+    const phi = sabotageGeste.cercleCosinus
+      ? Math.acos(Math.min(1, Math.max(-1, (r * r + d * d - demi * demi) / (2 * r * d))))
+      : 2 * Math.asin(Math.min(1, sin2))
+    if (!Number.isFinite(phi) || !(phi > 0)) return false
+    n = 64
+    a0 = Math.atan2(vy - cy, vx - cx) - phi
+    pas = (2 * phi) / n
+    ferme = false
+  }
+  const m = ferme ? n : n + 1
+  for (let i = 0; i < m; i++) {
+    const a = a0 + i * pas
+    CERCLE[2 * i] = cx + r * Math.cos(a)
+    CERCLE[2 * i + 1] = cy + r * Math.sin(a)
+  }
+  let trace: boolean
+  if (tousTracables(CERCLE, m)) {
+    g.moveTo(CERCLE[0]!, CERCLE[1]!)
+    for (let i = 1; i < m; i++) g.lineTo(CERCLE[2 * i]!, CERCLE[2 * i + 1]!)
+    if (ferme) g.closePath()
+    trace = true
+  } else trace = tracerPolyligneRognee(g, CERCLE, m, ferme, W, H)
+  if (!trace) return false
+  g.stroke({ width: 1.5, color: 0xffffff, alpha: 0.8 })
+  // L'emprise : la boîte du cercle, bornée à la vue élargie (ce qui se voit). Une borne
+  // non finie (cx ± r au-delà du f64) prend celle de la vue : jamais un NaN dans la sonde.
+  const M = TRACE_MARGE_PX
+  const fin = (v: number, repli: number): number => (Number.isFinite(v) ? v : repli)
+  boiteCercle.x0 = Math.min(W + M, Math.max(-M, fin(cx - r, -M)))
+  boiteCercle.y0 = Math.min(H + M, Math.max(-M, fin(cy - r, -M)))
+  boiteCercle.x1 = Math.max(-M, Math.min(W + M, fin(cx + r, W + M)))
+  boiteCercle.y1 = Math.max(-M, Math.min(H + M, fin(cy + r, H + M)))
+  return true
+}
+
 function tracerPoignee(g: Graphics, x: number, y: number, W: number, H: number): void {
   // Une poignée HORS de la vue élargie ne se trace pas (le chevron est G3c).
   if (!pointTracable(x, y) || x < -TRACE_MARGE_PX || y < -TRACE_MARGE_PX || x > W + TRACE_MARGE_PX || y > H + TRACE_MARGE_PX) return

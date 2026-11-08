@@ -4986,7 +4986,8 @@
          CONTIENT ses segments ; le choisi est plein (`aria-pressed`). */
       #studio .segmente,
       #brosses .segmente,
-      #degrade-barre .segmente {
+      #degrade-barre .segmente,
+      #degrade-panneau .segmente {
         display: flex;
         padding: 2px;
         background: var(--voile-08);
@@ -4994,7 +4995,8 @@
       }
       #studio .segmente button,
       #brosses .segmente button,
-      #degrade-barre .segmente button {
+      #degrade-barre .segmente button,
+      #degrade-panneau .segmente button {
         height: 28px;
         padding: 0 12px;
         border-radius: var(--rayon-petit);
@@ -5003,7 +5005,8 @@
       }
       #studio .segmente button[aria-pressed='true'],
       #brosses .segmente button[aria-pressed='true'],
-      #degrade-barre .segmente button[aria-pressed='true'] {
+      #degrade-barre .segmente button[aria-pressed='true'],
+      #degrade-panneau .segmente button[aria-pressed='true'] {
         background: var(--accent-appui);
         color: var(--sur-accent);
         box-shadow: 0 1px 3px var(--ombre-35);
@@ -5341,6 +5344,49 @@
       }
       #degrade-barre .dg-glyphe {
         font-size: 16px;
+      }
+      /* LE PANNEAU C3 (G3c-1, spec § 5.2) : en BAS, centré, comme la barre des
+         ajustements de Procreate ; caché mode fermé (`hidden`). */
+      #degrade-panneau {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 56;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 44px;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 0 12px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        color: var(--texte);
+        font-size: 0.75rem;
+        white-space: nowrap;
+      }
+      #degrade-panneau[hidden] {
+        display: none;
+      }
+      /* La PELLICULE ouverte (76 px, z 21) prend la bande basse : le panneau monte
+         au-dessus d'elle, comme les pastilles des coins (garde de G3c-1). */
+      body:has(#pellicule.ouvert) #degrade-panneau {
+        bottom: calc(16px + 76px);
+      }
+      /* Le mode dégradé ouvert CACHE la barre de sélection et sa pastille (décision du
+         lead, garde de G3c-1) : la sélection n'y sert que de FRONTIÈRE, ses actions ne
+         s'appliquent pas — Procreate cache de même les outils de sélection pendant un
+         ajustement. Elles occupaient la même place que le panneau (en bas, au centre).
+         `!important` : la barre écrit son `display` en ligne (`syncSelectionBar`). */
+      body.degrade-ouvert #selection-bar,
+      body.degrade-ouvert #sel-pastille {
+        display: none !important;
+      }
+      #degrade-panneau #degrade-inverser[aria-pressed='true'] {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
       }
       #degrade-barre .segmente button {
         height: 26px;
@@ -7454,7 +7500,7 @@
     <div id="degrade-barre" role="toolbar" aria-label="Dégradé" hidden>
       <span class="dg-glyphe" aria-hidden="true">◐</span>
       <b>Dégradé</b>
-      <span>Linéaire ·</span>
+      <span id="degrade-forme">Linéaire ·</span>
       <span id="degrade-cible">Cible automatique</span>
       <div class="segmente" role="group" aria-label="Cible du dégradé">
         <button id="degrade-cible-selection" aria-pressed="false">Sélection</button>
@@ -7466,6 +7512,21 @@
       <span id="degrade-etat" class="ui-lecture"></span>
       <button id="degrade-annuler" class="sobre">Annuler</button>
       <button id="degrade-termine" class="sobre pastille" disabled>Terminé</button>
+    </div>
+    <!-- LE PANNEAU C3 DU DÉGRADÉ (G3c-1, spec § 5.2) : la forme, l'étendue, Inverser —
+         un tap pendant la séance repeint l'aperçu ; les choix tiennent la session. -->
+    <div id="degrade-panneau" role="toolbar" aria-label="Réglages du dégradé" hidden>
+      <div class="segmente" role="group" aria-label="Forme">
+        <button id="degrade-lineaire" aria-pressed="true">Linéaire</button>
+        <button id="degrade-radial" aria-pressed="false">Radial</button>
+        <button id="degrade-angulaire" aria-pressed="false">Angulaire</button>
+      </div>
+      <div class="segmente" role="group" aria-label="Étendue">
+        <button id="degrade-prolonger" aria-pressed="true" title="Au-delà de A et B, les couleurs des bouts">Prolonger</button>
+        <button id="degrade-repeter" aria-pressed="false" title="Au-delà de B, le dégradé recommence">Répéter</button>
+        <button id="degrade-miroir" aria-pressed="false" title="Au-delà de B, le dégradé revient en miroir">Miroir</button>
+      </div>
+      <button id="degrade-inverser" class="sobre" aria-pressed="false" title="Échanger les couleurs de A et de B">⇄ Inverser</button>
     </div>
     <!-- LA BARRE DU MODE (vague 9, T1). On ENTRE dans un mode, donc il est
          nommé, sa portée est écrite, sa valeur se lit en direct et ses sorties
