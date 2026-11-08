@@ -1,7 +1,7 @@
 import { Buffer, BufferImageSource, BufferUsage, Geometry, GlProgram, Mesh, Shader, Texture, TextureSource, UniformGroup } from 'pixi.js'
 import type { Container, Renderer, RenderTarget, RenderTexture } from 'pixi.js'
 import { poserImageVue, type PoseImage, type VueImage } from './geometrie'
-import type { CouleurImage, ImageRec } from '../types'
+import type { CouleurImage, ImageRec, OpPhoto } from '../types'
 
 /**
  * LE RENDU DE PRÈS D'UNE IMAGE (calque-image T3 ; spec § 3.3-3.7, § 4.1) — la
@@ -323,6 +323,11 @@ export class MailleImage {
   /** Lie `source` au shader (`null` : la texture blanche de Pixi). Appelée par la
    * pose, et par l'hôte à l'ARRIVÉE d'un niveau, avant que l'ancien ne soit
    * détruit : aucune frame, même rendue hors de la boucle, ne lit une source morte. */
+  /** La source liée (image-T8b : l'hôte délie une maille avant d'oublier un niveau). */
+  get sourceLiee(): TextureSource | null {
+    return this.lie
+  }
+
   lier(source: TextureSource | null): void {
     if (source === this.lie) return
     const s = source ?? Texture.WHITE.source
@@ -604,7 +609,25 @@ interface Televersement {
 }
 
 export interface EntreeResidence {
+  /**
+   * LA CLEF DE L'ENTRÉE (image-T8b) : l'empreinte seule pour une photo sans
+   * ajustement, l'empreinte ET l'identité de sa liste sinon (`main.ts`,
+   * `cleNiveau`) — deux listes, deux suites de niveaux CUITS ; une même liste
+   * partagée par deux photos du même original, une seule cuisson.
+   */
+  readonly cle: string
   readonly img: string
+  /** La liste CUITE dans chacun de ses niveaux (`null` : l'original tel quel). */
+  readonly ops: readonly OpPhoto[] | null
+  /** Le jeton de la cuisson en route (0 : aucune) — l'annuler si la clef est oubliée. */
+  cuisson: number
+  /**
+   * GARDÉE (image-T8b) : la dernière clef quittée d'une photo, tenue pour un ⌘Z
+   * instantané (l'hôte, `marquerGardee`). Évincée en DERNIER, après toute entrée non
+   * gardée ; son niveau haut peut retomber à la vignette (plafond des gardées de
+   * l'hôte, `evincerHaut`), sa vignette reste.
+   */
+  gardee: boolean
   readonly w: number
   readonly h: number
   /** Le niveau AFFICHÉ (`null` tant que la vignette n'est pas arrivée) : la
@@ -675,6 +698,8 @@ export class ResidenceImages {
     abandons: 0,
     /** Niveaux posés par un EXPORT (T7, `poserExport`). */
     exports: 0,
+    /** Entrées OUBLIÉES à la relève d'une liste d'ajustements (image-T8b, `oublier`). */
+    oublis: 0,
     /** Plus long travail de téléversement d'une frame, en ms (remis à 0 à la lecture). */
     televersementMaxMs: 0,
     /** Plus long passage de mipmaps + bascule, en ms (remis à 0 à la lecture). */
@@ -719,25 +744,126 @@ export class ResidenceImages {
   private readonly budget = budgetNiveaux()
 
   constructor(
-    private readonly lire: (img: string, lw: number, lh: number, depuisVignette: boolean) => Promise<{ lw: number; lh: number; rgba: Uint8Array } | null>,
-    /** Le niveau AFFICHÉ de `img` a changé (vignette arrivée, niveau haut basculé
+    private readonly lire: (
+      img: string, lw: number, lh: number, depuisVignette: boolean, ops: readonly OpPhoto[] | null, cuisson: number,
+    ) => Promise<{ lw: number; lh: number; rgba: Uint8Array } | null | 'annulee'>,
+    /** Le niveau AFFICHÉ de la clef `cle` a changé (vignette arrivée, niveau haut basculé
      * ou évincé, contexte restauré), ou l'image est devenue manquante : l'hôte
      * relie ses mailles, repeint et rafraîchit les vignettes. */
-    private readonly arrivee: (img: string) => void,
+    private readonly arrivee: (cle: string) => void,
     private readonly moteur: () => MoteurTeleversement,
     private readonly sabotage: SabotageResidence,
+    /** La cuisson `jeton` est annulée (image-T8b : sa clef est oubliée). */
+    private readonly annulerCuisson: (jeton: number) => void,
+    /**
+     * AVANT TOUTE DESTRUCTION d'une source affichable (garde T8b-1, passe 2 — la
+     * classe n°234) : l'hôte délie toute maille encore liée à elle — détachée hors
+     * de la vue, posée par une capture, ou d'une photo qui ne montre plus cette clef.
+     * Pixi 8.19 détruit le groupe de liaison d'une source détruite
+     * (`BindGroup.onResourceChange`) : la maille ne se lierait plus jamais.
+     */
+    private readonly delier: (source: TextureSource) => void,
   ) {}
 
-  entree(img: string, w: number, h: number): EntreeResidence {
-    let e = this.entrees.get(img)
+  /** Le compteur des jetons de cuisson (`demander`). */
+  private jetons = 0
+
+  entree(cle: string, img: string, w: number, h: number, ops: readonly OpPhoto[] | null): EntreeResidence {
+    let e = this.entrees.get(cle)
     if (e === undefined) {
       e = {
-        img, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
+        cle, img, ops, cuisson: 0, gardee: false, w, h, niveau: null, vignette: null, demande: 0, voulu: 0, echec: false, plafond: Infinity,
         enAttente: null, vignetteEnAttente: null, reserve: 0, vueFrame: -1, borneEpoque: -1, borneVoulu: 0, abandonnee: false,
       }
-      this.entrees.set(img, e)
+      this.entrees.set(cle, e)
     }
     return e
+  }
+
+  /** L'entrée de `cle` si elle existe, sans la créer — la clef MONTRÉE d'une photo
+   * dont la liste d'ajustements a changé (image-T8b). */
+  existante(cle: string): EntreeResidence | undefined {
+    return this.entrees.get(cle)
+  }
+
+  /**
+   * LA RELÈVE (image-T8b) : l'entrée `e` — la clef VOULUE d'une photo dont la
+   * liste d'ajustements a changé — peut-elle remplacer à l'écran l'entrée `a`,
+   * celle que la photo montrait ? L'ancien niveau reste affiché jusqu'à l'arrivée
+   * du neuf : jamais de trou, jamais une vignette floue à la place d'un niveau
+   * net, jamais de fondu (rien n'apparaît, leçon n°47). Vrai dès que `e` montre
+   * au moins ce que montrait `a`, ou tout ce qu'on lui demande (`voulu`, celui de
+   * la dernière frame vue), ou que rien de plus ne viendra : illisible, ou bornée
+   * par le budget sans rien en route — sans ce dernier cas, l'ancienne resterait
+   * pour toujours, et c'est elle qui tient le budget qui borne la neuve.
+   *
+   * SOUS UN BUDGET TENDU (accepté, garde T8b-1) : l'ancienne n'est pas vue dans la
+   * frame, donc évinçable — elle peut retomber à sa vignette pendant la relève. Un
+   * flou passager, jamais un trou : la vignette reste jusqu'au niveau neuf.
+   */
+  pret(e: EntreeResidence, a: EntreeResidence): boolean {
+    if (e.echec || a.niveau === null) return true
+    const n = e.niveau
+    if (n === null) return false
+    if (n.cote >= a.niveau.cote || n.cote >= e.voulu) return true
+    return e.demande === 0 && e.enAttente === null && e.borneEpoque === this.epoque && e.voulu <= e.borneVoulu
+  }
+
+  /**
+   * LA CLEF N'EST PLUS PORTÉE (image-T8b, l'hôte après une relève) : aucune photo
+   * vivante ne la veut ni ne la montre. Tout part — niveau haut, vignette,
+   * remplissage, réserve, et sa place dans les vues de la frame (`servir` lui
+   * aurait redemandé un niveau) ; un décodage encore en vol est jeté à l'arrivée
+   * (`recevoir` ne reconnaît plus l'entrée, leçon n°28). Une liste qui revient
+   * (⌘Z) est recuite : ce que l'écran ne montre plus ne tient pas de mémoire.
+   */
+  oublier(cle: string): void {
+    const e = this.entrees.get(cle)
+    if (e === undefined) return
+    // Sa cuisson en route au Worker est ANNULÉE (garde T8b-1) : elle ne va pas au
+    // bout pour personne, et ne retarde pas celle de la clef qui la remplace.
+    if (e.demande !== 0 && e.cuisson !== 0) this.annulerCuisson(e.cuisson)
+    this.lacherRemplissage(e)
+    this.rendreReserve(e)
+    const n = e.niveau
+    if (n !== null && n !== e.vignette) {
+      this.octetsHauts -= octetsNiveau(n.lw, n.lh)
+      this.nHauts--
+      this.sonde.octetsGpu -= octetsNiveau(n.lw, n.lh)
+      this.delier(n.source)
+      n.source.destroy()
+    }
+    for (const v of [e.vignette, e.vignetteEnAttente]) {
+      if (v === null) continue
+      this.sonde.octetsGpu -= octetsNiveau(v.lw, v.lh)
+      this.delier(v.source)
+      v.source.destroy()
+    }
+    e.niveau = null
+    e.vignette = null
+    e.vignetteEnAttente = null
+    this.entrees.delete(cle)
+    for (const l of [this.vues, this.vuesAvant]) {
+      const k = l.indexOf(e)
+      if (k >= 0) l.splice(k, 1)
+    }
+    this.epoque++
+    this.sonde.oublis++
+  }
+
+  /** `cle` est GARDÉE (ou ne l'est plus) — l'hôte, à la relève (image-T8b). */
+  marquerGardee(cle: string, oui: boolean): void {
+    const e = this.entrees.get(cle)
+    if (e !== undefined) e.gardee = oui
+  }
+
+  /** Le niveau HAUT de `cle` retombe à sa vignette (le plafond des gardées de l'hôte,
+   * image-T8b) — comme une éviction : les mailles reliées avant la destruction. */
+  evincerHaut(cle: string): void {
+    const e = this.entrees.get(cle)
+    if (e === undefined || e.niveau === null || e.niveau === e.vignette || e.vignette === null) return
+    if (e.demande !== 0 || e.enAttente !== null) return
+    this.evincer(e)
   }
 
   /** Une frame commence (avant toute pose) : les entrées vues repartent de zéro. */
@@ -846,7 +972,12 @@ export class ResidenceImages {
     let libere = 0
     while (libere < besoin) {
       let pire: EntreeResidence | null = null
-      for (const x of this.entrees.values()) if (this.evincable(x, e) && (pire === null || x.vueFrame < pire.vueFrame)) pire = x
+      // Les GARDÉES (image-T8b) en dernier : une entrée quittée pour de bon part avant
+      // celle qu'un ⌘Z attend.
+      for (const x of this.entrees.values()) {
+        if (!this.evincable(x, e)) continue
+        if (pire === null || (x.gardee === pire.gardee ? x.vueFrame < pire.vueFrame : !x.gardee)) pire = x
+      }
       if (pire === null) break
       libere += octetsNiveau(pire.niveau!.lw, pire.niveau!.lh)
       this.evincer(pire)
@@ -872,7 +1003,8 @@ export class ResidenceImages {
     this.sonde.octetsGpu -= octetsNiveau(haut.lw, haut.lh)
     this.sonde.evictions++
     this.epoque++
-    this.arrivee(x.img)
+    this.arrivee(x.cle)
+    this.delier(haut.source)
     haut.source.destroy()
   }
 
@@ -884,7 +1016,8 @@ export class ResidenceImages {
       this.octetsReserves += e.reserve
     }
     this.sonde.decodages++
-    this.lire(e.img, lw, lh, cote <= COTE_VIGNETTE).then(
+    e.cuisson = e.ops !== null ? ++this.jetons : 0
+    this.lire(e.img, lw, lh, cote <= COTE_VIGNETTE, e.ops, e.cuisson).then(
       (r) => this.recevoir(e, cote, r),
       () => this.recevoir(e, cote, null),
     )
@@ -898,7 +1031,7 @@ export class ResidenceImages {
   }
 
   /**
-   * PLUS AUCUNE IMAGE VIVANTE NE PORTE `img` (l'hôte, à la mort d'une image —
+   * PLUS AUCUNE IMAGE VIVANTE NE PORTE `cle` (l'hôte, à la mort d'une image —
    * garde T3b, m2) : son remplissage en cours est ABANDONNÉ — texture rendue,
    * octets décodés lâchés (64 Mio pour un 4 096²), réserve rendue, sortie de la
    * file (elle passait devant les images visibles) ; un niveau haut encore au
@@ -906,9 +1039,9 @@ export class ResidenceImages {
    * rend sans redécoder, T3a), et à la renaissance `vouloir` relève le drapeau et
    * la passe redemande normalement.
    */
-  abandonner(img: string): void {
+  abandonner(cle: string): void {
     if (this.sabotage.garderMortes) return
-    const e = this.entrees.get(img)
+    const e = this.entrees.get(cle)
     if (e === undefined) return
     e.abandonnee = true
     this.lacherRemplissage(e)
@@ -933,11 +1066,18 @@ export class ResidenceImages {
     this.sonde.abandons++
   }
 
-  private recevoir(e: EntreeResidence, cote: number, r: { lw: number; lh: number; rgba: Uint8Array } | null): void {
+  private recevoir(e: EntreeResidence, cote: number, r: { lw: number; lh: number; rgba: Uint8Array } | null | 'annulee'): void {
     // Une entrée OUBLIÉE entre-temps (document changé, `vider`) : rien à poser —
     // le niveau n'appartient plus à personne (leçon n°28, le job périmé).
-    if (this.entrees.get(e.img) !== e) return
+    if (this.entrees.get(e.cle) !== e) return
     e.demande = 0
+    e.cuisson = 0
+    // ANNULÉE (image-T8b) alors que l'entrée vit encore : ni échec ni plafond — la
+    // passe la redemandera si on la veut toujours.
+    if (r === 'annulee') {
+      this.rendreReserve(e)
+      return
+    }
     if (r === null) {
       this.sonde.echecs++
       this.rendreReserve(e)
@@ -947,7 +1087,7 @@ export class ResidenceImages {
       // donc aucun `arrivee` (ni repeinte, ni vignette).
       if (e.niveau === null) {
         e.echec = true
-        this.arrivee(e.img)
+        this.arrivee(e.cle)
       } else {
         if (cote < e.plafond) e.plafond = cote
         e.voulu = e.niveau.cote
@@ -1009,7 +1149,7 @@ export class ResidenceImages {
     if (this.aTeleverser.length === 0) return
     const e = this.aTeleverser[0]!
     const t = e.enAttente
-    if (t === null || this.entrees.get(e.img) !== e) {
+    if (t === null || this.entrees.get(e.cle) !== e) {
       this.aTeleverser.shift()
       return
     }
@@ -1045,10 +1185,11 @@ export class ResidenceImages {
     this.octetsHauts += octetsNiveau(t.lw, t.lh)
     this.sonde.bascules++
     this.epoque++
-    this.arrivee(e.img)
+    this.arrivee(e.cle)
     if (ancien !== null && ancien !== e.vignette) {
       this.octetsHauts -= octetsNiveau(ancien.lw, ancien.lh)
       this.sonde.octetsGpu -= octetsNiveau(ancien.lw, ancien.lh)
+      this.delier(ancien.source)
       ancien.source.destroy()
     } else this.nHauts++
     const dt = performance.now() - t0
@@ -1073,7 +1214,7 @@ export class ResidenceImages {
   private montrerVignette(): void {
     const e = this.vignettesArrivees.shift()!
     const v = e.vignetteEnAttente
-    if (v === null || this.entrees.get(e.img) !== e) return
+    if (v === null || this.entrees.get(e.cle) !== e) return
     e.vignetteEnAttente = null
     // Un EXPORT (T7) a déjà posé la vignette : celle-ci, décodée en double, part.
     if (e.vignette !== null) {
@@ -1085,7 +1226,7 @@ export class ResidenceImages {
     if (e.niveau === null) {
       e.niveau = v
       this.sonde.bascules++
-      this.arrivee(e.img)
+      this.arrivee(e.cle)
     }
   }
 
@@ -1188,7 +1329,7 @@ export class ResidenceImages {
   lireExport(e: EntreeResidence, cote: number): Promise<{ lw: number; lh: number; rgba: Uint8Array } | null> {
     const [lw, lh] = dimensionsNiveau(e.w, e.h, cote)
     this.sonde.decodages++
-    return this.lire(e.img, lw, lh, cote <= COTE_VIGNETTE).catch(() => null)
+    return this.lire(e.img, lw, lh, cote <= COTE_VIGNETTE, e.ops, 0).then((r) => (r === 'annulee' ? null : r), () => null)
   }
 
   /**
@@ -1203,7 +1344,7 @@ export class ResidenceImages {
    * grand : rien à faire.
    */
   poserExport(e: EntreeResidence, cote: number, r: { lw: number; lh: number; rgba: Uint8Array }): 'budget' | 'contexte' | null {
-    if (this.entrees.get(e.img) !== e) return null
+    if (this.entrees.get(e.cle) !== e) return null
     if (e.niveau !== null && e.niveau.cote >= cote) return null
     if (cote <= COTE_VIGNETTE) {
       // LA VIGNETTE (une image jamais affichée) : montrée tout de suite — celle
@@ -1233,7 +1374,7 @@ export class ResidenceImages {
       if (e.niveau === null) {
         e.niveau = e.vignette
         this.sonde.bascules++
-        this.arrivee(e.img)
+        this.arrivee(e.cle)
       }
       return null
     }
@@ -1278,10 +1419,11 @@ export class ResidenceImages {
     this.octetsHauts += o
     this.sonde.bascules++
     this.epoque++
-    this.arrivee(e.img)
+    this.arrivee(e.cle)
     if (ancien !== null && ancien !== e.vignette) {
       this.octetsHauts -= octetsNiveau(ancien.lw, ancien.lh)
       this.sonde.octetsGpu -= octetsNiveau(ancien.lw, ancien.lh)
+      this.delier(ancien.source)
       ancien.source.destroy()
     } else this.nHauts++
     this.noterPic()
@@ -1321,7 +1463,8 @@ export class ResidenceImages {
         this.nHauts--
         this.sonde.octetsGpu -= octetsNiveau(n.lw, n.lh)
         e.niveau = e.vignette
-        this.arrivee(e.img)
+        this.arrivee(e.cle)
+        this.delier(n.source)
         n.source.destroy()
       }
     }
@@ -1368,11 +1511,11 @@ export class ResidenceImages {
 
   etat(): {
     entrees: number; octetsGpu: number; decodages: number; echecs: number; niveauxCrees: number; bascules: number; enAttente: number
-    evictions: number; bandes: number; demandesBornees: number; allocations: number; logements: number; abandons: number; televersementMaxMs: number; finalMaxMs: number; bandesMaxFrame: number
+    evictions: number; oublis: number; bandes: number; demandesBornees: number; allocations: number; logements: number; abandons: number; televersementMaxMs: number; finalMaxMs: number; bandesMaxFrame: number
     bandeMaxMs: number; allocationMaxMs: number
     octetsNiveauxPic: number; octetsNiveaux: number; octetsReserves: number; budget: number; octetsCpu: number; frame: number
     niveaux: Array<{
-      img: string; cote: number; lw: number; lh: number; demande: number; voulu: number; echec: boolean; plafond: number | null; attente: number
+      cle: string; img: string; cote: number; lw: number; lh: number; demande: number; voulu: number; echec: boolean; plafond: number | null; attente: number
       vignette: number; ligne: number; vueFrame: number; copieCpu: boolean
     }>
   } {
@@ -1382,7 +1525,7 @@ export class ResidenceImages {
       if (e.niveau !== null && e.niveau !== e.vignette) octetsCpu += e.niveau.copie?.byteLength ?? 0
     }
     const niveaux = [...this.entrees.values()].map((e) => ({
-      img: e.img, cote: e.niveau?.cote ?? 0, lw: e.niveau?.lw ?? 0, lh: e.niveau?.lh ?? 0, demande: e.demande, voulu: e.voulu, echec: e.echec,
+      cle: e.cle, img: e.img, cote: e.niveau?.cote ?? 0, lw: e.niveau?.lw ?? 0, lh: e.niveau?.lh ?? 0, demande: e.demande, voulu: e.voulu, echec: e.echec,
       plafond: Number.isFinite(e.plafond) ? e.plafond : null, attente: e.enAttente?.cote ?? e.vignetteEnAttente?.cote ?? 0,
       vignette: e.vignette?.cote ?? 0, ligne: e.enAttente?.ligne ?? 0, vueFrame: e.vueFrame,
       // UN NIVEAU HAUT AFFICHÉ tient-il encore des octets CPU (ressource Pixi ou copie) ?

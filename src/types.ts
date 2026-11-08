@@ -482,6 +482,55 @@ export function couleurImage(desature: boolean, attenue: boolean): CouleurImage 
   return desature || attenue ? { desature, attenue } : null
 }
 
+/**
+ * UN AJUSTEMENT DE COULEUR d'une photo (image-T8b ; spec § 1.4, décision du 08/11 :
+ * EXACT AU BIT) — la MÊME fonction point par point que l'encre reçoit
+ * (`ajust-pur.ts`, l'unique écriture des formules, n°66), CUITE dans les niveaux de
+ * la photo par le Worker du décodeur (texel par texel, une fois par liste), non
+ * destructive — l'original au magasin ne change pas :
+ *  - `hsb` : `ajusterRgb` (h en degrés, s et b en %) ;
+ *  - `balance` : `equilibrerRgb` — les neuf valeurs dans l'ordre axes × plages
+ *    (`rc_o rc_m rc_h vm_o vm_m vm_h bj_o bj_m bj_h`) ;
+ *  - `inverser` : `inverserRgb` ;
+ *  - `lut-canaux` : Courbes — 768 octets, `r[x] v[x] b[x]` déjà composés avec la
+ *    courbe Gamma (`luts.r[luts.gamma[x]]`…) ;
+ *  - `lut-luma` : Carte de dégradé — 768 octets, la couleur `r v b` pour chaque
+ *    luminance arrondie (`mapperRgb`).
+ * Une photo en porte une LISTE, appliquée dans l'ordre, au plus 8
+ * (`AJUSTEMENTS_MAX`). Immuable : un ajustement en pose une liste neuve.
+ */
+export type OpPhoto =
+  | { readonly g: 'hsb'; readonly h: number; readonly s: number; readonly b: number }
+  | { readonly g: 'balance'; readonly v: readonly number[] }
+  | { readonly g: 'inverser' }
+  | { readonly g: 'lut-canaux'; readonly lut: readonly number[] }
+  | { readonly g: 'lut-luma'; readonly lut: readonly number[] }
+
+/** Le plafond d'opérations empilées par photo (décision du lead, 08/11). */
+export const AJUSTEMENTS_MAX = 8
+
+/** Une liste d'opérations relue défensivement (disque, fichier, API) : une
+ * opération mal formée — ou HORS DE SES BORNES (h ∈ [−180, 180], s, b et chaque
+ * valeur de la balance ∈ [−100, 100] : les courses du menu, hors desquelles les
+ * formules sortiraient de 0-255) — écarte TOUTE la liste (`null`, la photo rendue
+ * sans ajustement), jamais une liste tronquée qui changerait l'ordre des effets. */
+export function ajustementsLus(v: unknown): readonly OpPhoto[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > AJUSTEMENTS_MAX) return null
+  const fini = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+  const borne = (x: unknown, m: number): x is number => fini(x) && x >= -m && x <= m
+  const octets = (x: unknown): x is number[] => Array.isArray(x) && x.length === 768 && x.every((k) => Number.isInteger(k) && k >= 0 && k <= 255)
+  const out: OpPhoto[] = []
+  for (const o of v as Array<Record<string, unknown>>) {
+    if (typeof o !== 'object' || o === null) return null
+    if (o.g === 'hsb' && borne(o.h, 180) && borne(o.s, 100) && borne(o.b, 100)) out.push({ g: 'hsb', h: o.h, s: o.s, b: o.b })
+    else if (o.g === 'balance' && Array.isArray(o.v) && o.v.length === 9 && o.v.every((x) => borne(x, 100))) out.push({ g: 'balance', v: [...o.v] })
+    else if (o.g === 'inverser') out.push({ g: 'inverser' })
+    else if ((o.g === 'lut-canaux' || o.g === 'lut-luma') && octets(o.lut)) out.push({ g: o.g, lut: [...o.lut] })
+    else return null
+  }
+  return out
+}
+
 /** Le réglage sur le DISQUE et dans le `.encre` : seules les clefs cochées sont
  * écrites ; une photo neutre n'a PAS de clef `couleur` (une base ou un fichier
  * sans réglage s'écrit comme avant image-T8a, au bit). */
@@ -539,6 +588,9 @@ export interface ImageRec extends ObjetCommun {
   filtre: FiltreImage
   /** Désaturer / Atténuer (image-T8a) — `null` : neutre. */
   couleur: CouleurImage | null
+  /** Les ajustements de couleur (image-T8b), dans l'ordre — `null` : aucun. Appliqués
+   * AVANT Désaturer / Atténuer (la photo pâle reste la dernière étape). */
+  ajustements: readonly OpPhoto[] | null
 }
 
 export type StrokeRec = TraitRec | AplatRec | ImageRec

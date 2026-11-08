@@ -1,10 +1,11 @@
 import { hsvToRgb, rgbToHsv } from './couleur-pur'
+import type { OpPhoto } from './types'
 
 /**
  * LES FORMULES DES AJUSTEMENTS DE COULEUR, SANS DOM (image-T8b) — extraites de
  * `ajust.ts`, qui les importe : la MÊME écriture sert l'encre (le menu Ajustements,
  * la passe budgétée) et les photos, dont le Worker du décodeur CUIT les niveaux
- * texel par texel (`cuireTexels`). Deux écritures d'une même formule finissent par
+ * texel par texel (`cuiseur`). Deux écritures d'une même formule finissent par
  * diverger au premier arrondi (leçon n°66) — c'est pour cela que la photo est
  * exacte AU BIT, et non à ±1 : il n'y a qu'une fonction.
  *
@@ -268,8 +269,114 @@ export function inverserRgb(rgb: number): number {
   return 0xffffff ^ rgb
 }
 
+// ═══════════════ Les photos (image-T8b) ═══════════════
+
 /** L'INDEX DE LUMINANCE d'une couleur, 0-255 arrondi — l'entrée de la Carte de
  * dégradé : `mapperRgb` (l'encre) et l'op `lut-luma` (les photos) le lisent ici. */
 export function indexLuma(rgb: number): number {
   return Math.max(0, Math.min(255, Math.round(luma((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255))))
+}
+
+/** Une valeur bornée à ±`m` — les bornes de `ajustementsLus`, tenues AUSSI ici :
+ * une liste posée en mémoire sans passer par la lecture (une porte d'API oubliée)
+ * ne fait pas sortir les formules de 0-255 (la couleur reconstruite reste un
+ * octet par canal, jamais un débordement d'un canal sur l'autre). */
+function borne(v: number, m: number): number {
+  return v > m ? m : v < -m ? -m : v
+}
+
+/**
+ * UNE OPÉRATION DE PHOTO, PRÉPARÉE : la fonction `0xrrggbb` → `0xrrggbb` qu'elle
+ * est, par les fonctions mêmes de l'encre — son réglage bâti UNE fois (et non à
+ * chaque texel). La cuisson du Worker (`cuiseur`) et l'ORACLE du banc
+ * (`appliquerOp`, `__encre.ajustOracle`) passent par elle : ce que le Worker cuit
+ * et ce que le banc attend sont la même fonction, donc l'écart attendu est NUL.
+ */
+export function preparerOp(op: OpPhoto): (rgb: number) => number {
+  switch (op.g) {
+    case 'hsb': {
+      const h = borne(op.h, 180)
+      const s = borne(op.s, 100)
+      const b = borne(op.b, 100)
+      return (rgb) => ajusterHsb(rgb, h, s, b)
+    }
+    case 'balance': {
+      const v = CLES_BALANCE.map((_, i) => borne(op.v[i] ?? 0, 100))
+      return (rgb) => equilibrerValeurs(rgb, v)
+    }
+    case 'inverser':
+      return inverserRgb
+    case 'lut-canaux': {
+      const l = op.lut
+      return (rgb) => (l[(rgb >> 16) & 255]! << 16) | (l[256 + ((rgb >> 8) & 255)]! << 8) | l[512 + (rgb & 255)]!
+    }
+    case 'lut-luma': {
+      const l = op.lut
+      return (rgb) => {
+        const k = indexLuma(rgb)
+        return (l[k]! << 16) | (l[256 + k]! << 8) | l[512 + k]!
+      }
+    }
+  }
+}
+
+/** UNE opération sur UNE couleur droite — l'oracle du banc. */
+export function appliquerOp(op: OpPhoto, rgb: number): number {
+  return preparerOp(op)(rgb)
+}
+
+/** Le cache de cuisson : 2¹⁸ couleurs (2 Mo), réutilisé d'une cuisson à l'autre. */
+const BITS_CACHE = 18
+const clesCache = new Int32Array(1 << BITS_CACHE)
+const valsCache = new Int32Array(1 << BITS_CACHE)
+
+/**
+ * LA CUISSON D'UN NIVEAU (le Worker du décodeur, `niveau`) : chaque texel VISIBLE
+ * d'octets RVBA à alpha DROIT (`getImageData`) passe par la liste, dans l'ordre —
+ * AVANT la prémultiplication, comme l'encre ajuste une couleur et non un mélange.
+ * Un texel d'alpha nul n'a pas de couleur (la prémultiplication l'annule) : sauté.
+ *
+ * Rend le CUISEUR de la liste : `(d, k0, k1)` cuit les octets `[k0, k1)` — le Worker
+ * le fait PAR BANDES de lignes et vérifie entre deux qu'on ne l'a pas annulé
+ * (image-T8b, garde : une cuisson de 4 096² dure des secondes ; elle ne doit pas
+ * aller au bout pour une liste déjà remplacée).
+ *
+ * MÉMOÏSÉE, parce que la liste est une fonction PURE de la couleur : la couleur
+ * précédente d'abord (les plages unies : ciel, fond, aplat d'un scan), puis un
+ * cache à correspondance directe de 2¹⁸ couleurs — une photo a beaucoup moins de
+ * couleurs distinctes que de texels. Le résultat est le même entier qu'un calcul
+ * direct (exact au bit, c'est la même fonction) ; seul le temps change. Aucune
+ * table des 2²⁴ couleurs (64 Mo) sur l'Air. Le pire cas — un bruit où presque
+ * chaque texel est une couleur neuve — reste un calcul par texel, mesuré au banc.
+ * Un cuiseur à la fois (le cache est celui du module) : le Worker n'en mène qu'un.
+ */
+export function cuiseur(ops: readonly OpPhoto[]): (d: Uint8ClampedArray, k0: number, k1: number) => void {
+  const f = ops.map(preparerOp)
+  const n = f.length
+  const masque = (1 << BITS_CACHE) - 1
+  // −1 n'est jamais une couleur 24 bits : le cache est vide pour cette liste.
+  clesCache.fill(-1)
+  let avant = -1
+  let apres = 0
+  return (d, k0, k1) => {
+    for (let k = k0; k < k1; k += 4) {
+      if (d[k + 3] === 0) continue
+      const rgb = (d[k]! << 16) | (d[k + 1]! << 8) | d[k + 2]!
+      if (rgb !== avant) {
+        const h = (Math.imul(rgb, 0x9e3779b1) >>> (32 - BITS_CACHE)) & masque
+        if (clesCache[h] === rgb) apres = valsCache[h]!
+        else {
+          let c = rgb
+          for (let i = 0; i < n; i++) c = f[i]!(c)
+          clesCache[h] = rgb
+          valsCache[h] = c
+          apres = c
+        }
+        avant = rgb
+      }
+      d[k] = (apres >> 16) & 255
+      d[k + 1] = (apres >> 8) & 255
+      d[k + 2] = apres & 255
+    }
+  }
 }

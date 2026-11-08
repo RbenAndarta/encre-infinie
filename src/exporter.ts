@@ -1,5 +1,6 @@
 import { Matrix, RenderTexture, State, type Container, type Renderer } from 'pixi.js'
 import type { Camera } from './camera'
+import type { OpPhoto } from './types'
 import type { LayerStack } from './layers'
 import { onPopoverChange, togglePopover } from './tools'
 import { hubVue } from './prefs'
@@ -87,10 +88,12 @@ export type FormatVectoriel = 'svg' | 'pdf'
 
 /** UN NIVEAU DE PHOTO que la pose de capture demande (calque-image T7) : l'image,
  * son empreinte et ses dimensions, et le côté de niveau que la densité du cadre
- * exige. */
+ * exige — et (image-T8b) la clef de niveau et la liste d'ajustements qu'il cuit. */
 export interface BesoinPhoto {
   id: number
   img: string
+  cle: string
+  ops: readonly OpPhoto[] | null
   w: number
   h: number
   cote: number

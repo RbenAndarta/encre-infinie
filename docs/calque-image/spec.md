@@ -123,7 +123,7 @@ une texture dans un calque où l'on peint déjà (§ 10, Q1).
 | Warp, Liquify | V2 (maillage déformant l'image) | chantiers P5 |
 | Ciseaux, cutter, lame | ignorent les images, refus nommé (n°124) | idem aplats |
 | Recolorer | refus nommé ; « Désaturer / Atténuer » sont au menu de l'image (§ 7.1) | une photo n'a pas UNE couleur |
-| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes, Carte de dégradé…) | **décision du 08/11 (image-T8b)** : appliqués EXACTEMENT aux images — les fonctions point par point de `ajust.ts` portées dans le shader (Courbes et Carte de dégradé par une LUT), oracle sur 512 couleurs ; une liste d'au plus 8 opérations par photo, au-delà refus nommé et « Pixelliser » (T9). Remplace la matrice approchée et le refus des Courbes d'abord écrits ici | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
+| Ajustements de couleur (Teinte/Sat./Lum., Balance, Courbes, Carte de dégradé…) | **décision du 08/11 (image-T8b), révisée le même jour** : appliqués EXACTEMENT aux images, **exact au bit, CUIT DANS LE NIVEAU** — les niveaux d'une photo ajustée sont cuits dans le Worker du décodeur, texel par texel sur l'alpha droit avant la prémultiplication, par les formules mêmes de l'encre (`ajust-pur.ts`, une seule écriture, n°66 ; Courbes et Carte de dégradé par une LUT), une fois par liste ; le shader de la photo n'ajuste rien (un programme unique, aucune ALU par fragment, et l'ajustement porte sur la couleur du texel, pas sur un mélange déjà filtré). La résidence et ses niveaux portent une CLEF (empreinte + identité de la liste) ; l'ancien niveau reste affiché jusqu'à l'arrivée du neuf (jamais de trou ni de fondu) ; l'export, les tuiles et les vignettes passent par ces niveaux. Oracle sur 512 couleurs : écart NUL, HSB compris. Une liste d'au plus 8 opérations par photo, au-delà refus nommé et « Pixelliser » (T9). L'aperçu en direct (T8b-2) : cuisson à niveau réduit (≤ 512 px) pendant le glissé, pleine au relâché. Remplace la matrice approchée, le refus des Courbes, puis l'ajustement par fragment (±2/255 en HSB) d'abord écrits ici | règle d'exactitude du 30/09 : jamais d'effet partiel muet |
 | Effets raster de calque (flou, bruit…) | gratuits de près (la passe lit le calque entier) ; absents au champ lointain comme pour l'encre (mur n°2) | `passeFx`, `layers.ts` |
 | Alpha Lock du calque | on peint sur la photo seulement là où elle est opaque | blend `alpha-lock` sur la cible du calque (de près) ; stencil en tuile (§ 4.3) |
 | Écrêtage | une photo écrêtée sur une forme, ou un calque écrêté sur une photo : gratuits de près | `clipTex` = le calque de base rendu |
@@ -799,8 +799,10 @@ T4 n'attend pas D3′, et D3′ réutilise `dessinerImage`.
 1. **Atténuer** : 60 % vers le PAPIER du document, relu au rendu (le papier change, la photo pâle suit).
 2. **Désaturer / Atténuer réversibles** : deux entrées COCHABLES de la barre de la photo, non destructives, un pas
    d'annulation chacune ; persistées (absentes = neutre, base et `.encre` identiques à avant).
-3. **Ajustements EXACTS** sur les photos : les fonctions de `ajust.ts` dans le shader, oracle sur 512 couleurs
-   OBLIGATOIRE (n°66 : deux écritures d'une formule) ; Courbes et Carte de dégradé ACCEPTÉES (§ 1.4 mis à jour).
+3. **Ajustements EXACTS** sur les photos, oracle sur 512 couleurs OBLIGATOIRE (n°66 : deux écritures d'une formule) ;
+   Courbes et Carte de dégradé ACCEPTÉES (§ 1.4 mis à jour). **Révisé le 08/11 (garde T8b-1)** : CUITS dans les
+   niveaux par le Worker du décodeur (`ajust-pur.ts`, la seule écriture des formules), plus dans le shader — exact au
+   bit, écart nul à l'oracle, HSB compris (§ 1.4).
 4. **Plafond de 8 opérations** empilées par photo, puis refus nommé et « Pixelliser ».
 5. **Pastille « Verrouiller la photo ? »** (Q14) : une fois par photo, 4 s, à la PREMIÈRE sortie de la transformation
    ouverte par l'insertion (Échap, vide, outil — pas une annulation ni une suppression), en mémoire seulement ; un tap
@@ -815,7 +817,8 @@ T4 n'attend pas D3′, et D3′ réutilise `dessinerImage`.
 9. **Contenu sous le pixel** au zoom de l'aplatissement : avertir, sans refuser.
 10. **« Pixelliser »** au menu de chaque calque.
 L'aperçu en direct des ajustements (image-T8b) est mesuré ; « geler la tuile pendant le glissé » est pré-validé si la
-mesure l'exige.
+mesure l'exige. Révisé le 08/11 : de près, l'aperçu pendant le glissé est une cuisson à niveau RÉDUIT (≤ 512 px, au
+Worker, la dernière demande seulement), la pleine résolution vient à l'engagement (image-T8b-2).
 
 **Papier masqué** (image-T8a, garde) : « Atténuer » vise TOUJOURS la couleur du papier du document, même caché — un
 export PNG à fond transparent montre donc la photo atténuée teintée du papier. Décision du lead (08/11), comme Procreate

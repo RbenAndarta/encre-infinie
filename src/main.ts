@@ -460,6 +460,7 @@ import {
   type AjustEffet,
   type AjustSousMode,
 } from './ajust'
+import { appliquerOp } from './ajust-pur'
 import {
   ajustementActif,
   chargerReference,
@@ -582,7 +583,7 @@ import {
 import { exactSelfTest, type SabotageExact } from './exact'
 import {
   estBoutGomme, estOutilCoupe, estOutilSelection, genreInattendu,
-  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
+  type AplatRec, type CouleurImage, type FiltreImage, type ImageRec, type OpPhoto, ajustementsLus, couleurEcrite, couleurImage, couleurLue, type Peinture, type RegionTrait, type StrokeRec, type ToolKind, type TraitRec, maillons,
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type EtendueDegrade, type FormeDegrade, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
@@ -603,7 +604,7 @@ import {
   DEBUTS_QUAD, anneauImage, bornesImage, coinsImage, texelEn, composerHomographie, composerLineaire, normaliserHomographie,
   poseImageVide, poserImageVue, raisonImageInvalide, sansZeroNegatif, type VueImage,
 } from './images/geometrie'
-import { ATTENUATION, COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, fournirPapierImages, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type MoteurTeleversement, type PosteImage } from './images/rendu'
+import { ATTENUATION, COTE_MAX_NIVEAU, COTE_VIGNETTE, MailleImage, REGIME_NAVIGATION, fournirPapierImages, coteNiveau, dessinerImage, dimensionsNiveau, octetsNiveau, REGIME_REPOS, REGIME_TRACE, ResidenceImages, prechaufferMipmaps, type EntreeResidence, type MoteurTeleversement, type PosteImage } from './images/rendu'
 import {
   orderSortSelfTest,
   orderFallbackCount,
@@ -1777,6 +1778,24 @@ const sabotageImage = {
   /** image-T8c (garde, bloquant) : la bascule de document n'oublie pas la pastille, et
    * son filet `strokes[id] === p` est éteint. */
   pastilleSansBascule: false,
+  /** image-T8b : les ajustements d'une photo ne sont PAS écrits sur le disque. */
+  ajustSansPersistance: false,
+  /** image-T8b : un ajustement ne fait PAS recuire les tuiles de la photo. */
+  ajustSansTuile: false,
+  /** image-T8b (cuisson) : la clef de niveau ignore la liste — le niveau d'origine
+   * reste montré, rien n'est recuit (l'ancien état sans cuisson). */
+  ajustSansRecuisson: false,
+  /** image-T8b (cuisson) : la relève n'attend pas le niveau cuit — la photo montre
+   * tout de suite sa clef neuve, donc RIEN (le trou) tant qu'il n'est pas arrivé. */
+  ajustSansReleve: false,
+  /** image-T8b (⌘Z) : la clef quittée n'est pas gardée — l'annulation recuit. */
+  ajustSansGarde: false,
+  /** image-T8b (garde) : aucun plafond aux niveaux hauts des gardées. */
+  ajustSansPlafondGardees: false,
+  /** image-T8b (garde) : une clef délaissée n'annule pas sa cuisson en route. */
+  cuissonSansAnnulation: false,
+  /** image-T8b (garde, passe 2) : la gardée d'une photo morte n'est jamais délaissée. */
+  gardeeSurvitMort: false,
   /** T7 : le drain de capture n'attend pas les tuiles PÉRIMÉES (l'ancien niveau capturé). */
   captureSansPerimees: false,
   /** T7 : Échap n'annule PAS la préparation des photos d'un export (l'ancien état sans sortie). */
@@ -1921,7 +1940,7 @@ const sondeImages = {
   /** CE QUE LA DERNIÈRE POSE DE CAPTURE DEMANDE (T7) : pour chaque image absente
    * ou sous sa densité, le côté de niveau que le cadre exige — ce que l'export
    * prépare (`preparerNiveauxExport`). Racine en vue couverte comprise (la tuile). */
-  derniereCaptureBesoins: [] as { id: number; img: string; w: number; h: number; cote: number }[],
+  derniereCaptureBesoins: [] as BesoinPhoto[],
 }
 /**
  * LES EMPREINTES DONT UNE IMAGE EST MORTE depuis la dernière passe (garde T3b,
@@ -1933,6 +1952,29 @@ const sondeImages = {
  * `mortImage`, que l'historique appelle (leçon n°11).
  */
 const abandonsDifferes: string[] = []
+/**
+ * LES CLEFS DE NIVEAU des photos ajustées (image-T8b) — en tête de module, comme
+ * `abandonsDifferes` (lus par `mortImage`, leçon n°11). `numerosAjustements` : le
+ * numéro d'identité de chaque liste (`numeroAjustements`) ; `clesNiveau` : la clef
+ * d'une photo, gardée avec la liste qui l'a faite (aucune chaîne allouée par frame) ;
+ * `cleMontree` : la clef dont la photo MONTRE le niveau — l'ancienne jusqu'à la
+ * relève (`releverImage`) ; `clesDelaissees` : les clefs quittées par une relève,
+ * oubliées à la passe suivante si plus rien ne les porte (`oublierDelaissees`).
+ */
+const numerosAjustements = new WeakMap<object, number>()
+let prochainNumeroAjustements = 1
+const clesNiveau = new WeakMap<ImageRec, { l: readonly OpPhoto[] | null; cle: string }>()
+const cleMontree = new WeakMap<ImageRec, string>()
+/** `cleGardee` : la DERNIÈRE clef quittée par une relève, gardée en résidence (évinçable
+ * par le budget comme toute entrée non vue) — un ⌘Z d'ajustement la retrouve sans
+ * recuire. */
+const cleGardee = new WeakMap<ImageRec, string>()
+/** Les gardées qui tiennent leur NIVEAU HAUT, la plus récente au bout : au plus
+ * `GARDEES_HAUTES`, toutes photos confondues — la plus ancienne retombe à sa
+ * vignette (gardée, elle, sans condition). */
+const gardeesHautes: string[] = []
+const GARDEES_HAUTES = 2
+const clesDelaissees: string[] = []
 /**
  * L'INSTANT DE LA DERNIÈRE ENTRÉE (`pointer*`, `wheel`), en ms — la bascule d'un
  * niveau d'image attend 200 ms de calme (garde T3a, B3-bis) : une molette ou un
@@ -3162,6 +3204,7 @@ function rendreImages(capture = false): void {
   // AVANT le retour du document vide : la mort de la DERNIÈRE image doit lâcher
   // son remplissage aussi (sinon ses octets restaient tenus).
   if (abandonsDifferes.length > 0) traiterAbandons()
+  if (clesDelaissees.length > 0 && !capture) oublierDelaissees()
   if (capture) {
     sondeImages.derniereCaptureAbsentes.length = 0
     sondeImages.derniereCaptureSousDensite.length = 0
@@ -3245,7 +3288,13 @@ function rendreImages(capture = false): void {
      * exacte de « 2b » la corrigera si un banc le montre (spec § 3.3, R4).
      */
     const fiche = magasin.fiche(s.img)
-    const e = res.entree(s.img, s.w, s.h)
+    // LA CLEF VOULUE et l'entrée MONTRÉE (image-T8b) : la même, sauf pendant la
+    // relève d'une liste d'ajustements — l'ancien niveau jusqu'à l'arrivée du neuf,
+    // et la relève se fait ICI, avant la pose. La capture montre la VOULUE : un
+    // export ne sort jamais l'ancienne liste (il prépare ce qui lui manque, T7).
+    const ev = entreeVoulue(s)
+    const e = capture ? ev : entreeMontree(s, ev)
+    if (!capture && e === ev) releverImage(s, ev)
     // PHOTO MANQUANTE (original absent du magasin, ou illisible) : le damier gris
     // de la spec § 1.5, opaque — l'objet reste, jamais jeté (leçon n°80).
     const manquante = fiche === null || e.echec
@@ -3261,7 +3310,7 @@ function rendreImages(capture = false): void {
     // texel d'ORIGINAL dans la direction la plus agrandie — 1 ou plus, l'original
     // entier (plafonné à 4 096) ; moins, la part du grand côté qui suffit.
     const besoinTexels = Math.max(s.w, s.h) * Math.min(1, resolution * poseImage.pxParTexelOrigMax)
-    if (!manquante && !capture) res.vouloir(e, besoinTexels)
+    if (!manquante && !capture) res.vouloir(ev, besoinTexels)
     // LA CAPTURE NOMME CE QU'ELLE NE MONTRE PAS (garde T3b, passe 2) : absente
     // (aucun niveau — sa vignette est demandée, la capture suivante l'aura) ou
     // sous sa densité — et ce qu'il faudrait : `derniereCaptureBesoins`, ce que
@@ -3278,7 +3327,7 @@ function rendreImages(capture = false): void {
       // Un calque invisible (œil fermé, Solo, opacité nulle) ne sort pas dans le
       // fichier : rien à préparer pour lui.
       if ((niv === null || niv.cote < coteNiveau(s.w, s.h, besoinTexels)) && stack.alphaOf(s.layerId) > 0) {
-        sondeImages.derniereCaptureBesoins.push({ id: s.id, img: s.img, w: s.w, h: s.h, cote: coteNiveau(s.w, s.h, besoinTexels) })
+        sondeImages.derniereCaptureBesoins.push({ id: s.id, img: s.img, cle: ev.cle, ops: ev.ops, w: s.w, h: s.h, cote: coteNiveau(s.w, s.h, besoinTexels) })
       }
     }
     if (parTuile) {
@@ -3325,13 +3374,20 @@ const AIRE_MIN_IMAGE = 0.05 * 0.05
  * cuisson d'une tuile (T4), dans l'ordre qui vient. */
 function residenceOuverte(): ResidenceImages {
   return (residenceImages ??= new ResidenceImages(
-    (img, lw, lh, depuisVignette) =>
+    (img, lw, lh, depuisVignette, ops, cuisson) =>
       sabotageImage.echecNiveau > 0 && Math.max(lw, lh) >= sabotageImage.echecNiveau
         ? Promise.resolve(null)
-        : magasin.niveau(img, lw, lh, depuisVignette),
+        : magasin.niveau(img, lw, lh, depuisVignette, ops, cuisson),
     niveauImageArrive,
     () => app.renderer as unknown as MoteurTeleversement,
     sabotageImage,
+    (jeton) => {
+      if (!sabotageImage.cuissonSansAnnulation) magasin.annulerCuisson(jeton)
+    },
+    // Toute maille liée à une source qui va être détruite est déliée d'abord (n°234).
+    (source) => {
+      for (const mi of maillesImages.values()) if (mi.sourceLiee === source) mi.lier(null)
+    },
   ))
 }
 
@@ -3346,14 +3402,128 @@ function residenceOuverte(): ResidenceImages {
  */
 function niveauImageTuile(s: ImageRec): NiveauImageTuile | null {
   const fiche = magasin.fiche(s.img)
-  const e = residenceOuverte().entree(s.img, s.w, s.h)
+  const ev = entreeVoulue(s)
+  const e = entreeMontree(s, ev)
   if (fiche === null || e.echec) return { source: null, lw: s.w, lh: s.h, transparente: false, cote: Infinity }
+  // PENDANT UNE RELÈVE (image-T8b) : la tuile écrit l'ancien niveau — jamais un
+  // trou — et le déclare de côté 0, donc « court » : l'arrivée du niveau cuit la
+  // fera recuire une fois (`imageArrivee`, ou la relève). La vignette cuite est
+  // demandée, même si l'écran ne la veut pas (une photo vue de loin seulement).
+  if (e !== ev && ev.niveau === null) residenceOuverte().vouloirVignette(ev)
   const n = e.niveau
   if (n === null) {
     residenceOuverte().vouloirVignette(e)
     return null
   }
-  return { source: n.source, lw: n.lw, lh: n.lh, transparente: !fiche.opaque, cote: n.cote }
+  return { source: n.source, lw: n.lw, lh: n.lh, transparente: !fiche.opaque, cote: e === ev ? n.cote : 0 }
+}
+
+/**
+ * LA CLEF DE NIVEAU de `s` (image-T8b, spec § 1.4) : l'empreinte seule sans
+ * ajustement — la clef d'avant, donc une photo neutre a la résidence d'avant, au
+ * bit —, l'empreinte et l'identité de sa liste sinon : une liste, une suite de
+ * niveaux CUITS au Worker. Contre-preuve `ajustSansRecuisson` : la liste ignorée.
+ */
+function cleNiveau(s: ImageRec): string {
+  const l = sabotageImage.ajustSansRecuisson ? null : s.ajustements
+  const c = clesNiveau.get(s)
+  if (c !== undefined && c.l === l) return c.cle
+  const cle = l === null ? s.img : `${s.img}#a${numeroAjustements(l)}`
+  // LA CLEF VOULUE CHANGE avant d'avoir été montrée (deux listes de suite, ⌘Z
+  // pendant la cuisson) : l'ancienne voulue n'est portée par rien — délaissée,
+  // sans quoi son niveau en route se téléverserait pour personne.
+  if (c !== undefined && c.cle !== cle && c.cle !== cleMontree.get(s) && c.cle !== cleGardee.get(s)) clesDelaissees.push(c.cle)
+  clesNiveau.set(s, { l, cle })
+  return cle
+}
+
+/** La liste que les niveaux de `s` CUISENT (celle de sa clef) — `null` : aucune. */
+function opsNiveau(s: ImageRec): readonly OpPhoto[] | null {
+  return cleNiveau(s) === s.img ? null : s.ajustements
+}
+
+/** L'entrée VOULUE de `s` : celle de sa clef, créée au besoin avec sa liste. */
+function entreeVoulue(s: ImageRec): EntreeResidence {
+  return residenceOuverte().entree(cleNiveau(s), s.img, s.w, s.h, opsNiveau(s))
+}
+
+/**
+ * L'entrée MONTRÉE de `s` (image-T8b) — LECTURE SEULE : la voulue `ev`, sauf
+ * pendant une relève (la liste a changé, le niveau cuit n'est pas encore à la
+ * hauteur de l'ancien — `ResidenceImages.pret`) : l'ancienne, telle quelle. La
+ * tuile, la vignette du calque et l'arrivée d'un niveau la lisent ; seule la passe
+ * de l'écran FAIT la relève (`releverImage`).
+ */
+function entreeMontree(s: ImageRec, ev: EntreeResidence): EntreeResidence {
+  const avant = cleMontree.get(s)
+  if (avant === undefined || avant === ev.cle || sabotageImage.ajustSansReleve) return ev
+  const res = residenceOuverte()
+  const a = res.existante(avant)
+  return a !== undefined && !res.pret(ev, a) ? a : ev
+}
+
+/**
+ * LA RELÈVE de `s` (la passe de l'écran seule) : sa clef montrée devient la
+ * voulue `ev`. La maille est reliée au niveau neuf tout de suite, la vignette du
+ * calque repeinte, et une tuile qui portait l'ancien niveau (déclaré court,
+ * `niveauImageTuile`) se recuit une fois. L'ancienne clef est OUBLIÉE à la passe
+ * suivante si plus rien ne la porte (`oublierDelaissees`). Rien à faire sans
+ * changement — une comparaison de chaînes par photo et par frame.
+ */
+function releverImage(s: ImageRec, ev: EntreeResidence): void {
+  const avant = cleMontree.get(s)
+  if (avant === ev.cle) return
+  cleMontree.set(s, ev.cle)
+  if (avant === undefined) return
+  // L'ANCIENNE CLEF EST GARDÉE (une seule par photo) : le ⌘Z qui y revient la
+  // retrouve résidente et relève dans la frame, sans recuisson — Procreate annule
+  // instantanément. C'est la gardée d'avant qui est délaissée (sauf si on y revient).
+  // Contre-preuve `ajustSansGarde` : l'ancienne délaissée tout de suite.
+  const gardee = cleGardee.get(s)
+  if (sabotageImage.ajustSansGarde) {
+    clesDelaissees.push(avant)
+  } else {
+    const res = residenceOuverte()
+    // La gardée d'avant : montrée de nouveau (⌘Z) ou délaissée — elle quitte le plafond.
+    if (gardee !== undefined && gardee !== avant) {
+      const k = gardeesHautes.indexOf(gardee)
+      if (k >= 0) gardeesHautes.splice(k, 1)
+      res.marquerGardee(gardee, false)
+      if (gardee !== ev.cle) clesDelaissees.push(gardee)
+    }
+    cleGardee.set(s, avant)
+    res.marquerGardee(avant, true)
+    const k = gardeesHautes.indexOf(avant)
+    if (k >= 0) gardeesHautes.splice(k, 1)
+    gardeesHautes.push(avant)
+    // LE PLAFOND (garde T8b-1) : au-delà de deux, la plus ancienne retombe à sa
+    // vignette. Contre-preuve `ajustSansPlafondGardees`.
+    while (gardeesHautes.length > GARDEES_HAUTES && !sabotageImage.ajustSansPlafondGardees) res.evincerHaut(gardeesHautes.shift()!)
+  }
+  if (ev.niveau !== null) maillesImages.get(s)?.lier(ev.niveau.source)
+  stack.touch(s.layerId)
+  if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, ev.echec ? Infinity : (ev.niveau?.cote ?? 0))
+}
+
+/** Une clef est-elle PORTÉE — voulue, montrée ou gardée par une photo vivante ?
+ * O(images) ≤ 128, seulement après une relève ou une mort. */
+function clePortee(cle: string): boolean {
+  for (const x of imagesDuDoc) if (cleNiveau(x) === cle || cleMontree.get(x) === cle || cleGardee.get(x) === cle) return true
+  return false
+}
+
+/** Les clefs quittées par une relève (ou voulues puis remplacées) et que plus rien
+ * ne porte : OUBLIÉES (leurs niveaux rendus au GPU — `ResidenceImages.oublier`), en
+ * tête de passe. Une maille encore liée à l'un de leurs niveaux (détachée hors de la
+ * vue, ou posée par une capture) est déliée par la résidence avant la destruction
+ * (son rappel `delier`, n°234) ; la pose qui suit la relie à son niveau. */
+function oublierDelaissees(): void {
+  const res = residenceImages
+  for (let i = 0; i < clesDelaissees.length; i++) {
+    const cle = clesDelaissees[i]!
+    if (res !== null && !clePortee(cle)) res.oublier(cle)
+  }
+  clesDelaissees.length = 0
 }
 
 /**
@@ -3496,7 +3666,17 @@ function mortImage(s: ImageRec): void {
   }
   // L'empreinte est NOTÉE, l'abandon de son remplissage DIFFÉRÉ à la passe
   // (`traiterAbandons`) : une renaissance dans la même tâche l'annule.
-  if (residenceImages !== null && abandonsDifferes.indexOf(s.img) < 0) abandonsDifferes.push(s.img)
+  if (residenceImages !== null) {
+    // Ses DEUX clefs (image-T8b) : la voulue, et la montrée pendant une relève.
+    const cle = cleNiveau(s)
+    const montree = cleMontree.get(s)
+    const gardee = cleGardee.get(s)
+    if (abandonsDifferes.indexOf(cle) < 0) abandonsDifferes.push(cle)
+    if (montree !== undefined && abandonsDifferes.indexOf(montree) < 0) abandonsDifferes.push(montree)
+    // Sa GARDÉE aussi (garde T8b-1, passe 2) : elle survit au ⌘Z de la suppression
+    // dans la même tâche, puis, à la passe, est délaissée (`traiterAbandons`).
+    if (gardee !== undefined && abandonsDifferes.indexOf(gardee) < 0) abandonsDifferes.push(gardee)
+  }
   if (sabotageImage.abandonImmediat) traiterAbandons()
   majCompositeImages()
 }
@@ -3511,15 +3691,17 @@ function mortImage(s: ImageRec): void {
 function traiterAbandons(): void {
   const res = residenceImages
   for (let i = 0; i < abandonsDifferes.length; i++) {
-    const img = abandonsDifferes[i]!
-    let portee = false
-    for (const x of imagesDuDoc) {
-      if (x.img === img) {
-        portee = true
-        break
-      }
+    const cle = abandonsDifferes[i]!
+    if (clePortee(cle)) continue
+    res?.abandonner(cle)
+    // Une GARDÉE que plus aucune photo vivante ne porte (sa photo est morte) n'est
+    // plus attendue par aucun ⌘Z d'ajustement : délaissée, hors du plafond.
+    if (res?.existante(cle)?.gardee === true && !sabotageImage.gardeeSurvitMort) {
+      res.marquerGardee(cle, false)
+      const k = gardeesHautes.indexOf(cle)
+      if (k >= 0) gardeesHautes.splice(k, 1)
+      clesDelaissees.push(cle)
     }
-    if (!portee) res?.abandonner(img)
   }
   abandonsDifferes.length = 0
 }
@@ -3534,6 +3716,8 @@ function viderImagesRendu(): void {
   maillesImages.clear()
   imagesDuDoc.clear()
   abandonsDifferes.length = 0
+  clesDelaissees.length = 0
+  gardeesHautes.length = 0
   residenceImages?.vider()
   majCompositeImages()
 }
@@ -3545,19 +3729,24 @@ function viderImagesRendu(): void {
  * suivante. La vignette du calque se rafraîchit (l'image vient d'apparaître ou de
  * se préciser).
  */
-function niveauImageArrive(img: string): void {
+function niveauImageArrive(cle: string): void {
   const res = residenceImages
   if (res === null) return
   for (const s of imagesDuDoc) {
-    if (s.img !== img) continue
-    const e = res.entree(s.img, s.w, s.h)
+    // La clef VOULUE de la photo, ou celle qu'elle MONTRE pendant une relève
+    // (image-T8b : une éviction de l'ancien niveau la touche aussi).
+    const voulue = cleNiveau(s) === cle
+    if (!voulue && cleMontree.get(s) !== cle) continue
+    const e = entreeMontree(s, entreeVoulue(s))
     const n = e.niveau
     if (n !== null) maillesImages.get(s)?.lier(n.source)
     stack.touch(s.layerId)
     // CHAMP LOINTAIN (T4) : une tuile qui l'a écrite plus petite se recuit une
     // fois, en place (`TileField.imageArrivee`) ; une arrivée plus petite (éviction,
     // contexte restauré) ne touche à rien. Seules les images de la racine y sont.
-    if ((s.nd ?? 0) === 0) tiles.imageArrivee(s, e.echec ? Infinity : (n?.cote ?? 0))
+    // Pendant une relève, l'arrivée du niveau cuit ne recuit rien tant qu'il n'est
+    // pas montré : la relève le fera (`releverImage`).
+    if (voulue && e.cle === cle && (s.nd ?? 0) === 0) tiles.imageArrivee(s, e.echec ? Infinity : (n?.cote ?? 0))
   }
   camera.dirty = true
 }
@@ -14145,6 +14334,7 @@ const historyHooks: HistoryHooks = {
   },
   applyFiltres: (ids, filtres) => poserFiltres(ids, filtres),
   applyCouleurs: (ids, couleurs) => poserCouleurs(ids, couleurs),
+  applyAjustements: (ids, listes) => poserAjustements(ids, listes),
   // La peinture d'un aplat (dégradé, G0) : le MÊME écrivain que la pose.
   applyPeinture: (id, peinture, couleur) => appliquerPeinture(id, peinture, couleur),
   // Opérations de calque (vague 3) — la LIFO de l'historique garantit que
@@ -15380,7 +15570,7 @@ function appliquerGomme(plan: PlanGomme): number {
 function texelTransparent(s: ImageRec, lx: number, ly: number): boolean {
   const fiche = magasin.fiche(s.img)
   if (fiche === null || fiche.opaque) return false
-  const v = residenceOuverte().entree(s.img, s.w, s.h).vignette
+  const v = entreeMontree(s, entreeVoulue(s)).vignette
   if (v === null || v.copie === null) return false
   if (!texelEn(s.m, lx, ly, TEXEL_PIOCHE)) return false
   const x = Math.floor((TEXEL_PIOCHE[0]! * v.lw) / s.w)
@@ -24722,6 +24912,21 @@ function poserCouleurs(ids: readonly number[], couleurs: readonly (CouleurImage 
   camera.dirty = true
 }
 
+/** L'ÉCRIVAIN des ajustements de photos (image-T8b) — le motif de `poserCouleurs` :
+ * le document, le disque, la recuisson DOUCE des tuiles, la vignette. */
+function poserAjustements(ids: readonly number[], listes: readonly (readonly OpPhoto[] | null)[]): void {
+  for (let k = 0; k < ids.length; k++) {
+    const s = strokes[ids[k]!]
+    if (s === undefined || s.forme !== 'image' || s.deleted) continue
+    const l = listes[k] ?? null
+    s.ajustements = l !== null && l.length > 0 ? l : null
+    persist.markDirty(s.id)
+    stack.touch(s.layerId)
+    if ((s.nd ?? 0) === 0 && !sabotageImage.ajustSansTuile) tiles.rafraichir(s, 1)
+  }
+  camera.dirty = true
+}
+
 /**
  * LES BOUTONS PROPRES AUX PHOTOS (calque-image T6) : « Taille réelle » pour UNE
  * photo seule, « Interpolation » dès qu'une photo est sélectionnée, avec le filtre
@@ -29924,7 +30129,7 @@ function copierObjet(s: StrokeRec, layerId: number, alphaLocked = s.alphaLocked)
     case 'image':
       // MÊME EMPREINTE, zéro octet de plus (spec § 1.4) : la copie désigne le même
       // original, que la purge garde tant que l'une ou l'autre vit.
-      return addImage(s.img, s.w, s.h, s.m, s.filtre, s.couleur, s.originX, s.originY, s.drawZoom, layerId, s.nd ?? 0, alphaLocked)
+      return addImage(s.img, s.w, s.h, s.m, s.filtre, s.couleur, s.ajustements, s.originX, s.originY, s.drawZoom, layerId, s.nd ?? 0, alphaLocked)
     default:
       return genreInattendu(s)
   }
@@ -30115,7 +30320,7 @@ async function insererImages(fichiers: readonly File[], point: [number, number] 
       const groupe = groupAtPosition(calque.id)
       if (groupe !== undefined) stack.setLayerGroup(calque.id, groupe)
       ops.push({ type: 'layer-add', rec: { ...stack.layers().find((l) => l.id === calque.id)! }, index: stack.orderIndex(calque.id) })
-      const rec = addImage(r.img, r.w, r.h, m, 'lisse', null, ox, oy, drawZoom, calque.id, nd)
+      const rec = addImage(r.img, r.w, r.h, m, 'lisse', null, null, ox, oy, drawZoom, calque.id, nd)
       ops.push({ type: 'add', id: rec.id })
       persist.markDirty(rec.id)
       stack.touch(calque.id)
@@ -30316,6 +30521,8 @@ function addImage(
   /** Désaturer / Atténuer (image-T8a) — OBLIGATOIRE : un copieur qui l'oublierait
    * (la classe « champ oublié ») ne compile pas. */
   couleur: CouleurImage | null,
+  /** Les ajustements de couleur (image-T8b) — OBLIGATOIRE, pour la même raison. */
+  ajustements: readonly OpPhoto[] | null,
   originX: number,
   originY: number,
   drawZoom: number,
@@ -30361,6 +30568,7 @@ function addImage(
     m: sansZeroNegatif(m),
     filtre,
     couleur,
+    ajustements,
     color: COULEUR_IMAGE,
     selTint: null,
     minX,
@@ -31750,6 +31958,8 @@ const persist = new Persistence((id): SavedStroke | null => {
       filtre: s.filtre,
       // Désaturer / Atténuer (image-T8a) : la clef n'existe que cochée.
       ...((c) => (c === undefined || sabotageImage.couleurSansPersistance ? {} : { couleur: c }))(couleurEcrite(s.couleur)),
+      // Les ajustements (image-T8b) : la clef n'existe que posée.
+      ...(s.ajustements === null || sabotageImage.ajustSansPersistance ? {} : { ajustements: s.ajustements }),
       // Le PLANCHER DE VERROU (A62) : la clef n'existe que posée.
       ...(s.plancherVerrou !== undefined ? { plancherVerrou: s.plancherVerrou } : {}),
     }
@@ -32272,7 +32482,7 @@ function appliquerBase(
     const rec: StrokeRec = r.forme === 'aplat'
       ? addAplat(r.anneaux, r.debuts, peintureRelue(r.peinture, r.id), r.ox, r.oy, r.drawZoom, r.color, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
       : r.forme === 'image'
-        ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), couleurLue(r.couleur), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
+        ? addImage(r.img, r.w, r.h, r.m, filtreLu(r.filtre), couleurLue(r.couleur), ajustementsLus(r.ajustements), r.ox, r.oy, r.drawZoom, layerId, ndRestaure(r.nd), r.alock ?? false, r.order ?? r.id)
         : addStroke(r.points, r.ox, r.oy, r.drawZoom, r.brush, r.color, r.locked, r.alpha, layerId, ndRestaure(r.nd), r.erase ?? false, r.alock ?? false, r.order ?? r.id, r.opa, r.plancher)
     // Le PLANCHER DE VERROU (A62), tous genres : relu tel quel, vérifié par sa pose.
     poserPlancherVerrou(rec, r.plancherVerrou)
@@ -35529,10 +35739,11 @@ async function preparerNiveauxExport(besoins: readonly BesoinPhoto[], delaiMs: n
   const epoque = epoqueDocument
   const res = residenceOuverte()
   // Une empreinte, un niveau : le plus grand côté qu'une de ses images demande.
+  // (image-T8b : une CLEF — l'empreinte et sa liste d'ajustements.)
   const parImg = new Map<string, BesoinPhoto>()
   for (const b of besoins) {
-    const a = parImg.get(b.img)
-    if (a === undefined || b.cote > a.cote) parImg.set(b.img, b)
+    const a = parImg.get(b.cle)
+    if (a === undefined || b.cote > a.cote) parImg.set(b.cle, b)
   }
   let octets = 0
   for (const b of parImg.values()) {
@@ -35563,7 +35774,7 @@ async function preparerNiveauxExport(besoins: readonly BesoinPhoto[], delaiMs: n
   preparationsExportEnVol++
   try {
     for (const b of parImg.values()) {
-      const e = res.entree(b.img, b.w, b.h)
+      const e = res.entree(b.cle, b.img, b.w, b.h, b.ops)
       if (e.niveau !== null && e.niveau.cote >= b.cote) continue
       const reste = fin - performance.now()
       if (reste <= 0) return `Export refusé : les photos n'étaient pas prêtes après ${nbExport(delaiMs)} ms de préparation (${prets.length} sur ${parImg.size}). Réessayez, ou demandez une taille plus petite.`
@@ -35615,7 +35826,7 @@ async function preparerNiveauxExport(besoins: readonly BesoinPhoto[], delaiMs: n
         }
         try {
           for (const { b, r } of prets) {
-            const refus = res.poserExport(res.entree(b.img, b.w, b.h), b.cote, r)
+            const refus = res.poserExport(res.entree(b.cle, b.img, b.w, b.h, b.ops), b.cote, r)
             if (refus === 'budget') return `Export refusé : la mémoire des photos (${moExport(res.budgetOctets)}) ne tient pas les niveaux de ce cadre. Demandez une taille plus petite.`
             if (refus === 'contexte') return 'Export refusé : le contexte WebGL est perdu — réessayez dans un instant'
           }
@@ -36246,6 +36457,7 @@ function documentPourEncre(): EncreSource {
           m: s.m,
           filtre: s.filtre,
           couleur: couleurEcrite(s.couleur), // image-T8a — absent, la clef n'est pas écrite
+          ajustements: s.ajustements ?? undefined, // image-T8b — idem
           plancherVerrou: s.plancherVerrou, // A62 — absent, la clef n'est pas écrite
         }
       : s.forme !== undefined
@@ -36522,7 +36734,7 @@ function remplacerDocument(doc: EncreDoc): { traits: number; calques: number } {
           layerId, ndRestaure(t.nd), t.alock, t.order,
         )
       : t.forme === 'image'
-      ? addImage(t.img, t.w, t.h, t.m, t.filtre, couleurLue(t.couleur), t.ox, t.oy, t.drawZoom, layerId, ndRestaure(t.nd), t.alock, t.order)
+      ? addImage(t.img, t.w, t.h, t.m, t.filtre, couleurLue(t.couleur), ajustementsLus(t.ajustements), t.ox, t.oy, t.drawZoom, layerId, ndRestaure(t.nd), t.alock, t.order)
       : addStroke(
           t.points.slice(), t.ox, t.oy, t.drawZoom, t.brush, t.color, t.locked,
           t.alpha, layerId, ndRestaure(t.nd), t.erase, t.alock, t.order, t.opa?.slice(),
@@ -38617,13 +38829,23 @@ interface PhotosPreparees {
 const aucunePhotoPreparee = (): PhotosPreparees => ({ photos: new Map(), placements: new Map(), reduites: [], rp: null })
 
 /** La géométrie d'une photo telle qu'un plan la lit. */
+/** L'IDENTITÉ d'une liste d'ajustements (image-T8b) — la signature d'export et la
+ * clef de niveau (`cleNiveau`) : les listes sont immuables, un numéro par liste
+ * suffit. */
+function numeroAjustements(l: readonly OpPhoto[] | null): number {
+  if (l === null) return 0
+  let n = numerosAjustements.get(l)
+  if (n === undefined) numerosAjustements.set(l, (n = prochainNumeroAjustements++))
+  return n
+}
+
 function signaturePhoto(s: ImageRec): string {
   // Le RÉGLAGE DE COULEUR aussi (image-T8a, garde) — et le papier quand il atténue :
   // un changement pendant la préparation tombe dans le filet, jamais écrit à l'ancien.
   const c = s.couleur === null || sabotageImage.signatureSansCouleur
     ? ''
     : `|${s.couleur.desature ? 'D' : '-'}${s.couleur.attenue ? `A${stack.background.color}` : '-'}`
-  return `${s.img}|${s.m.join(',')}|${s.originX}|${s.originY}|${s.drawZoom}|${s.nd ?? 0}|${s.w}|${s.h}${c}`
+  return `${s.img}|${s.m.join(',')}|${s.originX}|${s.originY}|${s.drawZoom}|${s.nd ?? 0}|${s.w}|${s.h}${c}|a${numeroAjustements(s.ajustements)}`
 }
 
 /** Au-delà, un lecteur qui compose la matrice d'un `<use>` en float32 la rend fausse
@@ -38676,7 +38898,9 @@ function planPhotoVectorielle(
   const sin = Math.sin(rad) * k
   const repere: Affine = [cos, sin, -sin, cos, rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY)]
   const projective = (m[6] !== 0 || m[7] !== 0) && !sabotageImage.distortAffine
-  if (projective) return planRasterise(s, rp, format)
+  // Une photo AJUSTÉE (image-T8b) : aucun format n'exprime ses fonctions de couleur
+  // — rastérisée par `dessinerImage`, qui les applique (le même shader que l'écran).
+  if (projective || s.ajustements !== null) return planRasterise(s, rp, format)
   const pdf = format === 'pdf'
   const aff: Affine = [m[0]! / q, m[3]! / q, m[1]! / q, m[4]! / q, m[2]! / q, m[5]! / q]
   const ref = `p${s.img.slice(0, 16)}`
@@ -38917,8 +39141,8 @@ async function preparerUnePhoto(
   // lecture GPU d'un bloc).
   if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
   const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
-  const n = await magasin.niveau(s.img, nw, nh, false)
-  if (n === null) return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
+  const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
+  if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
   const repos = await attendreReposExport(echeance, abandons, epoque)
   if (repos !== null) return repos
   const t0 = performance.now()
@@ -38993,8 +39217,8 @@ async function preparerUnePhotoPdf(
     const f = magasin.fiche(s.img)
     if (f === null) return `Export refusé : l'original de « ${nom} » est introuvable`
     const [nw, nh] = dimensionsNiveau(f.w, f.h, Math.min(COTE_MAX_NIVEAU, Math.max(f.w, f.h)))
-    const n = await magasin.niveau(s.img, nw, nh, false)
-    if (n === null) return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
+    const n = await magasin.niveau(s.img, nw, nh, false, opsNiveau(s))
+    if (n === null || n === 'annulee') return `Export refusé : « ${nom} » n'a pas pu être lue pour être rastérisée`
     const repos = await attendreReposExport(echeance, abandons, epoque)
     if (repos !== null) return repos
     const t0 = performance.now()
@@ -43967,6 +44191,13 @@ app.ticker.add(
       derniereCaptureSousDensite: [...sondeImages.derniereCaptureSousDensite],
       abandonsDifferes: abandonsDifferes.length,
       residence: residenceImages?.etat() ?? null,
+      // image-T8b : les cuissons menées au bout / annulées, et les gardées à niveau haut.
+      cuisson: { ...magasin.sondeCuisson },
+      gardeesHautes: [...gardeesHautes],
+      // Le sémaphore du décodage lourd (garde T8b-1, passe 2) : les intervalles
+      // rapportés par les Workers, et la voie des cuissons ouverte ou en veille.
+      lourd: magasin.lourd.intervalles.map((x) => ({ ...x })),
+      cuisineOuverte: magasin.cuisineOuverte,
       mailles: [...imagesDuDoc].map((s) => {
         const mi = maillesImages.get(s)
         const parent = mi?.mesh.parent ?? null
@@ -44022,7 +44253,7 @@ app.ticker.add(
     if (stack.isLocked(layerId)) return { ok: false, raison: `calque ${layerId} verrouillé` }
     const vivantes = imagesVivantes()
     if (vivantes >= IMAGES_MAX) return { ok: false, raison: `${IMAGES_MAX} images au plus par document (il y en a ${vivantes})` }
-    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), null, o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
+    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), null, null, o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose (même raison que l'aplat) — d'ordinaire
@@ -44035,6 +44266,38 @@ app.ticker.add(
   /** Le réglage de couleur de photos (image-T8a) par l'ÉCRIVAIN du geste, un pas
    * d'annulation — le banc des tuiles et de la persistance (le geste lui-même est
    * joué à la barre). `null` : neutre. */
+  /** Les AJUSTEMENTS de photos (image-T8b) par leur écrivain, un pas d'annulation —
+   * le banc de l'oracle (le geste du menu Ajustements est image-T8b-2). */
+  ajustementsPhotos: (ids: number[], ops: unknown) => {
+    const liste = ops === null ? null : ajustementsLus(ops)
+    if (ops !== null && liste === null) return { ok: false, raison: 'liste illisible ou plus de 8 opérations' }
+    const vivants = ids.filter((i) => strokes[i]?.forme === 'image' && strokes[i]?.deleted === false)
+    const before = vivants.map((i) => (strokes[i] as ImageRec).ajustements)
+    const after = vivants.map(() => liste)
+    poserAjustements(vivants, after)
+    history.push({ type: 'image-ajust', ids: vivants, before, after })
+    return { ok: true, n: vivants.length }
+  },
+  /** LA CUISSON d'une photo au Worker, mesurée (image-T8b) : son niveau PLEIN (≤ 4 096
+   * px de côté) décodé avec sa liste (ou `ops` : une autre, `null` : aucune), hors de
+   * la résidence — `cuissonMs`, le temps de la seule cuisson ; `totalMs`, demande
+   * comprise (lecture, décodage, réduction). */
+  cuissonPhoto: async (id: number, ops?: unknown) => {
+    const s = strokes[id]
+    if (s === undefined || s.forme !== 'image') return null
+    const liste = ops === undefined ? s.ajustements : ops === null ? null : ajustementsLus(ops)
+    const [lw, lh] = dimensionsNiveau(s.w, s.h, Math.min(COTE_MAX_NIVEAU, Math.max(s.w, s.h)))
+    const t0 = performance.now()
+    const n = await magasin.niveau(s.img, lw, lh, false, liste)
+    return n === null || n === 'annulee' ? null : { lw: n.lw, lh: n.lh, cuissonMs: n.cuissonMs, totalMs: performance.now() - t0 }
+  },
+  /** L'ORACLE : la MÊME fonction que l'encre reçoit et que le Worker cuit
+   * (`ajust-pur.ts`), sur `0xrrggbb`. */
+  ajustOracle: (op: unknown, rgb: number) => {
+    const l = ajustementsLus([op])
+    if (l === null) return null
+    return appliquerOp(l[0]!, rgb)
+  },
   /** Le papier posé par le chemin ENGAGÉ (celui du sélecteur et des thèmes) —
    * le banc des vignettes à photo atténuée (image-T8a). */
   papierPoser: (hex: string) => commitBackgroundColor(hex),
@@ -44066,6 +44329,13 @@ app.ticker.add(
       m: Array.from(s.m),
       filtre: s.filtre,
       couleur: s.couleur,
+      ajustements: s.ajustements,
+      // image-T8b : la clef de niveau VOULUE et celle MONTRÉE (l'ancienne pendant
+      // une relève), et le côté du niveau montré.
+      niveauCle: cleNiveau(s),
+      niveauMontre: cleMontree.get(s) ?? null,
+      niveauGarde: cleGardee.get(s) ?? null,
+      niveauCote: residenceImages?.existante(cleMontree.get(s) ?? '')?.niveau?.cote ?? 0,
       locked: s.locked === true,
       groupId: s.groupId ?? null,
       wx0: s.wx0,
@@ -44093,6 +44363,14 @@ app.ticker.add(
     orientationFormeLibre: (on: boolean) => {
       magasin.orientationFormeLibre = on
     },
+    /** Contre-preuve image-T8b : les cuissons dans la file des imports (une seule voie). */
+    cuissonMemeVoie: (on: boolean) => {
+      magasin.cuissonMemeVoie = on
+    },
+    /** Contre-preuve image-T8b (garde, passe 2) : aucun sémaphore du décodage lourd. */
+    sansSemaphoreLourd: (on: boolean) => magasin.sansSemaphoreLourd(on),
+    /** Contre-preuve (garde, passe 3) : le sémaphore rendu à la réponse seulement. */
+    lourdRenduALaReponse: (on: boolean) => magasin.lourdRenduALaReponse(on),
     fiches: () => magasin.fiches(),
     octets: async (img: string) => {
       const r = await magasin.lire(img)

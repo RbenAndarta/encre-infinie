@@ -18,26 +18,46 @@
  * rendu en sRGB, le canevas de l'app l'est).
  */
 
+import { cuiseur } from '../ajust-pur'
+import type { OpPhoto } from '../types'
+import { PIXELS_LOURD } from './lourd'
 import { enteteJpeg, orientationJpeg, sofJpeg } from './orientation'
 
 /** Ce que le fil principal demande. `texel` : la couleur d'UN texel de l'image
  * orientée (banc ; la pioche fine de T6 lira la même chose). `niveau` (T3) : un
  * NIVEAU d'affichage — l'image orientée réduite à `lw × lh`, en octets RVBA
- * PRÉMULTIPLIÉS (ce que le mélange de la cible attend, spec § 6.2). */
+ * PRÉMULTIPLIÉS (ce que le mélange de la cible attend, spec § 6.2) — CUIT par
+ * `ops` si la photo est ajustée (image-T8b). */
 export type DemandeDecodeur =
   | { id: number; quoi: 'analyser'; blob: Blob; formeLibre?: boolean }
-  | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number }
-  | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number }
-  | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number }
-  | { id: number; quoi: 'flate'; blob: Blob; lw: number; lh: number; premultiplie: boolean; matrice?: number[] }
+  | { id: number; quoi: 'texel'; blob: Blob; x: number; y: number; lourd?: boolean }
+  | { id: number; quoi: 'niveau'; blob: Blob; lw: number; lh: number; ops?: readonly OpPhoto[]; jeton?: number; lourd?: boolean }
+  /** image-T8b : la cuisson `jeton` est ANNULÉE — sans réponse ; vérifiée avant de
+   * cuire et entre deux bandes de la cuisson. */
+  | { id: number; quoi: 'annuler'; jeton: number }
+  /** image-T8b (garde, passe 2) : le SÉMAPHORE du décodage lourd est accordé à
+   * l'analyse `id`, qui l'a demandé (`lourd`) — sans réponse. */
+  | { id: number; quoi: 'feu' }
+  | { id: number; quoi: 'png'; blob: Blob; lw: number; lh: number; lourd?: boolean }
+  | { id: number; quoi: 'flate'; blob: Blob; lw: number; lh: number; premultiplie: boolean; matrice?: number[]; lourd?: boolean }
 
 export type ReponseDecodeur =
   | { id: number; ok: true; quoi: 'analyser'; type: string; w: number; h: number; orientation: number; opaque: boolean; vignette: Blob }
   | { id: number; ok: true; quoi: 'texel'; rgba: [number, number, number, number] }
-  | { id: number; ok: true; quoi: 'niveau'; lw: number; lh: number; rgba: ArrayBuffer }
+  | { id: number; ok: true; quoi: 'niveau'; lw: number; lh: number; rgba: ArrayBuffer; cuissonMs: number }
   | { id: number; ok: true; quoi: 'png'; lw: number; lh: number; png: Blob }
   | { id: number; ok: true; quoi: 'flate'; lw: number; lh: number; rvb: Blob; alpha: Blob | null }
-  | { id: number; ok: false; raison: string }
+  /** image-T8b : une bande de cuisson de plus — le Worker est vivant (l'échéance du
+   * client mesure son SILENCE, pas la durée d'une cuisson). */
+  | { id: number; ok: true; quoi: 'progres' }
+  /** image-T8b (garde, passe 2) : l'analyse `id` va ouvrir un original LOURD (≥
+   * `PIXELS_LOURD`, ou illisible à l'en-tête) — elle attend `feu`. */
+  | { id: number; ok: true; quoi: 'lourd' }
+  /** Le décodage LOURD de `id` est fini — le bitmap original fermé, les octets
+   * extraits : le client rend le sémaphore TOUT DE SUITE (une cuisson qui suit ne
+   * le tient pas). `t0`-`t1` : sa durée (horloge absolue, ms), la sonde du banc. */
+  | { id: number; ok: true; quoi: 'lourd-libre'; t0: number; t1: number }
+  | { id: number; ok: false; raison: string; annulee?: true }
 
 /** Côté de la vignette, en px (spec § 3.5 ; ~200 Ko au pire en PNG). */
 const VIGNETTE = 256
@@ -45,6 +65,49 @@ const VIGNETTE = 256
 const PIXELS_MAX = 200_000_000
 /** Lignes balayées à la fois pour l'alpha : la mémoire tenue reste `w × 128 × 4`. */
 const BANDE = 128
+/** Texels cuits entre deux vérifications d'annulation (image-T8b) : ~50-150 ms de
+ * cuisson au pire cas sur l'Air — la latence d'une annulation. */
+const TEXELS_BANDE_CUISSON = 1 << 19
+
+/** Les cuissons ANNULÉES par le client (`annuler`), oubliées à la fin de la leur. */
+const annulees = new Set<number>()
+/** Rendre la main au Worker (ses messages `annuler` passent) entre deux bandes. */
+const ceder = (): Promise<void> => new Promise((ok) => setTimeout(ok, 0))
+
+/** L'horloge ABSOLUE (ms) — comparable d'un Worker à l'autre, pour la sonde. */
+const maintenant = (): number => performance.timeOrigin + performance.now()
+/** Les décodages LOURDS en cours, par demande : leur début. */
+const debutsLourds = new Map<number, number>()
+/**
+ * LE DÉCODAGE LOURD DE `id` EST FINI (garde T8b-1, passe 3) : appelé juste après la
+ * fermeture du bitmap original (et de sa réduction), et de nouveau dans le
+ * `finally` de chaque demande — erreurs et annulations comprises. Idempotent :
+ * `lourd-libre` n'est posté qu'une fois.
+ */
+function libererLourd(id: number): void {
+  const t0 = debutsLourds.get(id)
+  if (t0 === undefined) return
+  debutsLourds.delete(id)
+  portee.postMessage({ id, ok: true, quoi: 'lourd-libre', t0, t1: maintenant() })
+}
+/** Les analyses qui attendent le sémaphore du client (`feu`). */
+const feux = new Map<number, () => void>()
+/** L'analyse `id` demande le sémaphore du décodage lourd, et l'attend. */
+function attendreFeu(id: number): Promise<void> {
+  return new Promise((ok) => {
+    feux.set(id, ok)
+    portee.postMessage({ id, ok: true, quoi: 'lourd' })
+  })
+}
+
+/** Le canevas du Worker ramené à 1 × 1 (garde T8b-1, passe 2) : après une cuisson,
+ * ses 64 Mo d'un 4 096² ne restent pas tenus jusqu'à la demande suivante. */
+function reduireCanevas(): void {
+  if (canevas !== null) {
+    canevas.width = 1
+    canevas.height = 1
+  }
+}
 
 // `lib` du projet = DOM : le Worker est typé à la main, au minimum dont il se sert.
 const portee = self as unknown as {
@@ -143,6 +206,12 @@ async function analyser(id: number, blob: Blob, formeLibre = false): Promise<Rep
   if (e !== null && e.w * e.h > PIXELS_MAX) {
     return { id, ok: false, raison: `${Math.round((e.w * e.h) / 1e6)} Mpx annoncés : 200 Mpx au plus` }
   }
+  // LOURD (image-T8b, garde passe 2) — ou de taille inconnue à l'en-tête : le
+  // sémaphore du client d'abord, jamais deux ouvertures géantes à la fois.
+  if (e === null || e.w * e.h >= PIXELS_LOURD) {
+    await attendreFeu(id)
+    debutsLourds.set(id, maintenant())
+  }
   let bm: ImageBitmap
   try {
     bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
@@ -165,6 +234,7 @@ async function analyser(id: number, blob: Blob, formeLibre = false): Promise<Rep
     // Réduite DEPUIS le bitmap décodé (pas un second décodage de l'original).
     vig = await createImageBitmap(bm, { resizeWidth: vw, resizeHeight: vh, resizeQuality: 'high' })
     bm.close()
+    libererLourd(id)
     const c = dessin(vw, vh)
     c.clearRect(0, 0, vw, vh)
     c.drawImage(vig, 0, 0)
@@ -175,6 +245,7 @@ async function analyser(id: number, blob: Blob, formeLibre = false): Promise<Rep
   } finally {
     bm.close()
     vig?.close()
+    libererLourd(id)
   }
 }
 
@@ -188,6 +259,7 @@ async function texel(id: number, blob: Blob, x: number, y: number): Promise<Repo
     return { id, ok: true, quoi: 'texel', rgba: [d[0]!, d[1]!, d[2]!, d[3]!] }
   } finally {
     bm.close()
+    libererLourd(id)
   }
 }
 
@@ -200,11 +272,26 @@ async function texel(id: number, blob: Blob, x: number, y: number): Promise<Repo
  * frange de noir le bord d'un PNG détouré. Les octets partent en TRANSFERT (zéro
  * copie) : c'est la source « octets » de T0, la seule mesurée sans surface
  * système (20 000 textures sans perte de contexte, journal A30).
+ *
+ * LES AJUSTEMENTS (image-T8b, spec § 1.4) : une photo ajustée a ses niveaux CUITS
+ * ici, sur l'alpha DROIT, avant la prémultiplication — la liste `ops` texel par
+ * texel, par les formules mêmes de l'encre (`ajust-pur.ts`) : exacte au bit, hors
+ * du fil principal, une fois par niveau et par liste. Le temps de cuisson est
+ * rendu (`cuissonMs`), pour le banc.
  */
-async function niveau(id: number, blob: Blob, lw: number, lh: number): Promise<ReponseDecodeur> {
-  const bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
+async function niveau(
+  id: number, blob: Blob, lw: number, lh: number, ops: readonly OpPhoto[] | undefined, jeton: number | undefined,
+): Promise<ReponseDecodeur> {
+  // ANNULÉE (image-T8b, garde) : la liste a été remplacée — vérifié avant le
+  // décodage, avant la cuisson et entre deux bandes, jamais une cuisson menée au
+  // bout pour personne.
+  const annulee = (): boolean => jeton !== undefined && annulees.has(jeton)
+  const refus: ReponseDecodeur = { id, ok: false, raison: 'cuisson annulée', annulee: true }
+  let bm: ImageBitmap | null = null
   let red: ImageBitmap | null = null
   try {
+    if (annulee()) return refus
+    bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
     const source = bm.width === lw && bm.height === lh
       ? bm
       : (red = await createImageBitmap(bm, { resizeWidth: lw, resizeHeight: lh, resizeQuality: 'high' }))
@@ -212,6 +299,28 @@ async function niveau(id: number, blob: Blob, lw: number, lh: number): Promise<R
     c.clearRect(0, 0, lw, lh)
     c.drawImage(source, 0, 0)
     const d = c.getImageData(0, 0, lw, lh).data
+    // EXTRAIT : l'original et sa réduction sont fermés, le sémaphore rendu — la
+    // cuisson qui suit ne travaille que sur les octets du niveau.
+    bm.close()
+    red?.close()
+    bm = null
+    red = null
+    libererLourd(id)
+    let cuissonMs = 0
+    if (ops !== undefined && ops.length > 0) {
+      if (annulee()) return refus
+      const cuire = cuiseur(ops)
+      const pas = Math.max(1, Math.floor(TEXELS_BANDE_CUISSON / lw)) * lw * 4
+      for (let k = 0; k < d.length; k += pas) {
+        const t0 = performance.now()
+        cuire(d, k, Math.min(d.length, k + pas))
+        cuissonMs += performance.now() - t0
+        if (k + pas >= d.length) break
+        portee.postMessage({ id, ok: true, quoi: 'progres' })
+        await ceder()
+        if (annulee()) return refus
+      }
+    }
     for (let k = 0; k < d.length; k += 4) {
       const a = d[k + 3]!
       if (a === 255) continue
@@ -219,10 +328,14 @@ async function niveau(id: number, blob: Blob, lw: number, lh: number): Promise<R
       d[k + 1] = Math.round((d[k + 1]! * a) / 255)
       d[k + 2] = Math.round((d[k + 2]! * a) / 255)
     }
-    return { id, ok: true, quoi: 'niveau', lw, lh, rgba: d.buffer as ArrayBuffer }
+    return { id, ok: true, quoi: 'niveau', lw, lh, rgba: d.buffer as ArrayBuffer, cuissonMs }
   } finally {
-    bm.close()
+    bm?.close()
     red?.close()
+    libererLourd(id)
+    // Le jeton est oublié sur TOUS les chemins (garde T8b-1, passe 2, mineur 1).
+    if (jeton !== undefined) annulees.delete(jeton)
+    if (ops !== undefined && ops.length > 0) reduireCanevas()
   }
 }
 
@@ -243,11 +356,17 @@ async function png(id: number, blob: Blob, lw: number, lh: number): Promise<Repo
     const c = dessin(lw, lh)
     c.clearRect(0, 0, lw, lh)
     c.drawImage(source, 0, 0)
+    // Dessiné : l'original fermé, le sémaphore rendu avant l'encodage PNG.
+    bm.close()
+    red?.close()
+    red = null
+    libererLourd(id)
     const sortie = await canevas!.convertToBlob({ type: 'image/png' })
     return { id, ok: true, quoi: 'png', lw, lh, png: sortie }
   } finally {
     bm.close()
     red?.close()
+    libererLourd(id)
   }
 }
 
@@ -282,6 +401,7 @@ async function flate(id: number, blob: Blob, lw: number, lh: number, premultipli
   } finally {
     bm.close()
     red?.close()
+    libererLourd(id)
   }
   const n = lw * lh
   const rvb = new Uint8Array(n * 3)
@@ -320,18 +440,38 @@ async function flate(id: number, blob: Blob, lw: number, lh: number, premultipli
 
 portee.onmessage = (ev) => {
   const q = ev.data
+  if (q.quoi === 'annuler') {
+    annulees.add(q.jeton)
+    return
+  }
+  if (q.quoi === 'feu') {
+    feux.get(q.id)?.()
+    feux.delete(q.id)
+    return
+  }
+  // Un décodage que le client sait LOURD a déjà son sémaphore : il commence ici.
+  if ('lourd' in q && q.lourd === true) debutsLourds.set(q.id, maintenant())
   const r =
     q.quoi === 'analyser'
       ? analyser(q.id, q.blob, q.formeLibre === true)
       : q.quoi === 'niveau'
-        ? niveau(q.id, q.blob, q.lw, q.lh)
+        ? niveau(q.id, q.blob, q.lw, q.lh, q.ops, q.jeton)
         : q.quoi === 'png'
           ? png(q.id, q.blob, q.lw, q.lh)
           : q.quoi === 'flate'
             ? flate(q.id, q.blob, q.lw, q.lh, q.premultiplie, q.matrice ?? null)
             : texel(q.id, q.blob, q.x, q.y)
+  // Le filet : un décodage lourd que sa fonction n'aurait pas libéré l'est avant la
+  // réponse (le client ne rend de toute façon qu'une fois).
+  const sonde = (): void => libererLourd(q.id)
   r.then(
-    (rep) => portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : []),
-    (err: unknown) => portee.postMessage({ id: q.id, ok: false, raison: `décodage impossible (${err instanceof Error ? err.message : String(err)})` }),
+    (rep) => {
+      sonde()
+      portee.postMessage(rep, rep.ok && rep.quoi === 'niveau' ? [rep.rgba] : [])
+    },
+    (err: unknown) => {
+      sonde()
+      portee.postMessage({ id: q.id, ok: false, raison: `décodage impossible (${err instanceof Error ? err.message : String(err)})` })
+    },
   )
 }

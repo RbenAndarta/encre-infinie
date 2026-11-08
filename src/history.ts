@@ -1,7 +1,7 @@
 import type { BlendKind, LayerRec } from './layers'
 import type { MasqueTrait } from './fx'
 import type { BrushOptions } from './tessellate'
-import type { CouleurImage, FiltreImage, Peinture, RegionTrait } from './types'
+import type { CouleurImage, FiltreImage, OpPhoto, Peinture, RegionTrait } from './types'
 
 /** Géométrie complète d'un objet — un trait ou un aplat (pot de peinture, T2),
  * discriminés comme leurs enregistrements (`forme`). Undo = re-swap des
@@ -142,6 +142,9 @@ export type HistoryOp =
   /** DÉSATURER / ATTÉNUER des photos (image-T8a) : le réglage de couleur de chaque
    * photo, avant et après — non destructif, re-swap au bit. */
   | { type: 'image-couleur'; ids: number[]; before: (CouleurImage | null)[]; after: (CouleurImage | null)[] }
+  /** LES AJUSTEMENTS de photos (image-T8b) : la liste de chaque photo, avant et
+   * après — non destructif, re-swap (les listes sont immuables). */
+  | { type: 'image-ajust'; ids: number[]; before: (readonly OpPhoto[] | null)[]; after: (readonly OpPhoto[] | null)[] }
   /**
    * LA PEINTURE D'UN APLAT (dégradé, G0 ; spec § 2.4) — uni ↔ dégradé, ou un
    * dégradé retouché. Re-swap, jamais une opération inverse rejouée (doctrine de
@@ -253,6 +256,8 @@ export interface HistoryHooks {
   applyFiltres(ids: number[], filtres: FiltreImage[]): void
   /** Pose le réglage de couleur de photos (image-T8a). */
   applyCouleurs(ids: number[], couleurs: (CouleurImage | null)[]): void
+  /** Pose les ajustements de photos (image-T8b). */
+  applyAjustements(ids: number[], listes: (readonly OpPhoto[] | null)[]): void
   /** Pose la peinture d'un aplat et sa couleur (dégradé, G0) — le MÊME écrivain
    * que la pose (`appliquerPeinture`). */
   applyPeinture(id: number, peinture: Peinture, couleur: string): void
@@ -660,6 +665,9 @@ export class History {
         // La sélection SURVIT : un réglage de couleur ne change l'identité de rien.
         this.hooks.applyCouleurs(op.ids, inverse ? op.before : op.after)
         break
+      case 'image-ajust':
+        this.hooks.applyAjustements(op.ids, inverse ? op.before : op.after)
+        break
       case 'peinture':
         // La sélection SURVIT : repeindre ne change l'identité de rien.
         this.hooks.applyPeinture(op.id, inverse ? op.avant : op.apres, inverse ? op.couleurAvant : op.couleurApres)
@@ -857,6 +865,8 @@ export function libellePas(op: HistoryOp, nomTrait: (id: number) => string): str
       return 'Interpolation'
     case 'image-couleur':
       return 'Couleur de la photo'
+    case 'image-ajust':
+      return 'Ajustement de la photo'
     case 'peinture':
       return op.apres.genre === 'degrade' ? 'Dégradé' : 'Peinture unie'
     case 'layer-add':

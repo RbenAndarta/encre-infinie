@@ -1218,7 +1218,7 @@ export function planifierVectoriel(
   }
   if (photosRasterisees > 0) {
     avertir(
-      `${nb(photosRasterisees)} photo${photosRasterisees > 1 ? 's' : ''} DÉFORMÉE${photosRasterisees > 1 ? 'S' : ''} (Distort) : une perspective ne s'exprime pas en ${fmt.nom}, elle${photosRasterisees > 1 ? 's sont' : ' est'} rastérisée${photosRasterisees > 1 ? 's' : ''} avec sa déformation, au double de la densité du cadre (4 096 px de côté au plus).`,
+      `${nb(photosRasterisees)} photo${photosRasterisees > 1 ? 's' : ''} DÉFORMÉE${photosRasterisees > 1 ? 'S' : ''} (Distort) ou AJUSTÉE${photosRasterisees > 1 ? 'S' : ''} (Ajustements) : ni une perspective ni un ajustement de couleur ne s'exprime en ${fmt.nom}, elle${photosRasterisees > 1 ? 's sont' : ' est'} rastérisée${photosRasterisees > 1 ? 's' : ''} telle${photosRasterisees > 1 ? 's' : ''} qu'à l'écran, au double de la densité du cadre (4 096 px de côté au plus).`,
       `Photos déformées rastérisées · ${nb(photosRasterisees)}`,
     )
   }
