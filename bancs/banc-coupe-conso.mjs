@@ -23,16 +23,27 @@
  *     coupe découpe et que l'écran montre. Rien ne doit être pris (ni entier, ni attente),
  *     sans drapeau comme avec. Contre-preuve : le test sur la corde brute prend le trait.
  *
+ *  C  (3a-bis) LE BORD DU LASSO SUR LA MÉDIANE, en CLASSIQUE (sans drapeau) puis sous le
+ *     drapeau : un trait droit (Pinceau 32, Fusain 60), un lasso dont le bord court SUR
+ *     la ligne du tracé (la moitié haute du tiers central, comme `banc:a39-moteur`) — la
+ *     cuite « croise » ce bord au flottant près. Attendu : la morsure de la LARGEUR est
+ *     prise (attente transverse en classique, par région sous le drapeau), JAMAIS le
+ *     trait entier. Variante « plateau » (A28) : un trait COURT (30 px), le bord bas du
+ *     lasso sur sa médiane et son bord vertical traversé au COIN (la cuite le « croise »
+ *     là, sans rien garder dedans) — rien n'est pris ENTIER : en classique le test du
+ *     plateau le prenait par ce faux « dedans » (7d83eca, contre-preuve), sous le drapeau
+ *     la morsure de largeur ouvre l'attente par région.
+ *
  * Usage : ENCRE_URL=http://127.0.0.1:PORT npm run banc:coupe-conso (CONSO_CAS=A : ces
  * sections seules). Headless, au premier plan, jamais 5173/4180.
  */
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { frame, geste, jouer, ouvrir } from './harnais.mjs'
+import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { choisirModeSelection, choisirOutil, contour, reglerTaille } from './pilote.mjs'
 
 process.env.ENCRE_HEADED = '0'
 if (process.env.ENCRE_URL === undefined) throw new Error('ENCRE_URL requis (un Vite de banc à part, jamais 5173/4180)')
-const CAS = process.env.CONSO_CAS ?? 'AK'
+const CAS = process.env.CONSO_CAS ?? 'AKC'
 
 /** La ligne à trois points : 150 → 650 → 1150, à y = 400. */
 const LIGNE = [[150, 400, 0.6], [650, 400, 0.6], [1150, 400, 0.6]]
@@ -263,6 +274,41 @@ await jouer('COUPE EXACTE tranche 3 — les consommateurs de la région', async 
         j.cas(`K · ${m.nom} · aucune erreur de page`, '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
       } finally {
         await fermer()
+      }
+    }
+  }
+  if (CAS.includes('C')) {
+    for (const m of [{ nom: 'classique', query: '?seed=1' }, { nom: 'coupe exacte', query: '?seed=1&coupe=exacte' }]) {
+      for (const b of [{ outil: 'pinceau', taille: 32, nom: 'Pinceau 32' }, { outil: 'fusain', taille: 60, nom: 'Fusain 60' }]) {
+        for (const v of ['morsure', 'plateau']) {
+          const { page, cdp, erreurs, fermer } = await ouvrir({ query: m.query })
+          try {
+            await frame(page, 4)
+            await choisirOutil(page, b.outil)
+            await reglerTaille(page, b.taille)
+            await geste(cdp, v === 'morsure' ? segment(300, 400, 900, 400, 40, 0.6) : segment(590, 400, 620, 400, 10, 0.6), { type: 'pen' })
+            await page.waitForTimeout(500)
+            const T = await page.evaluate(() => {
+              const s = window.__encre.strokes.filter((t) => !t.deleted && t.id !== 0).at(-1)
+              return { id: s.id, size: s.brush.size }
+            })
+            // Le bord bas du lasso SUR la médiane (y = 400), le lasso au-dessus, d'une
+            // hauteur de size + 20 : le tiers central (morsure) ou le bout (plateau).
+            const e = T.size + 20
+            const [xa, xb] = v === 'morsure' ? [500, 700] : [560, 605]
+            const r = await lasser(page, cdp, [[xa, 400], [xb, 400], [xb, 400 - e], [xa, 400 - e]], T.id)
+            const a = r.attente
+            const ok = v === 'morsure'
+              ? !r.pris && r.enAttente && a !== null && (m.query.includes('coupe=exacte') ? a.region === true : a.transverse === true)
+              : !r.pris
+            j.cas(`C · ${m.nom} · ${b.nom} · bord du lasso SUR la médiane, ${v === 'morsure' ? 'tiers central : la morsure de largeur est prise' : 'trait COURT (plateau) : rien de pris ENTIER'}`,
+              v === 'morsure' ? `en attente (${m.query.includes('coupe=exacte') ? 'par région' : 'transverse'}), jamais le trait entier` : 'le trait n\'est pas pris entier',
+              JSON.stringify(r), ok)
+            j.cas(`C · ${m.nom} · ${b.nom} · ${v} · aucune erreur de page`, '0', erreurs.length === 0 ? '0' : erreurs.slice(0, 2).join(' | '), erreurs.length === 0)
+          } finally {
+            await fermer()
+          }
+        }
       }
     }
   }

@@ -17609,16 +17609,23 @@ function selectByLasso(poly: number[]): void {
             if (!rencontreLasso(e, s.region, lassoJuge, osx, osy, sc, c, sn)) continue
             regionsEnAttenteParDoute++
           }
-        } else if (!(anyIn && anyOut)) {
-          const baked = bakeRadius(s.points, s.brush)
-          if (!mordLaLargeur(baked, sectionsTransverses(baked, local), sc)) {
-            if (anyIn) tintSelected(s)
-            continue
+        } else {
+          // FILET (garde 3a) : à cheval par la seule passe des segments, mais la coupe de
+          // la polyligne cuite ne garde RIEN dedans — la médiane n'est pas dedans, en
+          // vérité (un bord du lasso qui court SUR elle la « croise » au flottant près).
+          // Le trait retombe alors au cas « médiane dehors » : seule une morsure de la
+          // LARGEUR l'ouvre, sinon rien (jamais d'attente sur un dedans vide, M4). Un
+          // `continue` sec jetait la morsure de largeur (3a-bis : a39 allumé, lasso le
+          // long du trait).
+          if (parSegment && !clipBakedByPoly(bakedTri!, local, s.brush).some((r) => r.inside)) anyIn = false
+          if (!(anyIn && anyOut)) {
+            const baked = bakedTri ?? bakeRadius(s.points, s.brush)
+            if (!mordLaLargeur(baked, sectionsTransverses(baked, local), sc)) {
+              if (anyIn) tintSelected(s)
+              continue
+            }
           }
         }
-        // FILET (garde 3a) : à cheval par la seule passe des segments, mais la coupe de la
-        // polyligne cuite ne garde RIEN dedans — pas d'attente sur un dedans vide (M4).
-        if (parSegment && s.region === undefined && !clipBakedByPoly(bakedTri!, local, s.brush).some((r) => r.inside)) continue
         const attente: ClipRun[] = []
         runsRegion.set(attente, Float32Array.from(local))
         // (Un morceau à région n'a pas de repli sur `anyIn` : le tracé ENTIER du parent
@@ -17658,6 +17665,17 @@ function selectByLasso(poly: number[]): void {
      * filet large y prenait ENTIER, sans compteur ni phrase (n°117), des traits
      * que HEAD découpait juste. Un trait ordinaire garde donc ici le chemin d'avant.
      */
+    // REMISE (3a-bis, mineur de la garde) : à cheval par la seule passe des segments,
+    // mais la coupe de la cuite ne garde RIEN dedans — un bord du lasso qui court SUR la
+    // médiane la « croise » au flottant près. La médiane n'est pas dedans : le plateau
+    // ci-dessous ne prend donc pas le trait ENTIER sur ce faux « dedans » (avant 3a, il
+    // était laissé), et la morsure de largeur reste à la passe transverse. Le clip sert
+    // plus bas.
+    let runsParSegment: ClipRun[] | null = null
+    if (parSegment) {
+      runsParSegment = clipBakedByPoly(baked, polyLocal, s.brush)
+      if (!runsParSegment.some((r) => r.inside)) anyIn = false
+    }
     if (disqueDebordantEntame(baked, polyLocal, true, TOL_FRONTIERE_PX / sc, true)) {
       if (anyIn) tintSelected(s)
       if (!s.erase) {
@@ -17739,7 +17757,7 @@ function selectByLasso(poly: number[]): void {
         continue
       }
     }
-    const runs = clipBakedByPoly(baked, polyLocal, s.brush)
+    const runs = runsParSegment ?? clipBakedByPoly(baked, polyLocal, s.brush)
     // UNE SEULE suite = le clip n'a rien coupé : on prend le trait entier.
     // Sans ce garde, REJOUER le même lasso re-découpe à l'infini — les bouts
     // d'un morceau déjà coupé tombent EXACTEMENT sur le bord du polygone, où
