@@ -71,8 +71,29 @@ import { recharger, choisirOutil, reglerTaille, verrouEpaisseur, obstacle } from
 const FICHIER_BASE = fileURLToPath(new URL('./ligne-de-base-etage.json', import.meta.url))
 /** Le commit sur lequel la ligne de base DOIT avoir été relevée (la base de la
  * tranche). Annoncé ici, vérifié par une prémisse qui crie — une base relevée
- * sur l'arbre PATCHÉ comparerait le build à lui-même et serait verte à tort. */
-const BASE_ATTENDUE = '78dfc74'
+ * sur l'arbre PATCHÉ comparerait le build à lui-même et serait verte à tort.
+ *
+ * RENOUVELÉE LE 08/11 sur 4d88aba (clone git propre de la tête, `propre: true`),
+ * celle du 19/08 (78dfc74) étant PÉRIMÉE par deux changements VOULUS de la
+ * géométrie des traits neufs — trouvés par bissection sur la scène de
+ * référence (`planter`), régime direct :
+ *  - acc00a5 (30/09, A38 géométrie v2 : départ sans corde ni bulbe, arrondis
+ *    sans crans) : img z0,25 1 388 → 1 397-1 398 px, z0,5 5 074 → 5 120-5 121 ;
+ *  - bc4feaa (07/11, P1 : plancher du départ, plus de fuseau) : → 1 399-1 400 et
+ *    5 125-5 126.
+ * farMode (262 → 259 px à z0,05, sur la planche dense où le même trait est
+ * tracé) : non bissecté, même famille de cause présumée.
+ *
+ * ⚠️ DEPUIS acc00a5, LA SCÈNE N'EST PLUS DÉTERMINISTE AU PIXEL : le trait est
+ * tracé par un geste CDP RÉEL, et la géométrie v2 dépend de la cadence des
+ * événements — sur un MÊME build, les 41 points du trait diffèrent d'un passage
+ * à l'autre (x seulement, jusqu'à 0,3 px ; y et pression identiques), d'où
+ * img.n à ±1 px (1 399/1 400, 5 125/5 126) et un `sig` qui change. Avant
+ * acc00a5, trois passages rendaient le MÊME trait au bit. Le rendu, lui, est
+ * stable : le même trait remesuré sans être redessiné rend le même n. Un NEUTRE
+ * rouge d'UN pixel sur `img.n` est donc à rejouer contre le NU avant d'accuser
+ * le patch. */
+const BASE_ATTENDUE = '4d88aba'
 
 /** ⚠️ `?seed=N` avec N ≥ 1 COUPE la persistance. */
 const SEMIS = '?seed=1'

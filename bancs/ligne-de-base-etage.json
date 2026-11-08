@@ -1,14 +1,14 @@
 {
- "build": "78dfc74",
+ "build": "4d88aba",
  "propre": true,
- "quand": "2026-08-19T19:36:28.231Z",
+ "quand": "2026-11-08T17:34:45.170Z",
  "regimes": {
   "direct": {
    "img": [
     {
      "z": 0.25,
-     "n": 1388,
-     "sig": "5634a19",
+     "n": 1400,
+     "sig": "ba5e546b",
      "etat": {
       "farMode": false,
       "composite": false,
@@ -18,8 +18,8 @@
     },
     {
      "z": 0.5,
-     "n": 5074,
-     "sig": "bc6f49a",
+     "n": 5126,
+     "sig": "817bce08",
      "etat": {
       "farMode": false,
       "composite": false,
@@ -148,8 +148,8 @@
    "img": [
     {
      "z": 0.25,
-     "n": 1388,
-     "sig": "5634a19",
+     "n": 1400,
+     "sig": "ba5e546b",
      "etat": {
       "farMode": false,
       "composite": true,
@@ -159,8 +159,8 @@
     },
     {
      "z": 0.5,
-     "n": 5074,
-     "sig": "bc6f49a",
+     "n": 5126,
+     "sig": "c756e9d8",
      "etat": {
       "farMode": false,
       "composite": true,
@@ -289,8 +289,8 @@
    "img": [
     {
      "z": 0.25,
-     "n": 1388,
-     "sig": "5634a19",
+     "n": 1399,
+     "sig": "884a6066",
      "etat": {
       "farMode": false,
       "composite": false,
@@ -300,8 +300,8 @@
     },
     {
      "z": 0.5,
-     "n": 5074,
-     "sig": "bc6f49a",
+     "n": 5126,
+     "sig": "c756e9d8",
      "etat": {
       "farMode": false,
       "composite": false,
@@ -430,8 +430,8 @@
    "img": [
     {
      "z": 0.02,
-     "n": 262,
-     "sig": "6b8bbce8",
+     "n": 259,
+     "sig": "b3acdf03",
      "etat": {
       "farMode": true,
       "composite": false,
@@ -442,7 +442,7 @@
     {
      "z": 0.05,
      "n": 28,
-     "sig": "146fca70",
+     "sig": "4cab752f",
      "etat": {
       "farMode": true,
       "composite": false,
