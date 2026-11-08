@@ -81,6 +81,34 @@ merge et mise en ligne SUR SON FEU VERT.
 - Dette ColorDrop T6c (option (b), tranche à part) : le seuil étend la recoloration aux traits CONNEXES de couleur
   proche (contraste ≤ seuil avec la ligne visée), comme Procreate sur les pixels semblables — une recoloration
   multiple, un pas d'annulation.
+- Dette ColorDrop P (08/11, requalifiée par le lead) — L'OUVERTURE DE PLACE SUR 100 000 OBJETS, à MESURER en vrai
+  Chrome sur l'Air ; si l'ouverture À CHAUD y dépasse 8,33 ms, on fait les TRANCHES DU HAUT ci-dessous. Aujourd'hui
+  mesure déclarée au banc (`banc:colordrop` P, minimum des pires de 5 dépôts).
+  - Mesures (headless, charge 12-18, profileur CDP à 20 µs, dépôts chauds) : ouverture 2,9 à 13,6 ms (bruit ×4 :
+    préemption, GC), meilleure réponse entière 3,4 ms ; premier dépôt À FROID 21-24 ms (JIT + migration de la
+    représentation du champ `order`) ; le ⌘Z/⇧⌘Z du même décalage 2-5 ms. Le coût est CPU, dans la boucle JS
+    (`ouvrirCreneauOrdre` : balayage + 100 000 `order` écrits, 3,4-8,3 ms propres ; `decalerObjet` 2,6-4,8 ms) ;
+    `ChunkField.decalerOrdres` et `markDirtyLot` < 1 ms chacun.
+  - L'APPROCHE (conçue le 08/11) : décaler en tranches de ≤ 2 ms, du HAUT vers le BAS. Invariant : décaler d'abord
+    les objets les plus hauts ne change l'ordre relatif d'AUCUNE paire (o → o+2 passent au-dessus de tous les non
+    décalés, déjà dessous) — chaque frame intermédiaire montre l'empilement d'avant, aucune tuile à refaire.
+    (a) À la réponse du Worker, O(1) : `nextOrder` remonté de 2 d'emblée, geste en phase « ouverture », job rAF.
+    (b) Passe 1 en lecture, en tranches : les ids ≥ seuil rangés par bandes d'`order` (comptage par ⌊order⌋, sans
+    tri). (c) Passe 2, bande par bande du haut vers le bas : `decalerObjet` (order + porte d'A69) puis les profondeurs
+    des chunks de CETTE bande — `ChunkField.decalerOrdres` gagne une borne haute [a ; b[ (zone minée). (d) Dernière
+    tranche : `finirCreneau`, UN `markDirtyLot` (l'atomicité disque reste une transaction), la pose de l'aplat dans
+    le MÊME pas (`creneau` + `add`). Interruptions (⌘Z, autre goutte, découpe via `nextOrderAbove`, import, export,
+    rejeu, fin du geste) : `terminerOuverture()` finit le job d'un bloc (rare, compté par une sonde). Banc : budget
+    redevenu assertion (aucune tâche > 8,33 ms du relâché à la pose), empilement relu identique à chaque frame
+    intermédiaire ; contre-preuves « job en un bloc » et « bandes du bas vers le haut ». Coût : 70-100 ms de RETARD
+    de l'aplat — c'est pourquoi on ne l'écrit qu'au vu de la mesure sur l'Air (le lead, 08/11). Limite : le ⌘Z/⇧⌘Z
+    du créneau resterait en un bloc (2-5 ms à 100 000).
+  - ÉCARTÉS, motivés : hors du gestionnaire à la rAF suivante (déplace le bloc, ne le borne pas) ; `order`
+    fractionnaire sans décalage (la borne est la PROFONDEUR, ≥ 0,6 unité = 4 quanta D24, n°42 : deux aplats
+    imbriqués se battraient ; un biais de profondeur réservé aux aplats toucherait tous les chemins de rendu) ;
+    décaler le côté le plus petit, vers le bas (sans effet quand le contour est l'objet le plus ancien : rien sous
+    0) ; `order` creux pour les traits neufs (avance ×4 vers le plancher de profondeur ~1,2 M, ne règle ni l'existant
+    ni l'imbrication profonde).
 - Dette ColorDrop T6a (garde passe 2, 07/11) : accroc possible au début d'un pincement en mode armé (« Continuer à
   remplir ») sur planche dense — le premier doigt lance le calcul anticipé de la carte (`commencerLotColorDrop`) avant
   que le second ne fasse du geste une navigation ; piste : différer `commencerLotColorDrop` d'une image au doigt.
