@@ -23,6 +23,7 @@ import { annonceCouleurActive } from './prefs'
 
 import { installRowDrag, type Cible } from './rowdrag'
 import { setPopoverFlottant } from './tools'
+import { hsvToRgb, rgbToHsv } from './couleur-pur'
 import { bornesPanneau, placerPanneau } from './placement'
 
 export const COULEURS = [
@@ -618,38 +619,15 @@ const teinteDAngle = (a: number): number => (((a * 180) / Math.PI + 90) % 360 + 
  * fonctions que le sélecteur, sans quoi deux algèbres du même aller-retour
  * divergeraient au premier arrondi (leçon n°60). Elles restent définies ici
  * parce que c'est ici qu'elles sont le plus utilisées, et parce que
- * `colorRoundTripSelfTest` les garde déjà au bit.
+ * `colorRoundTripSelfTest` les garde déjà au bit. Les deux conversions TSV
+ * vivent dans `couleur-pur.ts` depuis image-T8b (sans DOM : le Worker du décodeur
+ * les importe pour cuire les ajustements des photos) — réexportées ici, la même
+ * écriture.
  */
-export function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
-  const f = (n: number) => {
-    const k = (n + h / 60) % 6
-    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1))
-  }
-  return [Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255)]
-}
+export { hsvToRgb, rgbToHsv }
 
 export function rgbToHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')
-}
-
-/** RVB 0-255 → TSL. Une seule implémentation, appelée aussi par `hexToHsv` :
- * la vue Valeur écrit en RVB et l'en-tête en hexadécimal, deux portes sur le
- * même modèle — deux conversions séparées en feraient deux vérités. */
-export function rgbToHsv(r255: number, g255: number, b255: number): [number, number, number] {
-  const r = r255 / 255
-  const g = g255 / 255
-  const b = b255 / 255
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  const d = max - min
-  let h = 0
-  if (d > 0) {
-    if (max === r) h = 60 * (((g - b) / d) % 6)
-    else if (max === g) h = 60 * ((b - r) / d + 2)
-    else h = 60 * ((r - g) / d + 4)
-  }
-  if (h < 0) h += 360
-  return [h, max === 0 ? 0 : d / max, max]
 }
 
 /** Hexadécimal → RVB 0-255, ou `null` si la chaîne n'est pas une couleur. Le
