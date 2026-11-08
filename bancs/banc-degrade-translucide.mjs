@@ -30,7 +30,11 @@
  *  P6. `?legacy=1` : zIndex = order, même ordre.
  *  Q.  Pan oscillant au bord de la vue sur `?seed=8000` + 400 translucides : la coupure
  *      TENUE hors vue (règle des images, garde G1b-1) — une fente, aucun recollement,
- *      les recuissons du témoin opaque ; contre-preuve « détacher hors vue ».
+ *      aucune annulation ; contre-preuve « détacher hors vue ». Les RECUISSONS sont
+ *      une NOTE chiffrée (translucide contre opaque), jamais un verdict : leur compte
+ *      dépend du rythme des frames, et deux pages jouées l'une après l'autre ne le
+ *      partagent pas (mesuré : 22 ≤ 27 un soir, 17 > 13 le lendemain sur le MÊME
+ *      code — décision du lead, 08/11).
  *  H.  Corpus sans dégradé (`ENCRE_URL_TEMOIN`) : `?seed=8000` au pixel.
  *
  * CONTRE-PREUVE (jouée AVANT tout le reste) : `sabotageDegradeSansCoupure` — le
@@ -457,9 +461,10 @@ await jouer('BANC DU DÉGRADÉ TRANSLUCIDE DANS LE FLUX (G1b-1)', async (j) => {
     j.cas('prémisse Q · `?seed=8000` + 400 translucides : hors champ lointain, l’aplat démonté puis remonté à chaque passage',
       `farMode faux · ≥ ${Q_CYCLES - 1} démontages et remontages · 400 translucides`, { tr: { far: tr.far, dem: tr.n.demontages, mont: tr.n.montages, translucides: tr.translucides }, op: { dem: op.n.demontages } },
       tr.far === false && tr.n.demontages >= Q_CYCLES - 1 && tr.n.montages >= Q_CYCLES - 1 && op.n.demontages >= Q_CYCLES - 1 && tr.translucides === 400)
-    j.cas(`Q · ${Q_CYCLES} passages au bord de la vue : UNE fente (la pose), aucun recollement, les recuissons du témoin OPAQUE`,
-      `fentes 1 · recollements 0 · recuissons ≤ ${op.n.pickRebakeVrai} (opaque)`, { fentes: tr.n.attacherFluxNeuf, recollements: tr.n.recollerUtile, recuissons: tr.n.pickRebakeVrai, opaque: op.n.pickRebakeVrai, annulations: tr.n.cancelJob },
-      tr.n.attacherFluxNeuf === 1 && tr.n.recollerUtile === 0 && tr.n.pickRebakeVrai <= op.n.pickRebakeVrai)
+    j.cas(`Q · ${Q_CYCLES} passages au bord de la vue : UNE fente (la pose), aucun recollement, aucune annulation`,
+      'fentes 1 · recollements 0 · annulations 0', { fentes: tr.n.attacherFluxNeuf, recollements: tr.n.recollerUtile, annulations: tr.n.cancelJob },
+      tr.n.attacherFluxNeuf === 1 && tr.n.recollerUtile === 0 && tr.n.cancelJob === 0)
+    j.note(`Q · recuissons (NOTE, pas un verdict — le rythme des frames les fait varier d'une page à l'autre) : translucide ${tr.n.pickRebakeVrai} · témoin opaque ${op.n.pickRebakeVrai}`)
     j.note(`Q · temps de frame (headless, indicatif) : translucide p99 ${tr.p99.toFixed(1)} ms, max ${tr.max.toFixed(1)} ms · opaque p99 ${op.p99.toFixed(1)} ms, max ${op.max.toFixed(1)} ms`)
     const cp = await (async () => {
       const o = await ouvrir({ base: URL_TESTE, query: '?seed=8000', w: W, h: H })
@@ -471,8 +476,8 @@ await jouer('BANC DU DÉGRADÉ TRANSLUCIDE DANS LE FLUX (G1b-1)', async (j) => {
       }
     })()
     j.cas('Q · SABOTAGE « détacher hors vue » (la coupure rendue à chaque sortie) : une seule fente',
-      'fentes 1 · recollements 0', { fentes: cp.n.attacherFluxNeuf, recollements: cp.n.recollerUtile, recuissons: cp.n.pickRebakeVrai },
-      cp.n.attacherFluxNeuf === 1 && cp.n.recollerUtile === 0, { contrePreuve: true })
+      'fentes 1 · recollements 0 · annulations 0', { fentes: cp.n.attacherFluxNeuf, recollements: cp.n.recollerUtile, annulations: cp.n.cancelJob, recuissons: cp.n.pickRebakeVrai },
+      cp.n.attacherFluxNeuf === 1 && cp.n.recollerUtile === 0 && cp.n.cancelJob === 0, { contrePreuve: true })
   }
 
   /* ── P1. 24 paires d'order consécutifs dégradé translucide / surligneur ── */
