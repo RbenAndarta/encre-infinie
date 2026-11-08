@@ -1,5 +1,23 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-08 (~03:30) — GOAL « PRODUIT FINI » (suite) : 15 tranches intégrées depuis le 07/11 18:30 — pointe vague10-theme = 78f5fe5 ; 4180 = 209cb95 (= 78f5fe5 côté src)
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 08/11 03:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Intégré (07/11 soir → 08/11)** : ColorDrop T6c réglage sur aplat (2143842) ; Dégradé G1a-2 zoom profond (3966045) ; banc ColorDrop min des pires (0b4c40d) ; coupe exacte 2-bis juge borné + règle 236 (7eaea1a) ; Dégradé G1b-1 translucide (61500c3) + G1b-2 Alpha Lock + tuiles de calque refusées (02bdff9) + banc Q (2e89439) ; calque-image T7b-2 PDF des photos (a380813), A96 orientation lue d'une seule façon (f0737dd), banc image-lointain (68d6f89), image-T8a Désaturer/Atténuer (b5040ad), image-T8c pastille « Verrouiller la photo ? » (25da4cd) ; ColorDrop T7 calque de référence (6b80046) + banc P déclaré (c3d282e) ; Dégradé G2a champ lointain + compilation en fond (8accb85) ; ColorDrop T8a aplats en SVG/PDF (209cb95) ; plan : dette ouverture (78f5fe5).
+>
+> **EN VOL (rien de committé sauf indiqué)** :
+> - `t4` → image-T8b-1 REFAITE : ajustements CUITS dans le niveau par le Worker (fonctions JS, exact au bit ; plus de GLSL d'ajustement — décision du lead après la garde : pression de registres sur toutes les photos + coût par fragment pendant un tracé + filtrage). Puis T8b-2 (geste, aperçu réduit ≤ 512 px), T8d (fenêtre de référence, retrait reference.ts), T9 (Aplatir/Pixelliser). Décisions § 10 spec image.
+> - `a89b` → Dégradé G3a (le geste, derrière Expérimental) : garde = 2 défauts (pincement au doigt crée une séance ; aperçu détruit à la suppression du calque) + mineurs (relâché perdu, R7 complet, Alpha Lock du calque comme Procreate, allocations) → en correction. Puis G3b, G3c, G4…G9 (G3/G4 derrière labo=1 jusqu'à G5).
+> - `a39` → coupe exacte 3a (A95, tri du lasso par segments) : garde = 1 BLOQUANT (corde brute ≠ polyligne cuite → trait pris entier) → test sur la ligne CUITE + filet parSegment. Puis 3c (boîte = encre visible, majorant `size`), 3b, 3d, 3e.
+> - `colordrop` → ColorDrop T9 (T9b banc profondeur/étages d'abord, puis T9a masque étendu 4× en seconde passe).
+>
+> **Dettes nommées (08/11)** : première cuisson de dégradé ~30-65 ms une fois par cache froid (à mesurer sur l'Air) ; recuissons translucide vs opaque (banc Q, non tranché) ; tuiles-doux p95 9-10 ms sous charge sur patch ET témoin ; ouverture de place sur 100 000 objets (plan) ; peigne de la coupe exacte 360 ms ; vignette dense intermittente ; le chargeur doit préserver les clefs inconnues (tous genres) ; A94 vérifié au rendu (traits ET aplats de nœud profond faux en SVG).
+>
+> **Leçon du lead (08/11)** : `git add src bancs docs` oublie les fichiers de la RACINE (index.html) — un commit a démarré sans ses boutons. Toujours `git add -u` + les fichiers neufs nommés.
+>
+> **Ensuite** : interface (barres à deux étages, Galerie, Texte, Guides, Ajustements…), constats ouverts, vrai Chrome (coût GPU, composite, premières cuissons), WebKit/iPad, dossier de gate. Merge sur main et mise en ligne : décision de Reda.
+
 > # 🎯 2026-11-07 (~18:30) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = ffe0bfc ; 4180 = ffe0bfc
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 07/11 18:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
