@@ -1,5 +1,15 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-09 (~00:15) — FOCUS V1, ON ARRÊTE LES FRAIS (décision de Reda) : pointe vague10-theme = 147746f ; 4180 = 147746f
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 09/11 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
+>
+> **Décision de Reda (08/11 soir)** : « on focus sur V1, dégradé pour plus tard, je sais même pas si le produit va se vendre donc on arrête les frais ». Phase B gelée ; parqués : Dégradé G4+ (patchs dans `docs/atelier/en-attente/parque-v2/`), coupe exacte 3b+, A99 a2-2/a2b/a3/a2-img, A97c, ColorDrop T9, image-T8d (patch T8d-1 parqué) et T9. Régime : 2 agents au plus, bancs essentiels. Voir `docs/atelier/plan-produit-fini.md` § ⚑.
+>
+> **Intégré le 08/11 (soir)** : image-T8b-2 (33dcb26), banc etage ligne de base (97d0bf3), A99 a1 (3c518ea), G3a rite (9a902a1), G3c-3 (e9a0f3c), A100 boucle de rétroaction GL (b31159a), coupe exacte 3c (565b1ab), A99 a2-1 (147746f) ; constats A101-A104.
+>
+> **AUCUN agent en vol.** Prochain pas : la liste V1 proposée à Reda (tri des constats, interface au plus juste, passage vrai Chrome, dossier de gate) — attendre son accord avant de relancer.
+
 > # 🎯 2026-11-08 (~17:30, mis à jour 18:15) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = 4972bcb (src = bfd3736) ; 4180 = bfd3736
 >
 > **⏸️ 18:10 : les QUATRE agents ont atteint la limite HEBDOMADAIRE du compte (reprise le 14/11 à 8 h).** Leurs travaux en vol sont MIS À L'ABRI dans `docs/atelier/en-attente/2026-11-08/` (README = état exact + ordre de reprise). Les agents de la session peuvent être relancés par message (ils gardent leur contexte) ; sinon, nouveaux implémenteurs à partir du README.
