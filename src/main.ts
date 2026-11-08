@@ -104,6 +104,7 @@ import {
   rubansDepuisSections,
   type SectionTransverse,
   sectionsTransverses,
+  segCroiseBandes,
   segPolyCrossings,
   segTs,
   sommetDansEncre,
@@ -16295,6 +16296,9 @@ const lassoCout = {
   regionsJuges: 0,
   regionsEchantillons: 0,
   regionsMs: 0,
+  /** Le tri par SEGMENTS (A95, tranche 3a) : traits qui l'ont payé, segments lus. */
+  triTraits: 0,
+  triSegments: 0,
 }
 
 function selectByLasso(poly: number[]): void {
@@ -16310,6 +16314,8 @@ function selectByLasso(poly: number[]): void {
   lassoCout.regionsJuges = 0
   lassoCout.regionsEchantillons = 0
   lassoCout.regionsMs = 0
+  lassoCout.triTraits = 0
+  lassoCout.triSegments = 0
   clearSelection()
   // Frontière mémorisée en MONDE, avant toute autre chose : `clearSelection`
   // vient de l'effacer, et c'est ce geste-ci qui la définit.
@@ -16643,6 +16649,55 @@ function selectByLasso(poly: number[]): void {
       }
       if (anyIn && anyOut) break
     }
+    /**
+     * A95 — LE TRI PAR SEGMENTS (coupe exacte, tranche 3a ; classique aussi). Aucun
+     * POINT n'est dans le lasso, mais un SEGMENT peut le traverser : un lasso posé au
+     * milieu d'un long segment (ligne QuickShape, trait rapide à points espacés) ne
+     * sélectionnait rien — ni loin de tout point (« hors de portée »), ni près d'un point
+     * (« dehors proche » : la passe transverse ne lit que les sections AUX points).
+     *
+     * LA LIGNE TESTÉE EST LA POLYLIGNE CUITE (`bakeRadius` : StreamLine, qui traîne, puis
+     * rééchantillonnage) — celle que `clipBakedByPoly` découpe ensuite, et qu'un trait à
+     * cheval paie de toute façon (garde 3a, bloquant, n°66 : la détection et la coupe
+     * parlent de la même ligne). La corde des points BRUTS pouvait croiser un lasso loin
+     * de l'encre lissée : le trait était pris ENTIER. Ses deux bouts étant dehors, un
+     * segment cuit n'est dedans en partie que s'il CROISE le bord du lasso : la médiane
+     * est alors à cheval (`parSegment`), et la coupe coupe au croisement.
+     *
+     * Payé par les seuls traits sans point dedans, et dont la boîte (celle des points
+     * BRUTS, complète : la boucle n'a pas rompu) rencontre une arête du lasso (`bord`) —
+     * la polyligne cuite reste dans l'enveloppe des points bruts (lissage = moyennes,
+     * rééchantillonnage = interpolation), donc sans arête dans cette boîte, aucun de ses
+     * segments ne croise le lasso. Chaque segment : découpé par la boîte du lasso, puis la
+     * grille des arêtes sur sa propre boîte, puis le croisement lu par les BANDES du lasso
+     * (`segCroiseBandes`, celles du juge des régions).
+     */
+    let parSegment = false
+    let bakedTri: Float32Array | null = null
+    if (!anyIn && n >= 2 && bord.touche(sx0, sy0, sx1, sy1)) {
+      lassoCout.triTraits++
+      bakedTri = bakeRadius(s.points, s.brush)
+      const nb = bakedTri.length / 3
+      let qx = osx + sc * (bakedTri[0]! * c - bakedTri[1]! * sn)
+      let qy = osy + sc * (bakedTri[0]! * sn + bakedTri[1]! * c)
+      for (let i = 1; i < nb; i++) {
+        const lx = bakedTri[i * 3]!
+        const ly = bakedTri[i * 3 + 1]!
+        const px = osx + sc * (lx * c - ly * sn)
+        const py = osy + sc * (lx * sn + ly * c)
+        lassoCout.triSegments++
+        if (clipBoite(qx, qy, px, py, polyX0, polyY0, polyX1, polyY1) &&
+          bord.touche(Math.min(qx, px), Math.min(qy, py), Math.max(qx, px), Math.max(qy, py)) &&
+          segCroiseBandes(qx, qy, px, py, poly, (lassoJuge.bandes ??= bandesPoly(poly)))) {
+          anyIn = true
+          anyNear = true
+          parSegment = true
+          break
+        }
+        qx = px
+        qy = py
+      }
+    }
     if (!anyIn && !anyNear) {
       lassoCout.horsPortee++
       continue // entièrement dehors, LARGEUR comprise
@@ -16675,6 +16730,9 @@ function selectByLasso(poly: number[]): void {
     // parce qu'il inclut désormais les traits que le garde d'arc aurait refusés
     // — et ceux-là étaient déjà pris entiers, sans être comptés.
     if (previewSplits.size >= PREVIEW_MAX) {
+      // À cheval par la seule passe des segments (garde 3a, passe 2) : sous le plafond,
+      // jamais pris ENTIER — sauté, sans teinte, comme le trou (b) ci-dessous.
+      if (parSegment) continue
       if (anyIn) {
         if (anyOut) rabattusParents++
         tintSelected(s)
@@ -16842,6 +16900,9 @@ function selectByLasso(poly: number[]): void {
             continue
           }
         }
+        // FILET (garde 3a) : à cheval par la seule passe des segments, mais la coupe de la
+        // polyligne cuite ne garde RIEN dedans — pas d'attente sur un dedans vide (M4).
+        if (parSegment && s.region === undefined && !clipBakedByPoly(bakedTri!, local, s.brush).some((r) => r.inside)) continue
         const attente: ClipRun[] = []
         runsRegion.set(attente, Float32Array.from(local))
         // (Un morceau à région n'a pas de repli sur `anyIn` : le tracé ENTIER du parent
@@ -16865,7 +16926,7 @@ function selectByLasso(poly: number[]): void {
       if (anyIn) tintSelected(s)
       continue
     }
-    const baked = bakeRadius(s.points, s.brush)
+    const baked = bakedTri ?? bakeRadius(s.points, s.brush)
     /**
      * LA PAIRE DU PLATEAU (A28) — cf. `disqueDebordantEntame` et le filet de
      * `planifierGomme`. Transverse ou longitudinale, la découpe ne voit que l'AXE
@@ -16985,6 +17046,9 @@ function selectByLasso(poly: number[]): void {
     // Les compter ensemble ferait crier le cas ordinaire (leçon n°117 : deux
     // polarités, deux compteurs).
     if (runs.length < 2 || !runs.some((r) => r.inside)) {
+      // FILET (garde 3a) : à cheval par la seule passe des segments et rien de coupé —
+      // on ne prend RIEN (la médiane n'est dedans nulle part), au lieu du trait entier.
+      if (parSegment) continue
       tintSelected(s)
       continue
     }
@@ -41443,6 +41507,12 @@ app.ticker.add(
    * flèches, comme après un lasso). Exige le drapeau `?coupe=exacte` ; un trait
    * qu'on ne sait pas encore couper exactement est REFUSÉ en le nommant.
    */
+  /** La polyligne CUITE d'un trait (`bakeRadius` : x, y, rayon, px de dessin locaux) —
+   * celle que le lasso découpe ; porte de banc (`banc:coupe-conso`, garde 3a). */
+  traitCuit: (id: number) => {
+    const s = strokes[id]
+    return s === undefined || s.forme !== undefined ? null : Array.from(bakeRadius(s.points, s.brush))
+  },
   coupeExacte: (id: number, polyEcran: number[], selectionner = false) => {
     if (!coupeExacte) return { ok: false, refus: 'drapeau ?coupe=exacte éteint', ids: [] as number[] }
     const s = strokes[id]

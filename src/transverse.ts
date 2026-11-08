@@ -106,19 +106,10 @@ export function segPolyCrossings(
   poly: number[],
 ): number {
   let n = 0
-  const rx = bx - ax
-  const ry = by - ay
   const m = poly.length / 2
   for (let i = 0, j = m - 1; i < m; j = i++) {
-    const cx = poly[j * 2]!
-    const cy = poly[j * 2 + 1]!
-    const sx = poly[i * 2]! - cx
-    const sy = poly[i * 2 + 1]! - cy
-    const denom = rx * sy - ry * sx
-    if (denom === 0) continue // parallèle
-    const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
-    const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
-    if (t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1) {
+    const t = croisementArete(ax, ay, bx, by, poly, j, i)
+    if (t >= 0) {
       // INSERTION triée plutôt qu'un `sort` : un segment de tracé traverse le
       // bord du lasso 0, 1 ou 2 fois dans l'immense majorité des cas, régime où
       // l'insertion bat un tri générique — et surtout elle n'alloue ni tableau
@@ -137,6 +128,42 @@ export function segPolyCrossings(
     }
   }
   return n
+}
+
+/** LE croisement du segment AB par l'arête j→i du polygone — son paramètre `t ∈ (0,1)`
+ * le long de AB, −1 sinon. Le test de `segPolyCrossings`, partagé avec
+ * `segCroiseBandes` (une seule définition). */
+function croisementArete(ax: number, ay: number, bx: number, by: number, poly: number[], j: number, i: number): number {
+  const rx = bx - ax
+  const ry = by - ay
+  const cx = poly[j * 2]!
+  const cy = poly[j * 2 + 1]!
+  const sx = poly[i * 2]! - cx
+  const sy = poly[i * 2 + 1]! - cy
+  const denom = rx * sy - ry * sx
+  if (denom === 0) return -1 // parallèle
+  const t = ((cx - ax) * sy - (cy - ay) * sx) / denom
+  const u = ((cx - ax) * ry - (cy - ay) * rx) / denom
+  return t > 1e-7 && t < 1 - 1e-7 && u >= 0 && u < 1 ? t : -1
+}
+
+/**
+ * AB CROISE-T-IL UN BORD DU POLYGONE ? — `segPolyCrossings(…) > 0`, lu par BANDES
+ * (`bandesPoly`) : seules les arêtes des tranches que AB couvre en y sont testées (une
+ * arête croisée a forcément un point à la hauteur du croisement, donc dans l'une
+ * d'elles). Même test d'arête, même réponse ; rien n'est écrit dans `segTs`.
+ */
+export function segCroiseBandes(ax: number, ay: number, bx: number, by: number, poly: number[], bd: Bandes): boolean {
+  const m = poly.length / 2
+  const k0 = Math.max(0, Math.min(bd.nb - 1, Math.floor((Math.min(ay, by) - bd.y0) / bd.h)))
+  const k1 = Math.max(0, Math.min(bd.nb - 1, Math.floor((Math.max(ay, by) - bd.y0) / bd.h)))
+  for (let k = k0; k <= k1; k++) {
+    for (let q = bd.debut[k]!; q < bd.debut[k + 1]!; q++) {
+      const i = bd.aretes[q]!
+      if (croisementArete(ax, ay, bx, by, poly, i === 0 ? m - 1 : i - 1, i) >= 0) return true
+    }
+  }
+  return false
 }
 
 /**
