@@ -17,6 +17,12 @@ A100 b31159a.
    `?coupe=exacte`, éteinte par défaut ; la lame n'a pas de coupe exacte (tranche 5, parquée). **Décision V1 à
    prendre** : allumer la coupe exacte par défaut pour le lasso (mesure : batterie complète allumée, coût, sortie
    de secours), la lame restant une limite nommée.
+   **DÉCIDÉ (09/11, lead, régime économe)** : PAS d'allumage en V1. Mesure d'a39 (famille lasso complète, allumée
+   contre classique) : 45 cas fermés, 0 cassé, relâché moins cher ; MAIS allumer aujourd'hui refuse l'export SVG/PDF
+   de TOUT document dès qu'un morceau existe, saute les morceaux au rejeu, fait refuser la lame sur un morceau, et
+   le coût de rendu des morceaux n'est pas mesuré sur l'Air. A39 en classique = **LIMITE NOMMÉE de la V1**, à faire
+   accepter par Reda au gate ; la voie est écrite : tranche « 4-export » (SVG par clipPath evenodd, PDF par W* n),
+   puis allumage. Logs : `scratchpad/a39/v1/` de la session du 08-09/11.
 2. **A94 / A87** — l'export VECTORIEL (SVG/PDF) d'un trait né dans un nœud profond est faux (origine lue en racine).
 3. **A3** — vignette de calque vide dès qu'il y a de l'encre en zoom profond (à revérifier au code).
 4. **A44 2e moitié** — opacité de calque, Multiplier et effets absents des tuiles du champ lointain.
