@@ -4,6 +4,33 @@
 > aussitôt (banc + garde + commit) ; les autres sont traités par lots. Les manques face à
 > Procreate (ce que l'outil ne sait pas faire) vont dans `manques.md`.
 
+## TRI DU 09/11 (focus V1, décision de Reda du 08/11) — fait foi sur le tri du 04/11
+
+**Clos depuis le 04/11 (commit)** — A4 b77d789 · A5 06d644f · A89 d67c933 · A89b 3206932 · A90 4da83ae · A91 e9ce385 ·
+A92 50bdca0 · A93 da1ba31 · A95 7d83eca + 497fa1d (tri du lasso par segments, classique ET exact) · A96 f0737dd ·
+A97 948c4bc + 1cb98e3 (reste la dette A97-dense) · A99 3c518ea + 147746f (dettes a2-2/a2b/a3/a2-img PARQUÉES) ·
+A100 b31159a.
+
+**MAJEURS ouverts pour la V1** (à fermer, ou à accepter nommément par Reda au gate) :
+1. **A39 en mode CLASSIQUE (le défaut)** — lame et lasso perdent ou emportent de l'encre près d'une coupe oblique ou
+   du départ d'un trait. La coupe exacte (tranches 1a, 1b, 2-bis, 3a, 3c) existe pour le LASSO derrière
+   `?coupe=exacte`, éteinte par défaut ; la lame n'a pas de coupe exacte (tranche 5, parquée). **Décision V1 à
+   prendre** : allumer la coupe exacte par défaut pour le lasso (mesure : batterie complète allumée, coût, sortie
+   de secours), la lame restant une limite nommée.
+2. **A94 / A87** — l'export VECTORIEL (SVG/PDF) d'un trait né dans un nœud profond est faux (origine lue en racine).
+3. **A3** — vignette de calque vide dès qu'il y a de l'encre en zoom profond (à revérifier au code).
+4. **A44 2e moitié** — opacité de calque, Multiplier et effets absents des tuiles du champ lointain.
+5. **A50** — au-delà de 32 étages, `log(Inf/Inf)` = NaN : un parent reconstruit à chaque frame (main.ts ~32597, pas de
+   garde `isFinite`).
+6. **A24** — QuickShape classe un cercle de 17 px en carré.
+7. **A67** — importeur `.encre` hostile (chaînes non bornées : gels à l'ouverture du panneau Calques).
+8. **A70** — partie linéaire d'une image transformée mesurée au pivot (les images sont transformables depuis T6).
+9. A55 (vues lentes de la signature, GPU) et A77 (sites « l'outil raisonne en racine ») — perf et classe, à
+   mesurer en vrai Chrome avant de trancher.
+
+**mineurs** — ceux du 04/11, plus A98 (f32 des aplats), A101-A102 (Carte de dégradé), A103 (banc filet-ticker
+vieilli), A104 (cas R d'image-ajust-geste intermittent), et les dettes nommées des tranches du 08/11.
+
 ## TRI DU 04/11 (inventaire V1 § 6, étape 1) — le registre relu contre `git log`
 
 > Le tableau plus bas n'était plus tenu depuis le 01/10 : sa colonne « état » est périmée pour une vingtaine de
