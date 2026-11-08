@@ -83,6 +83,7 @@
     "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
     "banc:ordre-champs": "node bancs/banc-ordre-champs.mjs",
     "banc:a97-remontee": "node bancs/banc-a97-remontee.mjs",
+    "banc:a99-invalidation": "node bancs/banc-a99-invalidation.mjs",
     "banc:tuiles-indices": "node bancs/banc-tuiles-indices.mjs",
     "banc:retour-noeud": "node bancs/banc-retour-noeud.mjs",
     "banc:gomme-stylet": "node bancs/banc-gomme-stylet.mjs",

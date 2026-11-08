@@ -113,9 +113,10 @@ export interface ApiHote {
    * ⚠️ UN APPEL PAR PAS, JAMAIS PAR TRAIT — `TileField.invalidate` abandonne le
    * job de cuisson en cours. Appelé soixante-quatre fois sur seize frames, il
    * relance puis retue la cuisson à chaque frame et aucune tuile ne finit.
-   * `wx0..wy1` sont des unités MONDE du nœud où les traits sont nés.
+   * `wx0..wy1` sont des unités MONDE du nœud où les traits sont nés — `nd`,
+   * OBLIGATOIRE (A99 a1) : les tuiles de ce nœud seules sont concernées.
    */
-  rafraichirEmprise(e: { wx0: number; wy0: number; wx1: number; wy1: number; layerId: number }): void
+  rafraichirEmprise(e: { wx0: number; wy0: number; wx1: number; wy1: number; nd: number; layerId: number }): void
   /**
    * LA BUTÉE DE ZOOM DU DOCUMENT et le zoom demandé, DANS LES MÊMES UNITÉS
    * (celles de la racine) — la conversion depuis le nœud `nd` appartient à

@@ -947,6 +947,52 @@ couvrante — 0 px du voisin à l'export ; contre-preuve « écartés non caché
   devenu chaîne (ou l'inverse) au milieu d'un geste — rester dans le nœud du
   début du geste, ou basculer : à DÉCIDER explicitement, avec un banc.
 
+### 6.5 bis A99 — le champ lointain d'un nœud (tuiles PAR NŒUD)
+
+**Le constat** (A99, majeur) : un étage profond DENSE, vu depuis lui-même, est un
+écran vide. `farMode` y bascule (la densité de la chaîne dépasse `MAX_MOUNTED`), mais
+il n'existe qu'UN `TileField`, construit sur l'index de la RACINE, posé sur la pose
+caméra composée vers la racine : il cuit du papier, se déclare couvrant, et
+`setFarHidden` éteint les chunks du nœud.
+
+**Les décisions** (lead, 08/11) — tuiles PAR NŒUD, dans le repère du nœud de la
+caméra, sans palliatif (le plafond relevé déplacerait le mur au prix de ~1 ms de
+`refreshVisible` par millier d'objets visibles, à chaque frame de pan) :
+- **a1, plomberie INERTE** (fait) — voir plus bas ;
+- **a2, le rendu** : `update` dans la vue du nœud caméra et `indexFor(nd)` ; les
+  tuiles restent À PLAT (tous calques, opacité pré-mélangée, fusion approximée en
+  Normal — vague3 § 1.7) et sous toute la pile, fond papier gardé. Les ANCÊTRES qui
+  COUVRENT la tuile y sont cuits en aplat plein à leur rang (exact) ; ceux dont un
+  bord TRAVERSE la vue restent en chunks, au-dessus. **Limite nommée** : un bord de
+  lavis plus ANCIEN que l'encre du nœud passe au-dessus d'elle (⌛ au banc R1) — les
+  passer DESSOUS exigerait de sortir leurs champs de la pile ou une passe composite
+  de plus par frame en vue dense, refusé sur l'Air ;
+- **a2b** : les traversants cuits DANS la tuile, géométrie découpée au rectangle de
+  la tuile en f64 avant f32, bord rendu par le MÊME évaluateur que les chunks
+  (arête exacte, § 6.6) ; banc de bascule chunks ↔ tuile (≤ 2/255, aucune frontière
+  qui saute) et coût mesuré — prohibitif sur l'Air : on garde la limite, consignée ;
+- **a3** : vol (visée dans le nœud d'arrivée), capture, export ;
+- **A97-dense reste en dette** (hors a3).
+
+**a1 — ce qui est en place.**
+- `TileField.invalidate(nd, …)`, `nd` OBLIGATOIRE : une bbox est dans les unités de
+  SON nœud ; elle n'invalide que les tuiles de ce nœud, et seule la racine prévient
+  les tuiles de calque (D3′a, racine seulement). Ferme le défaut d'unités LATENT
+  (n°50) des 33 sites d'appel, qui passaient la bbox d'un trait de nœud à la grille
+  de la racine (tuiles sans rapport tombées, cuisson en cours abandonnée). Le
+  compteur `invalidations` compte toujours tous les appels.
+- Les LOTS invalident une union PAR NŒUD (`unionTuiles` : recoloration, collage et
+  glissement d'une sélection à cheval ; l'emprise d'un pas de la façade porte son
+  `nd`) — à la racine seule, l'appel unique d'avant.
+- `nd` dans la clé (`cleTuile` : la clé racine est inchangée, au bit) et dans le job ;
+  `TileField.ndVue` (le nœud servi) vaut toujours 0 en a1.
+- `clear(nd?)` : total comme avant ; `clear(0)` pour le RITE d'origine flottante, qui
+  ne déplace que la grille de la racine (A90 translate `(ox, oy)` des enfants, pas
+  leur encre).
+- **R2 vérifié** : ColorDrop ne lit AUCUN pixel rendu — son lot est rastérisé au
+  Worker depuis les POINTS du document (`remplissage/noyau.ts`, `LotSource`) ; les
+  tuiles ne le concernent pas.
+
 ### 6.6 2b — les arêtes anciennes en arithmétique EXACTE
 
 **Où ça vit** : au CPU, **au moment du ré-ancrage de la phase 1** (donc une fois

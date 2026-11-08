@@ -2471,6 +2471,30 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
 })
 tiles.sabotageImages = sabotageImage
 /**
+ * A99 a1 — UNE UNION D'EMPRISES À INVALIDER, PAR NŒUD. `tiles.invalidate` exige le
+ * nœud de sa bbox (elle est dans SES unités, ×2³² par étage) : l'union de deux
+ * bbox de deux nœuds ne veut rien dire (n°50). Les lots (recoloration, sélection à
+ * cheval) accumulent ici, puis vident UNE invalidation par nœud — à la racine
+ * seule, c'est exactement l'appel unique d'avant (même union, même compteur).
+ * Hors chemin chaud : des lots engagés, jamais un `pointermove`.
+ */
+const unionTuiles = new Map<number, [number, number, number, number]>()
+function unionTuilesAjouter(nd: number, x0: number, y0: number, x1: number, y1: number): void {
+  const b = unionTuiles.get(nd)
+  if (b === undefined) {
+    unionTuiles.set(nd, [x0, y0, x1, y1])
+    return
+  }
+  if (x0 < b[0]) b[0] = x0
+  if (y0 < b[1]) b[1] = y0
+  if (x1 > b[2]) b[2] = x1
+  if (y1 > b[3]) b[3] = y1
+}
+function unionTuilesVider(): void {
+  for (const [nd, b] of unionTuiles) tiles.invalidate(nd, b[0], b[1], b[2], b[3])
+  unionTuiles.clear()
+}
+/**
  * LE CADRE DES VIGNETTES SAIT LES IMAGES (A91) : l'union des emprises monde des
  * images VIVANTES du calque, à la racine — les seules que le cadre racine des
  * vignettes peut lire sans mélanger deux unités (n°50 ; une image hors racine
@@ -3713,7 +3737,7 @@ function naissanceImage(s: ImageRec): void {
   // Une image qui NAÎT ou REVIENT (crochet, copie vers un calque, fusion,
   // relecture, ⌘Z) : les tuiles plus anciennes qu'elle ne la contiennent pas —
   // celles de calque la refuseront (`contenuTuile`). À la porte, une fois (N6).
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order)
   prechaufferMipmapsImages()
 }
 
@@ -9923,7 +9947,7 @@ installerGesteDegrade({
     const rec = addAplat(anneaux, debuts, p, ox, oy, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
     if (verrou) stack.notifyLockedContent()
     enrolerTrait(rec)
-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     ops.push({ type: 'add', id: rec.id })
     history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     persist.markDirty(rec.id)
@@ -13529,7 +13553,7 @@ function splitStroke(s: TraitRec, pieces: SplitPiece[], forDrag = false): number
     }
     mountStroke(p)
     if (p.mesh) mounted.push(p)
-    tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+    tiles.invalidate(p.nd ?? 0, p.wx0, p.wy0, p.wx1, p.wy1)
     persist.markDirtyQuiet(p.id)
     ids.push(p.id)
   }
@@ -14230,7 +14254,7 @@ function couperParRegion(s: TraitRec, poly: Float32Array): number[] {
       poserRegionNee(p, s.region === undefined ? { poly, dedans: i === 0 } : { poly, dedans: i === 0, suite: s.region })
       mountStroke(p)
       if (p.mesh) mounted.push(p)
-      tiles.invalidate(p.wx0, p.wy0, p.wx1, p.wy1)
+      tiles.invalidate(p.nd ?? 0, p.wx0, p.wy0, p.wx1, p.wy1)
       persist.markDirtyQuiet(p.id)
       ids.push(p.id)
     }
@@ -14296,7 +14320,7 @@ function removeStroke(id: number): void {
     syncSelectionBar()
   }
   // Son `order` (D3′a) : une tuile de calque plus ancienne que lui ne le contient pas.
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order)
   camera.dirty = true
   persist.markDirty(id)
   stack.touch(s.layerId)
@@ -14318,7 +14342,7 @@ function restoreStroke(id: number): void {
   else if (s.forme === 'image') naissanceImage(s)
   indexFor(s.nd ?? 0).insert(id)
   if (!s.erase) stack.noteInk(s.layerId, 1)
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1, s.order) // (cf. `removeStroke`)
   camera.dirty = true
   persist.markDirty(id)
   stack.touch(s.layerId)
@@ -14334,7 +14358,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     // op ultérieure annulée a supprimé (revue de la garde) — seule cette
     // garde protège le replay.
     if (s.deleted) continue
-    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    if (invalidateTiles) tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
     // Même raison qu'à `poserBrosse` : l'ancre d'une loupe ne suit pas
     // `originX`, donc un trait déplacé resterait cloué à l'écran.
     retirerLoupe(s, false)
@@ -14347,7 +14371,7 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     s.wy0 += dy
     s.wy1 += dy
     indexFor(s.nd ?? 0).insert(id)
-    if (invalidateTiles) tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    if (invalidateTiles) tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
     if (s.mesh) layoutStroke(s)
     persist.markDirtyQuiet(id) // une seule programmation, après la boucle
     stack.touch(s.layerId)
@@ -19460,7 +19484,7 @@ function joindreSelection(): void {
   rec.groupId = a.groupId
   mountStroke(rec)
   if (rec.mesh) mounted.push(rec)
-  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+  tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
   persist.markDirtyQuiet(rec.id)
   const srcIds = [a.id, b.id]
   for (const id of srcIds) removeStroke(id)
@@ -20731,7 +20755,7 @@ function appliquerOrdres(ids: number[], ordres: number[], planchers?: { ids: num
       const mi = mounted.indexOf(s)
       if (mi >= 0) mounted.splice(mi, 1)
     }
-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
     stack.touch(s.layerId)
   }
   const reprisOrdre = new Set<number>()
@@ -21644,7 +21668,7 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
   // à pleine couleur SOUS son propre aperçu et la sélection ne se voit plus
   // (`TileField.appendStroke` écarte `previewSplit`). Même symétrie que
   // `removeStroke`/`restoreStroke`, qui invalident tous les deux.
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   layoutPreviewOf(s, host)
   camera.dirty = true
   return true
@@ -21788,7 +21812,7 @@ function restorePreviewParent(s: StrokeRec): void {
   // Le champ lointain doit RÉAPPRENDRE le parent entier, qu'il vient d'exclure
   // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
   // exactement comme `restoreStroke` répond à `removeStroke`.
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   if (useChunks && !s.thicknessLocked && !estDoux(s)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
@@ -22816,12 +22840,7 @@ function endNudge(): void {
   endSelectionDrag()
   const b = selectionBBoxWorld()
   if (b) {
-    tiles.invalidate(
-      Math.min(b[0], b[0] - nudgeTotalX),
-      Math.min(b[1], b[1] - nudgeTotalY),
-      Math.max(b[2], b[2] - nudgeTotalX),
-      Math.max(b[3], b[3] - nudgeTotalY),
-    )
+    invaliderBoiteDeplacee(b, nudgeTotalX, nudgeTotalY)
   }
   nudgeIds = []
   nudgeTotalX = 0
@@ -22907,6 +22926,31 @@ function selectionBBoxWorld(): [number, number, number, number] | null {
 function noeudBoite(): number {
   selectionBBoxWorld()
   return bboxMemoNd
+}
+
+/**
+ * LES TUILES D'UNE BOÎTE DE SÉLECTION DÉPLACÉE de `(dx, dy)` — départ ET arrivée,
+ * en une passe (A99 a1 : dans le nœud de la boîte, celui de ses unités).
+ * `b` : les bornes de `selectionBBoxWorld`, lues par l'appelant. Une boîte À
+ * CHEVAL (`-1` : la poussée et le glissement la refusent en amont, mais cette
+ * fonction ne le suppose pas) se rend nœud par nœud, une union chacun, depuis
+ * les traits sélectionnés et les parents des découpes en attente.
+ */
+function invaliderBoiteDeplacee(b: readonly number[], dx: number, dy: number): void {
+  const nd = noeudBoite()
+  if (nd >= 0) {
+    tiles.invalidate(nd, Math.min(b[0]!, b[0]! - dx), Math.min(b[1]!, b[1]! - dy), Math.max(b[2]!, b[2]! - dx), Math.max(b[3]!, b[3]! - dy))
+    return
+  }
+  for (const s of selected) {
+    unionTuilesAjouter(s.nd ?? 0, Math.min(s.wx0, s.wx0 - dx), Math.min(s.wy0, s.wy0 - dy), Math.max(s.wx1, s.wx1 - dx), Math.max(s.wy1, s.wy1 - dy))
+  }
+  for (const id of pendingInsideBox.keys()) {
+    const s = strokes[id]!
+    if (s.deleted) continue
+    unionTuilesAjouter(s.nd ?? 0, Math.min(s.wx0, s.wx0 - dx), Math.min(s.wy0, s.wy0 - dy), Math.max(s.wx1, s.wx1 - dx), Math.max(s.wy1, s.wy1 - dy))
+  }
+  unionTuilesVider()
 }
 
 /**
@@ -23822,7 +23866,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
     console.warn(`[encre] géométrie d’aplat reposée sur le trait #${s.id} — ignorée`)
     return
   }
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1) // ancienne emprise
   const inField = useChunks && !s.thicknessLocked && !s.dragging && !s.deleted && !estDoux(s) && !aRegion(s)
   indexFor(s.nd ?? 0).remove(s.id)
   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
@@ -23836,7 +23880,7 @@ function setStrokeGeometry(s: StrokeRec, geom: StrokeGeom): void {
   recomputeBounds(s)
   if (!s.deleted) {
     indexFor(s.nd ?? 0).insert(s.id)
-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
+    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1) // nouvelle emprise
   }
   if (s.mesh) {
     // trait verrouillé / legacy / EN GLISSEMENT : reconstruire le mesh depuis
@@ -23882,7 +23926,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
     console.warn(`[encre] géométrie de trait reposée sur l’aplat #${s.id} — ignorée`)
     return
   }
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   const inField = useChunks && !s.dragging && !s.deleted && !degradeAuMesh(s)
   indexFor(s.nd ?? 0).remove(s.id)
   if (inField) stack.fieldFor(s.layerId, s.nd ?? 0).remove(s.id)
@@ -23894,7 +23938,7 @@ function poserGeometrieAplat(s: AplatRec, geom: StrokeGeom): void {
   recomputeBounds(s)
   if (!s.deleted) {
     indexFor(s.nd ?? 0).insert(s.id)
-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   }
   if (s.mesh) {
     s.mesh.removeFromParent()
@@ -23926,7 +23970,7 @@ function poserGeometrieImage(s: ImageRec, geom: StrokeGeom): void {
     console.warn(`[encre] géométrie d’un autre genre reposée sur l’image #${s.id} — ignorée`)
     return
   }
-  tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+  tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   indexFor(s.nd ?? 0).remove(s.id)
   // Sans −0 (garde T2) : une rotation de 180° en fait naître, que le `.encre`
   // écrirait +0 — le document réimporté ne serait plus le même au bit.
@@ -23937,7 +23981,7 @@ function poserGeometrieImage(s: ImageRec, geom: StrokeGeom): void {
   recomputeBounds(s)
   if (!s.deleted) {
     indexFor(s.nd ?? 0).insert(s.id)
-    tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+    tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   }
   persist.markDirty(s.id)
   stack.touch(s.layerId)
@@ -24007,7 +24051,7 @@ function applyTransformOp(tf: XformState): boolean {
     } else if (s.dragging && s.forme === undefined) {
       const geom = applyXformToStroke(s, tf)
       anyDragging = true
-      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+      tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
       // Cette branche écrit à la main ce que `setStrokeGeometry` délègue — un
       // morceau tranché tourné PENDANT un glissement (le cas nominal : on tourne
       // ce qu'on vient de découper au lasso) passe par ici. Elle appelle donc le
@@ -24021,7 +24065,7 @@ function applyTransformOp(tf: XformState): boolean {
       recomputeBounds(s)
       indexFor(s.nd ?? 0).remove(id)
       indexFor(s.nd ?? 0).insert(id)
-      tiles.invalidate(s.wx0, s.wy0, s.wx1, s.wy1)
+      tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
     } else {
       setStrokeGeometry(s, applyXformToStroke(s, tf))
     }
@@ -25884,6 +25928,10 @@ function copySelectionToNewLayer(cut: boolean): void {
   const boxY0 = bx[1]
   const boxX1 = bx[2]
   const boxY1 = bx[3]
+  // …et son NŒUD (A99 a1), recopié pour la même raison. À cheval (-1) : l'union
+  // par nœud des sources, faite ici, AVANT `clearSelection`, vidée tout en bas.
+  const boxNd = noeudBoite()
+  if (boxNd < 0) for (const s of selected) unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
   // UN calque copié PAR calque source. Tout aplatir dans un seul calque
   // perdait l'opacité et le mode de fusion de chacun — la même rupture du
   // contrat « visuel préservé » que la fusion (demande Reda).
@@ -25967,7 +26015,8 @@ function copySelectionToNewLayer(cut: boolean): void {
     ops.push({ type: 'group-create', gid: g.id, name: g.name, memberIds })
     persist.markGroups(stack.groupsList())
   }
-  tiles.invalidate(boxX0, boxY0, boxX1, boxY1)
+  if (boxNd >= 0) tiles.invalidate(boxNd, boxX0, boxY0, boxX1, boxY1)
+  else unionTuilesVider()
   camera.dirty = true
   // découpe + collage = UN pas d'undo (`pushGestureOp` fusionne en batch)
   pushGestureOp(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
@@ -26079,7 +26128,7 @@ function fillLayer(layerId: number): void {
   if (fill.mesh) mounted.push(fill)
   recentStrokes.push(fill)
   if (recentStrokes.length > 64) recentStrokes.shift()
-  tiles.invalidate(fill.wx0, fill.wy0, fill.wx1, fill.wy1)
+  tiles.invalidate(fill.nd ?? 0, fill.wx0, fill.wy0, fill.wx1, fill.wy1)
   history.push({ type: 'add', id: fill.id, nom: 'Remplissage' }) // nommé pour la pilule d'historique (P6)
   persist.markDirty(fill.id)
   stack.touch(layerId)
@@ -27366,7 +27415,7 @@ function reponseZoneColorDrop(g: GesteColorDrop, m: Extract<ReponseCarte, { type
   // ne la refait pas (dette T3 fermée)
   amorcerTriangulation(rec.anneaux, rec.debutsAnneaux, m.indices)
   enrolerTrait(rec)
-  tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+  tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
   const ajout: HistoryOp = { type: 'add', id: rec.id, nom: 'Remplissage' }
   history.push(creneau === null ? ajout : { type: 'batch', ops: [creneau, ajout] })
   persist.markDirty(rec.id)
@@ -30799,7 +30848,7 @@ function emettreRepliques(rec: TraitRec, pts: Float32Array): StrokeRec[] {
     // tuile qui la porte soit recuite (leçon n°49).
     recentStrokes.push(rep)
     if (recentStrokes.length > 64) recentStrokes.shift()
-    tiles.invalidate(rep.wx0, rep.wy0, rep.wx1, rep.wy1, rep.order) // trait NEUF (D3′a, cf. `endStroke`)
+    tiles.invalidate(rep.nd ?? 0, rep.wx0, rep.wy0, rep.wx1, rep.wy1, rep.order) // trait NEUF (D3′a, cf. `endStroke`)
     persist.markDirty(rep.id)
     stack.touch(rep.layerId)
     out.push(rep)
@@ -30880,7 +30929,7 @@ function poserBandeSoeur(
   // s'honore dans CHAQUE branche de montage, vue dense comprise).
   recentStrokes.push(soeur)
   if (recentStrokes.length > 64) recentStrokes.shift()
-  tiles.invalidate(soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1, soeur.order) // bande NEUVE (D3′a, cf. `endStroke`)
+  tiles.invalidate(soeur.nd ?? 0, soeur.wx0, soeur.wy0, soeur.wx1, soeur.wy1, soeur.order) // bande NEUVE (D3′a, cf. `endStroke`)
   persist.markDirty(soeur.id)
   stack.touch(layerId)
   return soeur
@@ -31223,7 +31272,7 @@ function endStroke(): void {
     transfertDoux = null
     // Son `order` (D3′a) : un trait NEUF est plus récent que toute tuile de
     // calque, il se dessine par-dessus sans en invalider aucune.
-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
+    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1, rec.order)
     // GOMME MULTI-CALQUES (T16a) : les bandes SŒURS, une par autre calque de la
     // portée. `soeurs` est vide dès que la portée est le calque actif, et le pas
     // d'historique poussé est alors LITTÉRALEMENT celui d'avant le diff.
@@ -31620,12 +31669,7 @@ function handlePointerUp(e: PointerEvent): void {
       // Invalidation des tuiles en une passe (zone de départ + arrivée).
       const b = selectionBBoxWorld()
       if (b) {
-        tiles.invalidate(
-          Math.min(b[0], b[0] - moveTotalX),
-          Math.min(b[1], b[1] - moveTotalY),
-          Math.max(b[2], b[2] - moveTotalX),
-          Math.max(b[3], b[3] - moveTotalY),
-        )
+        invaliderBoiteDeplacee(b, moveTotalX, moveTotalY)
       }
     }
     if (lignee) {
@@ -34903,7 +34947,8 @@ app.ticker.add(() => {
     // les chunks aussi : entrées décalées (sommets valides, relatifs à
     // l'origine du chunk) — sans ça, tout le dessin chunké saute à côté
     stack.shift(shift.dx, shift.dy)
-    tiles.clear()
+    // la grille de la RACINE seule (A99 a1) : celle d'un autre nœud n'a pas bougé
+    tiles.clear(0)
     /**
      * LES REPÈRES SPATIAUX AUSSI (7.5, décision A) — c'est LA ligne obligatoire
      * de la tranche. Un repère est un détenteur de coordonnées monde comme un
@@ -37635,10 +37680,6 @@ function peindreCouleurs(
     recolorPk = new Uint32Array(n)
   }
   let k = 0
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
   for (let i = 0; i < n; i++) {
     const s = strokes[ids[i]!]
     // Une bande de GOMME PIXEL ne se recolore JAMAIS (sa couleur cuite est
@@ -37671,19 +37712,17 @@ function peindreCouleurs(
       stack.fieldFor(s.layerId, s.nd ?? 0).recolor(s.id, s.selTint ?? hex, s.alpha)
     }
     if (engage) {
-      if (s.wx0 < x0) x0 = s.wx0
-      if (s.wy0 < y0) y0 = s.wy0
-      if (s.wx1 > x1) x1 = s.wx1
-      if (s.wy1 > y1) y1 = s.wy1
+      unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
       persist.markDirtyQuiet(s.id)
     }
   }
   if (useChunks && k > 0) stack.fieldFor(layerId, 0).recolorBatch(recolorIds, recolorPk, k)
   if (!engage) return
-  // Une SEULE invalidation, sur l'union : `tiles.invalidate` parcourt toutes les
-  // tuiles ET abandonne le job de cuisson à chaque appel — par trait, ce serait
-  // O(traits × tuiles) et une cuisson qui ne finit jamais (mur n°1).
-  if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
+  // Une SEULE invalidation PAR NŒUD, sur l'union : `tiles.invalidate` parcourt
+  // toutes les tuiles ET abandonne le job de cuisson à chaque appel — par trait,
+  // ce serait O(traits × tuiles) et une cuisson qui ne finit jamais (mur n°1).
+  // (A99 a1 : une union par nœud, `unionTuiles` ; à la racine, l'appel d'avant.)
+  unionTuilesVider()
   persist.schedulePending()
   stack.touch(layerId)
   camera.dirty = true
@@ -38174,20 +38213,13 @@ installAjust({
         persist.schedulePending()
       }
       if (ajustCuissons !== tiles.cuissons) {
-        let x0 = Infinity
-        let y0 = Infinity
-        let x1 = -Infinity
-        let y1 = -Infinity
         for (let i = 0; i < c.ids.length + ajustPhotos.length; i++) {
           const s = i < c.ids.length ? strokes[c.ids[i]!] : ajustPhotos[i - c.ids.length]
           if (s === undefined) continue
-          if (s.wx0 < x0) x0 = s.wx0
-          if (s.wy0 < y0) y0 = s.wy0
-          if (s.wx1 > x1) x1 = s.wx1
-          if (s.wy1 > y1) y1 = s.wy1
+          unionTuilesAjouter(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
         }
-        // UNE invalidation d'union, jamais une par trait (mur n°1).
-        if (x0 <= x1) tiles.invalidate(x0, y0, x1, y1)
+        // UNE invalidation d'union PAR NŒUD, jamais une par trait (mur n°1 ; A99 a1).
+        unionTuilesVider()
       }
       stack.touch(c.layerId)
       camera.dirty = true
@@ -38495,7 +38527,7 @@ installTexte(
         // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
         // purge avant que la tuile qui le porte soit recuite (leçon n°49).
         enrolerTrait(rec)
-        tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+        tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
         persist.markDirty(rec.id)
         ops.push({ type: 'add', id: rec.id, nom: 'Texte' }) // nommé pour la pilule d'historique (P6)
       }
@@ -41631,7 +41663,7 @@ const api = creerApi({
    * vignette du calque qui les porte.
    */
   rafraichirEmprise: (e) => {
-    tiles.invalidate(e.wx0, e.wy0, e.wx1, e.wy1)
+    tiles.invalidate(e.nd ?? 0, e.wx0, e.wy0, e.wx1, e.wy1)
     stack.touch(e.layerId)
   },
   /**
@@ -42535,7 +42567,15 @@ app.ticker.add(
     invalidations: tiles.invalidations,
     jobsAbandonnes: tiles.jobsAbandonnes,
     recents: recentStrokes.length,
+    /** A99 a1 : les tuiles en cache `[racine, autres nœuds]` et les cuissons faites. */
+    enCache: tiles.enCache(),
+    cuissons: tiles.cuissons,
   }),
+  /** A99 a1 — contre-preuve : `tiles.invalidate` ignore le nœud de sa bbox. */
+  a99Sabotage: (o: { ndIgnore?: boolean }) => {
+    tiles.sabotageNdIgnore = o.ndIgnore === true
+    return { ndIgnore: tiles.sabotageNdIgnore }
+  },
   /** Ce trait est-il enrôlé dans les structures de rendu ? (leçon n°49) */
   enrole: (id: number) => {
     const s = strokes[id]
@@ -44061,7 +44101,7 @@ app.ticker.add(
       o.couleur ?? currentColor, layerId, nd,
     )
     enrolerTrait(rec)
-    tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose, pas au flush débouncé (l'outil de

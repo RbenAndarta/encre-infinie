@@ -28,6 +28,17 @@ import { plancherVerrouDe, rangEre, rangSous, sortIdsByLayerThenOrder } from './
  */
 
 const TILE_PX = 512
+
+/**
+ * LA CLÉ D'UNE TUILE (A99 a1) — `nd` : le nœud dont elle porte l'encre, dans SES
+ * unités. La racine garde la clé d'avant, mot pour mot (`L:tx:ty`) : rien ne
+ * change pour elle, au bit. Un autre nœud préfixe la sienne — deux grilles de
+ * deux nœuds sont dans des unités incomparables (n°50), leurs indices ne doivent
+ * jamais se rencontrer dans le cache.
+ */
+function cleTuile(nd: number, level: number, tx: number, ty: number): string {
+  return nd === 0 ? `${level}:${tx}:${ty}` : `${nd}:${level}:${tx}:${ty}`
+}
 const MAX_TILES = 128
 /**
  * Suréchantillonnage Retina : le niveau de la pyramide est décalé pour
@@ -59,6 +70,8 @@ const FADE_OUT_MS = 220
 
 interface Tile {
   key: string
+  /** Le nœud dont la tuile porte l'encre (A99) ; ses `tx/ty` sont dans SES unités. */
+  nd: number
   level: number
   tx: number
   ty: number
@@ -495,6 +508,8 @@ export interface TuilesVisees {
 
 interface BakeJob {
   key: string
+  /** Le nœud de la tuile en cuisson (A99) — cf. `Tile.nd`. */
+  nd: number
   level: number
   tx: number
   ty: number
@@ -727,6 +742,23 @@ export class TileField {
   private readonly vueTuile: VueImage = { x: 0, y: 0, zoom: 1, cos: 1, sin: 0, w: TILE_PX, h: TILE_PX }
   private tiles = new Map<string, Tile>()
   private job: BakeJob | null = null
+  /**
+   * LE NŒUD DONT `update` SERT LES TUILES (A99) — la grille, la collecte et les
+   * clés sont dans ses unités. ⚠️ TOUJOURS LA RACINE en a1 (plomberie inerte) :
+   * les tuiles ne cuisent encore que l'index de la racine. a2 le posera sur le
+   * nœud de la caméra (constat A99, `docs/zoom-profond.md`).
+   */
+  private ndVue = 0
+
+  /** CONTRE-PREUVE (banc A99 a1) : `invalidate` ignore le nœud de sa bbox (l'avant-a1). */
+  sabotageNdIgnore = false
+
+  /** SONDE (banc A99 a1) : les tuiles EN CACHE, par nœud — `[racine, autres]`. */
+  enCache(): [number, number] {
+    let r = 0
+    for (const t of this.tiles.values()) if (t.nd === 0) r++
+    return [r, this.tiles.size - r]
+  }
   private clock = 0
   /**
    * RACINE PERSISTANTE de toutes les passes de cuisson (A31). Une passe dont la
@@ -889,19 +921,34 @@ export class TileField {
   surInvalidation: ((wx0: number, wy0: number, wx1: number, wy1: number, ordre: number) => void) | null = null
   surEffacement: (() => void) | null = null
 
-  /** Invalide les tuiles touchées par une bbox monde (nouveau trait). */
-  invalidate(wx0: number, wy0: number, wx1: number, wy1: number, ordre = Number.NEGATIVE_INFINITY): void {
-    this.surInvalidation?.(wx0, wy0, wx1, wy1, ordre)
+  /**
+   * Invalide les tuiles touchées par une bbox (nouveau trait).
+   *
+   * ⚠️ `nd` OBLIGATOIRE (A99 a1) : la bbox d'un objet est dans les unités de SON
+   * nœud (×2³² par étage). Comparée à la grille d'un autre nœud — la racine,
+   * jusqu'ici, pour tous les appels — elle invalidait des tuiles SANS RAPPORT et
+   * abandonnait la cuisson en cours (n°50) ; aucune tuile ne porte d'ailleurs
+   * l'encre d'un nœud ≠ 0 en a1. Un appel n'invalide donc que les tuiles de son
+   * nœud, et seule la racine prévient les tuiles de calque (`surInvalidation` :
+   * elles ne cuisent que la racine). Le compteur, lui, compte tous les APPELS.
+   */
+  invalidate(nd0: number, wx0: number, wy0: number, wx1: number, wy1: number, ordre = Number.NEGATIVE_INFINITY): void {
+    // CONTRE-PREUVE du banc A99 a1 : l'avant-a1, toute bbox comparée à la racine
+    const nd = this.sabotageNdIgnore ? 0 : nd0
+    if (nd === 0) this.surInvalidation?.(wx0, wy0, wx1, wy1, ordre)
     this.invalidations++
     for (const [key, t] of this.tiles) {
+      if (t.nd !== nd) continue
       const s = 2 ** t.level
       const w = TILE_PX / s
       if (t.tx * w <= wx1 && (t.tx + 1) * w >= wx0 && t.ty * w <= wy1 && (t.ty + 1) * w >= wy0) {
         this.dropTile(key, t)
       }
     }
-    this.abandonJob() // au pire on recuit, c'est rare
-    this.purgerCourtes()
+    if (this.job === null || this.job.nd === nd) this.abandonJob() // au pire on recuit, c'est rare
+    // les notes d'images trop petites ne parlent que de la racine (images de nœud :
+    // pas de tuile, `imageArrivee`)
+    if (nd === 0) this.purgerCourtes()
     // ⚠️ `coverageComplete` N'EST PAS remis à faux ici, et c'est un CHOIX (garde
     // A56) : une retouche en vue dense ferait alors réapparaître les chunks à la
     // frame suivante (le papier sous les tuiles abandonnées), un changement
@@ -909,15 +956,22 @@ export class TileField {
     // prochaine passe active, qui recompte la couverture.
   }
 
-  /** Origine flottante déplacée : la grille monde a changé, tout recuit. */
-  clear(): void {
-    this.surEffacement?.()
-    for (const [key, t] of this.tiles) this.dropTile(key, t)
-    this.abandonJob()
-    // Plus aucune tuile : rien ne couvre (A56, même classe que `!active`).
-    this.coverageComplete = false
-    // Plus aucune tuile ne porte d'image écrite trop petite.
-    this.imagesCourtes.clear()
+  /**
+   * Tout recuit (fond, grain, calques, chargement…) — ou, avec `nd`, les seules
+   * tuiles de ce nœud (A99 a1) : le RITE d'origine flottante ne déplace que la
+   * grille de la RACINE (`clear(0)`). Les coordonnées locales d'un autre nœud n'y
+   * bougent pas (A90 translate `(ox, oy)` de ses enfants, pas leur encre) : ses
+   * tuiles restent justes. En a1 toutes les tuiles sont de la racine, et
+   * `clear(0)` fait exactement `clear()`.
+   */
+  clear(nd?: number): void {
+    if (nd === undefined || nd === 0) this.surEffacement?.()
+    for (const [key, t] of this.tiles) if (nd === undefined || t.nd === nd) this.dropTile(key, t)
+    if (nd === undefined || this.job === null || this.job.nd === nd) this.abandonJob()
+    // Plus aucune tuile (du nœud servi) : rien ne couvre (A56, même classe que `!active`).
+    if (nd === undefined || nd === this.ndVue) this.coverageComplete = false
+    // Plus aucune tuile ne porte d'image écrite trop petite (racine seulement).
+    if (nd === undefined || nd === 0) this.imagesCourtes.clear()
   }
 
   /**
@@ -936,7 +990,7 @@ export class TileField {
     const court = this.imagesCourtes.get(rec.id)
     if (court === undefined || cote <= court || this.sabotageImages.tuileSansRecuisson) return
     this.imagesCourtes.delete(rec.id)
-    if (this.sabotageImages.tuileRecuissonDure) this.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+    if (this.sabotageImages.tuileRecuissonDure) this.invalidate(0, rec.wx0, rec.wy0, rec.wx1, rec.wy1) // racine seulement (`imageArrivee`)
     else this.rafraichir(rec, court === 0 ? 2 : 1)
   }
 
@@ -956,8 +1010,8 @@ export class TileField {
           const w = TILE_PX / 2 ** level
           return tx * w <= r.wx1 && (tx + 1) * w >= r.wx0 && ty * w <= r.wy1 && (ty + 1) * w >= r.wy0
         }
-        if (this.job !== null && recoupe(this.job.level, this.job.tx, this.job.ty)) portee = true
-        else for (const t of this.tiles.values()) if (recoupe(t.level, t.tx, t.ty)) { portee = true; break }
+        if (this.job !== null && this.job.nd === 0 && recoupe(this.job.level, this.job.tx, this.job.ty)) portee = true
+        else for (const t of this.tiles.values()) if (t.nd === 0 && recoupe(t.level, t.tx, t.ty)) { portee = true; break }
       }
       if (!portee) this.imagesCourtes.delete(id)
     }
@@ -977,11 +1031,12 @@ export class TileField {
   rafraichir(rec: ImageRec, degre: 1 | 2): void {
     this.rafraichissements++
     for (const t of this.tiles.values()) {
+      if (t.nd !== 0) continue // une image de nœud n'a pas de tuile (racine seulement)
       const w = TILE_PX / 2 ** t.level
       if (t.tx * w <= rec.wx1 && (t.tx + 1) * w >= rec.wx0 && t.ty * w <= rec.wy1 && (t.ty + 1) * w >= rec.wy0 && t.perimee < degre) t.perimee = degre
     }
     const j = this.job
-    if (j !== null && j.collect === null) {
+    if (j !== null && j.nd === 0 && j.collect === null) {
       const k = j.ids.indexOf(rec.id)
       if (k >= 0 && k < j.cursor) this.abandonJob()
     }
@@ -1112,7 +1167,7 @@ export class TileField {
       if (enVol && allowAncestors) {
         niveauxVol = []
         for (const t of this.tiles.values()) {
-          if (t.level < L && !niveauxVol.includes(t.level)) niveauxVol.push(t.level)
+          if (t.nd === this.ndVue && t.level < L && !niveauxVol.includes(t.level)) niveauxVol.push(t.level)
         }
         niveauxVol.sort((a, b) => b - a)
       }
@@ -1122,7 +1177,7 @@ export class TileField {
           let proche: Tile | null = null
           for (const lv of niveauxVol) {
             const k = 2 ** (L - lv)
-            const ak = `${lv}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
+            const ak = cleTuile(this.ndVue, lv, Math.floor(tx / k), Math.floor(ty / k))
             const anc = this.tiles.get(ak)
             if (anc) {
               wanted.add(ak)
@@ -1135,7 +1190,7 @@ export class TileField {
         }
         for (let up = 1; up <= MAX_ANCESTOR_LEVELS; up++) {
           const k = 2 ** up
-          const ak = `${L - up}:${Math.floor(tx / k)}:${Math.floor(ty / k)}`
+          const ak = cleTuile(this.ndVue, L - up, Math.floor(tx / k), Math.floor(ty / k))
           const anc = this.tiles.get(ak)
           if (anc) {
             wanted.add(ak)
@@ -1169,7 +1224,7 @@ export class TileField {
         const missing = new Set<string>()
         for (let ty = ty0; ty <= ty1; ty++) {
           for (let tx = tx0; tx <= tx1; tx++) {
-            const key = `${L}:${tx}:${ty}`
+            const key = cleTuile(this.ndVue, L, tx, ty)
             const tile = this.tiles.get(key)
             if (tile) {
               wanted.add(key)
@@ -1211,7 +1266,7 @@ export class TileField {
         if (missing.size > 0) {
           for (const [key, t] of this.tiles) {
             const dl = t.level - L
-            if (dl <= 0 || dl > MAX_DESCENDANT_LEVELS || wanted.has(key)) continue
+            if (t.nd !== this.ndVue || dl <= 0 || dl > MAX_DESCENDANT_LEVELS || wanted.has(key)) continue
             const k = 2 ** dl
             if (missing.has(`${Math.floor(t.tx / k)}:${Math.floor(t.ty / k)}`)) {
               wanted.add(key)
@@ -1239,7 +1294,7 @@ export class TileField {
         const wv = TILE_PX / 2 ** visees.L
         for (let ty = visees.ty0; ty <= visees.ty1; ty++) {
           for (let tx = visees.tx0; tx <= visees.tx1; tx++) {
-            const t = this.tiles.get(`${visees.L}:${tx}:${ty}`)
+            const t = this.tiles.get(cleTuile(this.ndVue, visees.L, tx, ty))
             if (t) {
               t.lastUsed = this.clock
               continue
@@ -1371,7 +1426,8 @@ export class TileField {
     // Seuil très bas : les traits sub-pixel restent visibles (rendus en un
     // quad chacun) — sinon un dézoom extrême blanchit tout le nuage.
     this.job = {
-      key: `${level}:${tx}:${ty}`,
+      key: cleTuile(this.ndVue, level, tx, ty),
+      nd: this.ndVue,
       level,
       tx,
       ty,
@@ -2420,6 +2476,7 @@ export class TileField {
     this.layer.addChild(sprite)
     this.tiles.set(job.key, {
       key: job.key,
+      nd: job.nd,
       level: job.level,
       tx: job.tx,
       ty: job.ty,

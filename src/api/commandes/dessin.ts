@@ -136,13 +136,36 @@ type ChampNombre = {
  * reste vide tant que dure le lot. Une fois par pas, la cuisson perd une frame
  * par pas et reprend.
  */
-interface Emprise { wx0: number; wy0: number; wx1: number; wy1: number; vide: boolean }
+interface Emprise { wx0: number; wy0: number; wx1: number; wy1: number; vide: boolean; nd: number }
 function empriseVide(): Emprise {
-  return { wx0: Infinity, wy0: Infinity, wx1: -Infinity, wy1: -Infinity, vide: true }
+  return { wx0: Infinity, wy0: Infinity, wx1: -Infinity, wy1: -Infinity, vide: true, nd: 0 }
 }
+/**
+ * ⚠️ UNE EMPRISE, UN NŒUD (A99 a1) : ses bornes sont dans les unités du nœud de
+ * naissance, et l'union de deux nœuds ne veut rien dire (n°50). Les traits d'un
+ * pas naissent tous dans le nœud du repère de la requête ; un trait d'un AUTRE
+ * nœud (jamais vu) fait d'abord vider l'emprise courante — une invalidation de
+ * plus, jamais une union fausse.
+ */
 function etendreEmprise(e: Emprise, hote: ApiHote, id: number): void {
   const s = hote.strokes[id]
   if (s === undefined) return
+  const nd = s.nd ?? 0
+  if (!e.vide && nd !== e.nd) {
+    // de l'ENTRETIEN, comme au `finally` de `dessin.chemins` : il se journalise
+    // et se tait, jamais il ne remplace l'erreur du travail
+    try {
+      hote.rafraichirEmprise({ wx0: e.wx0, wy0: e.wy0, wx1: e.wx1, wy1: e.wy1, nd: e.nd, layerId: s.layerId })
+    } catch (entretien) {
+      console.warn('[encre] dessin : invalidation d’emprise en échec (changement de nœud dans un pas)', entretien)
+    }
+    e.wx0 = Infinity
+    e.wy0 = Infinity
+    e.wx1 = -Infinity
+    e.wy1 = -Infinity
+    e.vide = true
+  }
+  e.nd = nd
   if (s.wx0 < e.wx0) e.wx0 = s.wx0
   if (s.wy0 < e.wy0) e.wy0 = s.wy0
   if (s.wx1 > e.wx1) e.wx1 = s.wx1
@@ -715,7 +738,7 @@ export function commandesDessin(
                 // UNE fois par pas, jamais par trait — voir `Emprise`.
                 if (!emprise.vide) {
                   hote.rafraichirEmprise({
-                    wx0: emprise.wx0, wy0: emprise.wy0, wx1: emprise.wx1, wy1: emprise.wy1, layerId,
+                    wx0: emprise.wx0, wy0: emprise.wy0, wx1: emprise.wx1, wy1: emprise.wy1, nd: emprise.nd, layerId,
                   })
                 }
               } catch (entretien) {
@@ -1123,7 +1146,7 @@ export function commandesDessin(
           try {
             const s = hote.strokes[id]
             if (s !== undefined) {
-              hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
+              hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, nd: s.nd ?? 0, layerId })
             }
           } catch (entretien) {
             console.warn('[encre] dessin.primitive : invalidation d’emprise en échec', entretien)
@@ -1348,7 +1371,7 @@ export function commandesDessin(
         compteurs.trait()
         const s = hote.strokes[id]
         if (s !== undefined) {
-          hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, layerId })
+          hote.rafraichirEmprise({ wx0: s.wx0, wy0: s.wy0, wx1: s.wx1, wy1: s.wy1, nd: s.nd ?? 0, layerId })
         }
         hote.repeindre()
         return { id, opId }
