@@ -1,11 +1,16 @@
 import type { BlendKind } from './layers'
 import {
   decimalesPour,
+  emettreAplat,
   emettreContour,
+  estAplatVectoriel,
   estImageVectorielle,
   nb,
   num,
+  octetsEstimes,
   planifierVectoriel,
+  sabotageAplatsExport,
+  type AplatVectoriel,
   type CalqueVectoriel,
   type ImageVectorielle,
   type InventaireVectoriel,
@@ -118,6 +123,16 @@ const BUDGET_OCTETS = 24 * 1024 * 1024
 const OCTETS_PAR_POINT = 102
 
 /**
+ * OCTETS PAR SOMMET D'APLAT (ColorDrop T8a), dans le fichier COMPRESSÉ — MESURÉ
+ * au banc (`banc:aplat-export` D : trois aplats de 1 500 sommets à bord
+ * irrégulier, à ×1) : 19 829 octets de fichier pour 4 500 sommets, soit 4,2 par
+ * sommet une fois l'en-tête ôté (~30 octets bruts `x y l`, comprimés ~7×). La
+ * première valeur, 7, écrite « au jugé », surestimait le fichier de 59 % —
+ * un coefficient se mesure (cf. `OCTETS_PAR_POINT`).
+ */
+const OCTETS_PAR_SOMMET = 4.2
+
+/**
  * LA COMPRESSION DU FLUX, celle du même calibrage : 309 octets de flux BRUT par
  * point, ÷ 3,03 = les 102 octets de FICHIER ci-dessus. Le devis d'un trait compté
  * exactement (`octetsTraitPdf`, B59-bis et B59-quater) la reprend : sans elle,
@@ -169,6 +184,7 @@ export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): Pl
   const plan = planifierVectoriel(inv, {
     nom: 'PDF',
     octetsParPoint: OCTETS_PAR_POINT,
+    octetsParSommet: OCTETS_PAR_SOMMET,
     budget: BUDGET_OCTETS,
     // Le chiffre DIT ses hypothèses (leçon n°78) : à quelle échelle la page est
     // posée, et donc à quelle définition le dessin y est gravé.
@@ -188,7 +204,16 @@ export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): Pl
 /** Le devis dépasse-t-il le budget ? — la règle qui décide la RÉDUCTION des
  * photos non JPEG (T7b-2, décision du lead) : jamais tant que le fichier tient. */
 export function pdfDepasseBudget(inv: InventaireVectoriel): boolean {
-  return inv.pointsPonderes * OCTETS_PAR_POINT + inv.octetsFenetre + (inv.photosOctets ?? 0) > BUDGET_OCTETS
+  if (sabotageBudgetSansAplats) return inv.pointsPonderes * OCTETS_PAR_POINT + inv.octetsFenetre + (inv.photosOctets ?? 0) > BUDGET_OCTETS
+  return octetsEstimes(inv, { octetsParPoint: OCTETS_PAR_POINT, octetsParSommet: OCTETS_PAR_SOMMET }) > BUDGET_OCTETS
+}
+
+/** CONTRE-PREUVE de `banc:aplat-export` (R) : vrai = la règle de réduction compte
+ * l'ANCIENNE somme, sans les sommets d'aplats (garde T8a). Hors production : seul
+ * `__encre` l'écrit. */
+let sabotageBudgetSansAplats = false
+export function saboterBudgetSansAplats(on: boolean): void {
+  sabotageBudgetSansAplats = on
 }
 
 /** L'échelle unité de dessin → point. 1 par défaut (72 dpi) ; réduite quand le
@@ -344,7 +369,8 @@ function fluxContenu(src: PdfSource, etats: Map<string, string>, xobjets: Map<st
       // périmètre B).
       const alpha = Math.max(0, Math.min(1, t.alpha * c.opacite))
       if (alpha <= 0) continue
-      const b = blocTrait(t, etat(alpha, bm))
+      const nomEtat = etat(alpha, bm)
+      const b = estAplatVectoriel(t) ? blocAplat(t, nomEtat) : blocTrait(t, nomEtat)
       if (b !== null) out.push(b)
     }
   }
@@ -429,21 +455,47 @@ function blocTrait(t: TraitVectoriel, nomEtat: string): string | null {
     },
   })
   if (corps.length === 0) return null
-  const cosA = Math.cos((t.deg * Math.PI) / 180)
-  const sinA = Math.sin((t.deg * Math.PI) / 180)
-  // `translate · rotate · scale`, aplaties en une matrice — la même que le
-  // `transform` du SVG, dans la même convention (a b c d e f).
-  const a = cosA * t.k
-  const b = sinA * t.k
-  const cc = -sinA * t.k
-  const d = cosA * t.k
   return [
-    `q ${num(a, 8)} ${num(b, 8)} ${num(cc, 8)} ${num(d, 8)} ${num(t.tx, 4)} ${num(t.ty, 4)} cm`,
+    matricePdf(t),
     `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
     corps.join('\n'),
     // `f` et non `f*` : la règle NON NULLE est le défaut, et c'est elle qui
     // transforme l'empilement de sous-chemins en union.
     'f',
+    'Q',
+  ].join('\n')
+}
+
+/** La matrice d'un trait ou d'un aplat : `translate · rotate · scale`, aplaties
+ * en une matrice — la même que le `transform` du SVG, dans la même convention
+ * (a b c d e f). */
+function matricePdf(t: { tx: number; ty: number; deg: number; k: number }): string {
+  const cosA = Math.cos((t.deg * Math.PI) / 180)
+  const sinA = Math.sin((t.deg * Math.PI) / 180)
+  const a = cosA * t.k
+  const b = sinA * t.k
+  const cc = -sinA * t.k
+  const d = cosA * t.k
+  return `q ${num(a, 8)} ${num(b, 8)} ${num(cc, 8)} ${num(d, 8)} ${num(t.tx, 4)} ${num(t.ty, 4)} cm`
+}
+
+/** Le bloc d'UN aplat (ColorDrop T8a) : un sous-chemin par anneau, rempli
+ * PAIR-IMPAIR (`f*`) — les trous se creusent quel que soit leur sens. `null`
+ * s'il n'a aucun anneau à écrire. */
+function blocAplat(t: AplatVectoriel, nomEtat: string): string | null {
+  const dec = decimalesPour(t.k)
+  const corps: string[] = []
+  const n = emettreAplat(t, {
+    debut(x, y) { corps.push(`${num(x, dec)} ${num(y, dec)} m`) },
+    point(x, y) { corps.push(`${num(x, dec)} ${num(y, dec)} l`) },
+    fermer() { corps.push('h') },
+  })
+  if (n === 0) return null
+  return [
+    matricePdf(t),
+    `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
+    corps.join('\n'),
+    sabotageAplatsExport.nonzero ? 'f' : 'f*',
     'Q',
   ].join('\n')
 }

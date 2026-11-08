@@ -132,11 +132,90 @@ export type PhotoPdf =
   | { sorte: 'flate'; rvb: Blob; alpha: Blob | null }
   | { sorte: 'cmjn'; nom: string }
 
-export type ElementVectoriel = TraitVectoriel | ImageVectorielle
+/**
+ * UN APLAT (pot de peinture, ColorDrop T8a) à SA place dans la pile du calque —
+ * l'`order` qui le met SOUS ses lignes à l'écran le met sous elles dans le
+ * fichier. Ses anneaux en px de DESSIN (le format du document : x, y enchaînés,
+ * `debuts` le premier sommet de chaque anneau, le 0 étant le contour) et le
+ * placement d'un trait (`translate · rotate · scale`) : les coordonnées restent
+ * petites. Rempli PAIR-IMPAIR — les trous sont des anneaux, sans sens imposé.
+ * Un aplat en DÉGRADÉ sort à son repli UNI (`couleur` = son premier arrêt) en
+ * attendant l'export des dégradés (G6), et le devis le dit.
+ */
+export interface AplatVectoriel {
+  genre: 'aplat'
+  /** Ceux du document (`Float32Array`), ou recalés près du cadre (`Float64Array`,
+   * B59 — `recalerAplatPresDuCadre`). */
+  anneaux: Float32Array | Float64Array
+  /** Le premier sommet de chaque anneau, PUIS le nombre de sommets (le format de
+   * `debutsAnneaux` : n anneaux, n + 1 entrées). */
+  debuts: Uint32Array
+  tx: number
+  ty: number
+  deg: number
+  k: number
+  couleur: string
+  alpha: number
+}
+
+export type ElementVectoriel = TraitVectoriel | ImageVectorielle | AplatVectoriel
 
 export function estImageVectorielle(e: ElementVectoriel): e is ImageVectorielle {
   return (e as ImageVectorielle).genre === 'image'
 }
+
+export function estAplatVectoriel(e: ElementVectoriel): e is AplatVectoriel {
+  return (e as AplatVectoriel).genre === 'aplat'
+}
+
+/** L'anneau `r` est-il écrivable : au moins trois sommets, tous finis ? */
+function anneauLisible(p: ArrayLike<number>, d: Uint32Array, r: number): boolean {
+  if (r + 1 >= d.length) return false
+  const i0 = d[r]!
+  const i1 = d[r + 1]!
+  if (!(i1 - i0 >= 3) || 2 * i1 > p.length) return false
+  for (let i = i0; i < i1; i++) if (!Number.isFinite(p[2 * i]!) || !Number.isFinite(p[2 * i + 1]!)) return false
+  return true
+}
+
+/** L'aplat s'écrit-il (garde T8a, m1) ? Son CONTOUR (l'anneau 0) doit être
+ * lisible : sans lui, ses trous s'écriraient en PLEIN — un aplat inversé. Faux :
+ * il est écarté ENTIER, compté et dit (le devis lit ce même prédicat). */
+export function aplatLisible(anneaux: ArrayLike<number>, debuts: Uint32Array): boolean {
+  return anneauLisible(anneaux, debuts, 0)
+}
+
+/**
+ * LE PRODUCTEUR DES APLATS, pour SVG comme pour PDF (leçon n°66 : un second
+ * producteur divergerait au premier correctif) : un sous-chemin FERMÉ par
+ * anneau, en px de dessin. Un contour illisible écarte l'aplat ENTIER
+ * (`aplatLisible`) ; un trou illisible est sauté. Rend le nombre d'anneaux émis.
+ */
+export function emettreAplat(
+  a: AplatVectoriel,
+  sortie: { debut(x: number, y: number): void; point(x: number, y: number): void; fermer(): void },
+): number {
+  const p = a.anneaux
+  const d = a.debuts
+  if (!aplatLisible(p, d)) return 0
+  let n = 0
+  for (let r = 0; r + 1 < d.length; r++) {
+    if (!anneauLisible(p, d, r)) continue
+    const i0 = d[r]!
+    const i1 = d[r + 1]!
+    sortie.debut(p[2 * i0]!, p[2 * i0 + 1]!)
+    for (let i = i0 + 1; i < i1; i++) sortie.point(p[2 * i]!, p[2 * i + 1]!)
+    sortie.fermer()
+    n++
+  }
+  return n
+}
+
+/** CONTRE-PREUVES de `banc:aplat-export` (T8a). Hors production : seul `__encre`
+ * l'écrit. `nonzero` : la règle NON NULLE au lieu du pair-impair (un trou parcouru
+ * dans le même sens que son contour se remplit) ; `dessus` : l'aplat écrit en FIN
+ * de calque, au-dessus de ses lignes. */
+export const sabotageAplatsExport = { nonzero: false, dessus: false }
 
 export interface CalqueVectoriel {
   nom: string
@@ -177,9 +256,22 @@ export interface InventaireVectoriel {
   /** Traits DOUX (moteur de brosses, D1) : leur couverture en dégradé n'a pas
    * d'équivalent en chemin — ils sortent en contour NET, et c'est dit. */
   doux: number
-  /** APLATS (pot de peinture) : visibles à l'écran et en PNG depuis T3, pas
-   * encore écrits dans le fichier vectoriel (T8) — ils y MANQUENT, et c'est dit. */
+  /** APLATS (pot de peinture) ÉCRITS dans le fichier (ColorDrop T8a). */
   aplats: number
+  /** Leurs SOMMETS, PONDÉRÉS par le poids de leurs décimales (`poidsDecimales`,
+   * comme les points des traits) : c'est sur eux que le devis compte leurs
+   * octets. FACULTATIF (absent = 0) : les inventaires assemblés à la main des
+   * bancs restent valides. */
+  sommetsAplats?: number
+  /** … dont en DÉGRADÉ : écrits à leur repli UNI (le premier arrêt) jusqu'à
+   * l'export des dégradés (G6) — et c'est dit. */
+  aplatsDegrades?: number
+  /** … dont d'une autre peinture NON UNIE (un genre à venir) : écrits à leur
+   * couleur de repli — et c'est dit, à part. */
+  aplatsNonUnis?: number
+  /** APLATS ÉCARTÉS : leur contour (anneau 0) est illisible — sans lui, ses trous
+   * s'écriraient en plein. Absents du fichier, et c'est dit. */
+  aplatsEcartes?: number
   /** IMAGES que ce chemin d'export n'a pas préparées (un appel sans la
    * préparation asynchrone des photos) — elles MANQUENT au fichier, et c'est dit,
    * jamais perdu en silence. */
@@ -469,6 +561,116 @@ export function majorantFenetre(
   const perimetre = 2 * (fen[2] - fen[0] + (fen[3] - fen[1])) * o.k
   const sommetsDisque = Math.min(8192 + 8, (Math.PI * perimetre) / (2 * Math.sqrt(2 * TOLERANCE_COUPE * rPage)) + 8)
   return o.entete + sousPoints * (sommetsDisque + 10) * o.octetsSommet
+}
+
+/** L'ÉTENDUE d'un aplat autour de son ancre, px de dessin : sa plus grande
+ * coordonnée en valeur absolue — le second critère de B59 (`regimeOrigine`).
+ * Mémorisée par tableau d'anneaux (le document les remplace, ne les modifie
+ * jamais en place) : le devis la relit à chaque réglage. */
+const etenduesAplats = new WeakMap<Float32Array | Float64Array, number>()
+export function etendueAplat(anneaux: Float32Array | Float64Array): number {
+  let e = etenduesAplats.get(anneaux)
+  if (e === undefined) {
+    e = 0
+    for (let i = 0; i < anneaux.length; i++) {
+      const v = Math.abs(anneaux[i]!)
+      if (v > e) e = v
+    }
+    etenduesAplats.set(anneaux, e)
+  }
+  return e
+}
+
+/**
+ * UN APLAT RECALÉ PRÈS DU CADRE (B59 appliqué aux aplats, garde T8a B1) : le
+ * MÊME prédicat que les traits (`regimeOrigine`, l'ancre ou l'étendue au-delà
+ * de 16 cadres), la même translation pure du repère local (le point qui tombe
+ * au centre du cadre devient l'origine, en f64), et au régime 2 la FENÊTRE du
+ * cadre : chaque anneau y est découpé (Sutherland-Hodgman contre un rectangle —
+ * la parité pair-impair d'un point de la fenêtre est celle d'avant). Un aplat
+ * posé à ×1 et exporté depuis ×10⁶ n'écrit plus 10⁸ unités de page, que les
+ * lecteurs en float32 peignaient faux ou en noir. Au régime 0, rendu TEL QUEL
+ * (au bit). Le fichier et le devis passent par ici tous les deux (B59-bis).
+ *
+ * UNE DIFFÉRENCE AVEC LES TRAITS, MESURÉE : recalé, l'aplat porte son échelle
+ * DANS ses sommets (`k` = 1, coordonnées en unités de PAGE). Laissée à la
+ * matrice, elle donnait à ×10⁹ des sommets de 10⁻⁷ sous `scale(10⁹)` — un chemin
+ * que Chrome (Skia) juge vide et ne peint pas (banc `aplat-export` Z : papier sur
+ * toute la ligne). Un aplat n'a pas de rayon à garder en unités de dessin.
+ */
+/** Le RÉGIME B59 d'un aplat placé (0 : tel quel ; ≥ 1 : recalé, et fenêtré à 2)
+ * — le prédicat de `recalerAplatPresDuCadre`, que le devis du panneau lit SEUL
+ * (sans recopier ni découper : son majorant, garde T8a passe 2). */
+export function regimeAplat(a: AplatVectoriel, w: number, h: number): 0 | 1 | 2 {
+  return regimeOrigine(a.tx, a.ty, a.k, () => etendueAplat(a.anneaux), w, h)
+}
+
+export function recalerAplatPresDuCadre(a: AplatVectoriel, w: number, h: number): AplatVectoriel {
+  const regime = regimeAplat(a, w, h)
+  if (regime === 0) return a
+  const rad = (a.deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const dx = (w / 2 - a.tx) / a.k
+  const dy = (h / 2 - a.ty) / a.k
+  const x0 = cos * dx + sin * dy
+  const y0 = -sin * dx + cos * dy
+  const tx = a.tx + a.k * (cos * x0 - sin * y0)
+  const ty = a.ty + a.k * (sin * x0 + cos * y0)
+  const src = a.anneaux
+  const k = a.k
+  if (regime === 1) {
+    const anneaux = new Float64Array(src.length)
+    for (let i = 0; i < src.length; i += 2) {
+      anneaux[i] = (src[i]! - x0) * k
+      anneaux[i + 1] = (src[i + 1]! - y0) * k
+    }
+    return { ...a, anneaux, tx, ty, k: 1 }
+  }
+  const [fx0, fy0, fx1, fy1] = fenetreDuCadre(tx, ty, a.deg, 1, w, h)
+  const sortie: number[] = []
+  const debuts: number[] = []
+  const d = a.debuts
+  for (let r = 0; r + 1 < d.length; r++) {
+    let xs: number[] = []
+    let ys: number[] = []
+    for (let i = d[r]!; i < d[r + 1]!; i++) {
+      xs.push((src[2 * i]! - x0) * k)
+      ys.push((src[2 * i + 1]! - y0) * k)
+    }
+    // les quatre demi-plans du rectangle : x ≥ fx0, x ≤ fx1, y ≥ fy0, y ≤ fy1
+    for (const [axe, borne, signe] of [[0, fx0, 1], [0, fx1, -1], [1, fy0, 1], [1, fy1, -1]] as const) {
+      const ox: number[] = []
+      const oy: number[] = []
+      const n = xs.length
+      for (let m = 0; m < n; m++) {
+        const j = m + 1 === n ? 0 : m + 1
+        const da = ((axe === 0 ? xs[m]! : ys[m]!) - borne) * signe
+        const db = ((axe === 0 ? xs[j]! : ys[j]!) - borne) * signe
+        if (da >= 0) {
+          ox.push(xs[m]!)
+          oy.push(ys[m]!)
+        }
+        if (da >= 0 !== db >= 0) {
+          const t = da / (da - db)
+          ox.push(xs[m]! + (xs[j]! - xs[m]!) * t)
+          oy.push(ys[m]! + (ys[j]! - ys[m]!) * t)
+        }
+      }
+      xs = ox
+      ys = oy
+    }
+    // un CONTOUR entièrement hors de la fenêtre : rien de l'aplat ne s'y voit
+    // (ses trous sont dedans) — aucun anneau ; un trou dehors est simplement omis
+    if (xs.length < 3) {
+      if (r === 0) break
+      continue
+    }
+    debuts.push(sortie.length / 2)
+    for (let i = 0; i < xs.length; i++) sortie.push(xs[i]!, ys[i]!)
+  }
+  debuts.push(sortie.length / 2)
+  return { ...a, anneaux: Float64Array.from(sortie), debuts: Uint32Array.from(debuts), tx, ty, k: 1 }
 }
 
 export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number, etendue: number): TraitVectoriel {
@@ -926,9 +1128,20 @@ type PlanCoupeV = NonNullable<CoupesTrait['debut']>
  * pas exactement les mêmes choses — mais la LISTE de ce qui est perdu, elle,
  * est commune : c'est le même document et les mêmes murs.
  */
+/**
+ * LES OCTETS ESTIMÉS d'un fichier vectoriel — LA seule somme (leçon n°66) : le
+ * devis (`planifierVectoriel`) et la règle de réduction des photos du PDF
+ * (`pdfDepasseBudget`) la lisent tous deux. Deux sommes avaient divergé à la
+ * première catégorie ajoutée (les sommets d'aplats, garde T8a) : un PDF que les
+ * aplats poussaient au-delà du budget n'était pas réduit, puis refusé.
+ */
+export function octetsEstimes(inv: InventaireVectoriel, fmt: { octetsParPoint: number; octetsParSommet: number }): number {
+  return inv.pointsPonderes * fmt.octetsParPoint + (inv.sommetsAplats ?? 0) * fmt.octetsParSommet + inv.octetsFenetre + (inv.photosOctets ?? 0)
+}
+
 export function planifierVectoriel(
   inv: InventaireVectoriel,
-  fmt: { nom: string; octetsParPoint: number; budget: number; hypothese: string; sortie: string },
+  fmt: { nom: string; octetsParPoint: number; octetsParSommet: number; budget: number; hypothese: string; sortie: string },
 ): PlanVectoriel {
   const traits = inv.traits
   const points = inv.pointsBruts
@@ -937,7 +1150,7 @@ export function planifierVectoriel(
   const photosRasterisees = inv.photosRasterisees ?? 0
   const photosProfondes = inv.photosProfondes ?? 0
   const photosManquantes = inv.photosManquantes ?? 0
-  const octets = inv.pointsPonderes * fmt.octetsParPoint + inv.octetsFenetre + (inv.photosOctets ?? 0)
+  const octets = octetsEstimes(inv, fmt)
   const av: string[] = []
   const pertes: string[] = []
   const avertir = (detail: string, court: string): void => { av.push(detail); pertes.push(`⚠ ${court}`) }
@@ -971,10 +1184,25 @@ export function planifierVectoriel(
       `Doux : contour NET · ${nb(inv.doux)} trait(s)`,
     )
   }
-  if (inv.aplats > 0) {
+  const degrades = inv.aplatsDegrades ?? 0
+  if (degrades > 0) {
     avertir(
-      `${nb(inv.aplats)} aplat${inv.aplats > 1 ? 's' : ''} (pot de peinture) ${inv.aplats > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : leur export vectoriel n'existe pas encore. L'export PNG, lui, les rend tels qu'à l'écran.`,
-      `Aplats absents · ${nb(inv.aplats)}`,
+      `${nb(degrades)} aplat${degrades > 1 ? 's' : ''} en DÉGRADÉ ${degrades > 1 ? 'sortiront' : 'sortira'} en couleur UNIE (son premier arrêt) : l'export des dégradés en ${fmt.nom} est à venir. L'export PNG, lui, les rend tels qu'à l'écran.`,
+      `Dégradés exportés unis · ${nb(degrades)}`,
+    )
+  }
+  const nonUnis = inv.aplatsNonUnis ?? 0
+  if (nonUnis > 0) {
+    avertir(
+      `${nb(nonUnis)} aplat${nonUnis > 1 ? 's' : ''} à peinture NON UNIE ${nonUnis > 1 ? 'sortiront' : 'sortira'} en couleur unie (leur couleur de repli) : cette peinture n'a pas encore d'équivalent ${fmt.nom}.`,
+      `Peinture non unie exportée unie · ${nb(nonUnis)}`,
+    )
+  }
+  const ecartes = inv.aplatsEcartes ?? 0
+  if (ecartes > 0) {
+    avertir(
+      `${nb(ecartes)} aplat${ecartes > 1 ? 's' : ''} ${ecartes > 1 ? 'sont ÉCARTÉS' : 'est ÉCARTÉ'} : ${ecartes > 1 ? 'leur contour est illisible' : 'son contour est illisible'} (document abîmé) — ${ecartes > 1 ? 'ils manqueront' : 'il manquera'} au ${fmt.nom} plutôt que d'y sortir à l'envers.`,
+      `Aplats écartés · ${nb(ecartes)}`,
     )
   }
   if (photos > 0) {
@@ -1047,25 +1275,23 @@ export function planifierVectoriel(
   }
   const large = inv.fenetresEnAttente > 0
   const refus =
-    traits === 0 && photos === 0
-      ? inv.aplats > 0
-        ? `Rien à exporter en ${fmt.nom} — le document ne porte que des aplats, et leur export vectoriel n'existe pas encore (l'export PNG les rend)`
-        : 'Rien à exporter — aucune encre visible dans le document'
+    traits === 0 && photos === 0 && inv.aplats === 0
+      ? 'Rien à exporter — aucune encre visible dans le document'
       : octets > fmt.budget && !large
-        ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
+        ? `Ce ${fmt.nom} ferait environ ${mo(octets)} (${nb(traits)} traits, ${nb(points)} points de tracé${inv.aplats > 0 ? `, ${nb(inv.aplats)} aplats` : ''}) — au-delà du budget de ${mo(fmt.budget)}. ${fmt.sortie}`
         : null
-  const calcul = traits + photos > 0 && large && octets > fmt.budget
+  const calcul = traits + photos + inv.aplats > 0 && large && octets > fmt.budget
   const lecture =
     refus ??
     (calcul
       ? `Calcul du devis… (${nb(inv.fenetresEnAttente)} traits à compter) — l'export attendra son résultat. ${fmt.hypothese}`
-      : `${large ? '≈ au plus' : '≈'} ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé.${large ? ' Estimation large, en cours de calcul.' : ''} ${fmt.hypothese}`)
+      : `${large ? '≈ au plus' : '≈'} ${mo(octets)} — ${nb(traits)} traits, ${nb(points)} points de tracé${inv.aplats > 0 ? `, ${nb(inv.aplats)} aplats` : ''}.${large ? ' Estimation large, en cours de calcul.' : ''} ${fmt.hypothese}`)
   const lecturesUi = [
     calcul ? '⏳ Calcul du devis…' : large ? `≈ au plus ${mo(octets)} (estimation large)` : `≈ ${mo(octets)} estimés`,
-    `${nb(traits)} traits · ${nb(points)} points`,
+    `${nb(traits)} traits · ${nb(points)} points${inv.aplats > 0 ? ` · ${nb(inv.aplats)} aplats` : ''}`,
   ]
   if (refus !== null) {
-    lecturesUi.push(traits + photos === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
+    lecturesUi.push(traits + photos + inv.aplats === 0 ? `⚠ Aucune encre exportable en ${fmt.nom}` : `⚠ Budget dépassé · maximum ${mo(fmt.budget)}`)
     lecturesUi.push('⚠ Choisir PNG ou Vue actuelle')
   }
   lecturesUi.push(...pertes)

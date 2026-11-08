@@ -170,6 +170,7 @@
     "banc:opacite-zoom": "node bancs/banc-opacite-zoom.mjs",
     "banc:masque-profondeur": "node bancs/banc-masque-profondeur.mjs",
     "banc:aplat-rendu": "node bancs/banc-aplat-rendu.mjs",
+    "banc:aplat-export": "node bancs/banc-aplat-export.mjs",
     "banc:colordrop": "node bancs/banc-colordrop.mjs",
     "banc:colordrop-seuil": "node bancs/banc-colordrop-seuil.mjs",
     "banc:colordrop-continuer": "node bancs/banc-colordrop-continuer.mjs",

@@ -1,10 +1,14 @@
 import type { BlendKind } from './layers'
 import {
   decimalesPour,
+  emettreAplat,
   emettreContour,
+  estAplatVectoriel,
   estImageVectorielle,
   num,
   planifierVectoriel,
+  sabotageAplatsExport,
+  type AplatVectoriel,
   type CalqueVectoriel,
   type ImageVectorielle,
   type InventaireVectoriel,
@@ -65,6 +69,15 @@ const BUDGET_OCTETS = 48 * 1024 * 1024
  */
 const OCTETS_PAR_POINT = 150
 
+/**
+ * OCTETS PAR SOMMET D'APLAT (ColorDrop T8a) — MESURÉ au banc (`banc:aplat-export`
+ * D : trois aplats de 1 500 sommets à bord irrégulier, à ×1, une décimale) :
+ * 53 052 octets de fichier pour 4 500 sommets, soit 11,7 par sommet une fois
+ * l'en-tête ôté — `L` puis deux nombres de la taille de la page. Pondéré par les
+ * décimales comme les points des traits (`poidsDecimales`).
+ */
+const OCTETS_PAR_SOMMET = 12
+
 export interface SvgSource {
   /** Cadre, en unités SVG : `viewBox="0 0 w h"`. */
   w: number
@@ -88,6 +101,7 @@ export function planifierSvg(inv: InventaireVectoriel): PlanVectoriel {
   return planifierVectoriel(inv, {
     nom: 'SVG',
     octetsParPoint: OCTETS_PAR_POINT,
+    octetsParSommet: OCTETS_PAR_SOMMET,
     budget: BUDGET_OCTETS,
     hypothese: `Estimation à ${OCTETS_PAR_POINT} octets par point, mesurée au banc sur des documents de 1 000 et 8 000 traits ; un dessin fait très zoomé produit une spline plus fine, donc un fichier plus gros.`,
     sortie: 'Exporte « Vue actuelle » plutôt que tout le dessin, ou choisis le PNG.',
@@ -135,12 +149,32 @@ function ligneTrait(t: TraitVectoriel): string {
   const dec = decimalesPour(t.k)
   const d = cheminTrait(t, dec)
   if (d.length === 0) return ''
-  const tr =
-    t.deg === 0
-      ? `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) scale(${num(t.k, 6)})`
-      : `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) rotate(${num(t.deg, 4)}) scale(${num(t.k, 6)})`
   const op = t.alpha < 1 ? ` fill-opacity="${num(t.alpha, 3)}"` : ''
-  return `<path transform="${tr}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`
+  return `<path transform="${transformSvg(t)}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`
+}
+
+/** Le placement d'un trait ou d'un aplat : `translate · rotate · scale`. */
+function transformSvg(t: { tx: number; ty: number; deg: number; k: number }): string {
+  return t.deg === 0
+    ? `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) scale(${num(t.k, 6)})`
+    : `translate(${num(t.tx, 2)} ${num(t.ty, 2)}) rotate(${num(t.deg, 4)}) scale(${num(t.k, 6)})`
+}
+
+/** La ligne `<path>` d'UN aplat (ColorDrop T8a) : un sous-chemin par anneau,
+ * PAIR-IMPAIR — les trous se creusent quel que soit leur sens. `''` s'il n'a
+ * aucun anneau à écrire. */
+function ligneAplat(a: AplatVectoriel): string {
+  const dec = decimalesPour(a.k)
+  let d = ''
+  const n = emettreAplat(a, {
+    debut(x, y) { d += `M${num(x, dec)} ${num(y, dec)}` },
+    point(x, y) { d += `L${num(x, dec)} ${num(y, dec)}` },
+    fermer() { d += 'Z' },
+  })
+  if (n === 0) return ''
+  const op = a.alpha < 1 ? ` fill-opacity="${num(a.alpha, 3)}"` : ''
+  const regle = sabotageAplatsExport.nonzero ? 'nonzero' : 'evenodd'
+  return `<path transform="${transformSvg(a)}" fill="${echapper(a.couleur)}"${op} fill-rule="${regle}" d="${d}"/>\n`
 }
 
 /** Les octets EXACTS d'un trait dans le SVG (B59-bis : le devis des traits
@@ -239,6 +273,11 @@ export function ecrireSvgMorceaux(src: SvgSource): string[] {
     for (const t of c.traits) {
       if (estImageVectorielle(t)) {
         t0.push(lignePhoto(t, filtres))
+        continue
+      }
+      if (estAplatVectoriel(t)) {
+        const l = ligneAplat(t)
+        if (l !== '') t0.push(l)
         continue
       }
       const l = ligneTrait(t)

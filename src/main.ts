@@ -299,7 +299,7 @@ import { installLayerPanel, libelleBlend, type LayerPanelHooks } from './layerpa
 import { installExport, type BesoinPhoto, type ExportCadre, type ExportDemande, type NiveauxPrepares } from './exporter'
 import { installRejeu, rejeuSabotageEncodeur, type Rejeu } from './rejeu'
 import { BLENDS_SVG, ecrireSvg, ecrireSvgMorceaux, octetsTraitSvg, planifierSvg, svgSensSelfTest, type SvgSource } from './svg'
-import { BLENDS_PDF_CONNUS, ecrirePdf, ecrirePdfBlob, octetsTraitPdf, pdfCercleSelfTest, pdfDepasseBudget, planifierPdf, saboterDevisFluxBrut } from './pdf'
+import { BLENDS_PDF_CONNUS, ecrirePdf, ecrirePdfBlob, octetsTraitPdf, pdfCercleSelfTest, pdfDepasseBudget, planifierPdf, saboterBudgetSansAplats, saboterDevisFluxBrut } from './pdf'
 import {
   decimalesPour,
   fenetreDuCadre,
@@ -307,13 +307,18 @@ import {
   matriceCouleur,
   poidsDecimales,
   recalerPresDuCadre,
+  aplatLisible,
+  recalerAplatPresDuCadre,
+  regimeAplat,
   regimeOrigine,
+  sabotageAplatsExport,
   saboterCoupeExport,
   saboterDecimales,
   saboterOrigines,
   type SabotageOrigines,
 } from './vectoriel'
 import type {
+  AplatVectoriel,
   CalqueVectoriel,
   ElementVectoriel,
   InventaireVectoriel,
@@ -37294,6 +37299,30 @@ function traitVectoriel(s: TraitRec, rp: RepereVectoriel): TraitVectoriel | null
   }, rp.w, rp.h, etendueEcrite(s, rp.echelle))
 }
 
+/** UN APLAT tel que le fichier l'écrit (ColorDrop T8a) : ses anneaux en px de
+ * dessin et le placement d'un trait (le même repère, `traitVectoriel`), recalé
+ * près du cadre et fenêtré quand il le faut (B59, `recalerAplatPresDuCadre`) ;
+ * un dégradé sort à son repli UNI — `color`, son premier arrêt. Le seul
+ * constructeur : pour le fichier ET pour le devis (B59-bis). */
+function aplatVectoriel(s: AplatRec, rp: RepereVectoriel): AplatVectoriel {
+  return recalerAplatPresDuCadre(placementAplat(s, rp), rp.w, rp.h)
+}
+
+/** Le placement d'un aplat dans la page, AVANT le recalage B59 (sans copie). */
+function placementAplat(s: AplatRec, rp: RepereVectoriel): AplatVectoriel {
+  return {
+    genre: 'aplat',
+    anneaux: s.anneaux,
+    debuts: s.debutsAnneaux,
+    tx: rp.mapX(s.originX, s.originY),
+    ty: rp.mapY(s.originX, s.originY),
+    deg: rp.deg,
+    k: rp.echelle / s.drawZoom,
+    couleur: s.color,
+    alpha: s.alpha,
+  }
+}
+
 /**
  * LES OCTETS D'UN TRAIT ÉCRIT À LA FENÊTRE — ou à spline subdivisée (B59-quater,
  * `splineSubdivisee`) —, dans les deux formats, MÉMORISÉS par trait : le devis
@@ -37530,6 +37559,8 @@ function sourceVectorielle(
     )
     dedans.sort((a, b) => a.order - b.order || a.id - b.id)
     const traits: ElementVectoriel[] = []
+    // la contre-preuve `dessus` (banc) : les aplats écrits en FIN de calque
+    const aplatsDessus: ElementVectoriel[] = []
     for (const s of dedans) {
       if (vue !== null && horsCadre(s, vue)) continue
       // Une PHOTO (T7b), À SA PLACE dans la pile du calque — la même boucle et le
@@ -37579,13 +37610,19 @@ function sourceVectorielle(
         traits.push({ genre: 'image', ref: pl.ref, mat: pl.mat, net, ...(couleur === undefined ? {} : { couleur }) })
         continue
       }
-      // Un APLAT n'a pas encore de chemin vectoriel : son `evenodd` sous ses
-      // lignes est T8. Il se voit à l'écran et en PNG depuis T3 : le devis le
-      // COMPTE et l'annonce (`inventaireVectoriel`) — jamais perdu en silence.
+      // Un APLAT (ColorDrop T8a), À SA PLACE dans la pile du calque : la règle
+      // d'ordre qui le met sous ses lignes à l'écran l'y met dans le fichier.
+      if (s.forme === 'aplat') {
+        // un CONTOUR illisible : l'aplat entier est écarté (et dit au devis),
+        // jamais écrit à l'envers, ses trous en plein
+        if (aplatLisible(s.anneaux, s.debutsAnneaux)) (sabotageAplatsExport.dessus ? aplatsDessus : traits).push(aplatVectoriel(s, rp))
+        continue
+      }
       if (s.forme !== undefined) continue
       const t = traitVectoriel(s, rp)
       if (t !== null) traits.push(t)
     }
+    traits.push(...aplatsDessus)
     calques.push({ nom: rec.name, opacite: rec.opacity, blend: rec.blend, traits })
   }
   // LES OCTETS RÉELS des photos préparées (garde T7b-1, mineur 3) : le budget de
@@ -38194,6 +38231,10 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
     if (format === 'pdf' && rec.opacity < 1) opacitesGroupe.push(`« ${rec.name} »`)
   }
   let aplats = 0
+  let sommetsAplats = 0
+  let aplatsDegrades = 0
+  let aplatsNonUnis = 0
+  let aplatsEcartes = 0
   let images = 0
   let photos = 0
   let photosOctets = 0
@@ -38228,11 +38269,32 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
       gommes++
       continue
     }
-    // Un APLAT n'est pas (encore) un trait du fichier (cf. `sourceVectorielle`) —
-    // mais il se VOIT depuis T3 : le devis le COMPTE, sans quoi l'export le
-    // perdrait en silence (son chemin `evenodd` est T8).
+    // Un APLAT (ColorDrop T8a) : écrit — ses sommets comptés comme les points
+    // d'un trait (pondérés par leurs décimales), un dégradé compté à part (il
+    // sort UNI, et c'est dit).
     if (s.forme === 'aplat') {
+      if (!aplatLisible(s.anneaux, s.debutsAnneaux)) {
+        aplatsEcartes++
+        continue
+      }
       aplats++
+      // les sommets QUE LE FICHIER ÉCRIT (B59-bis) : au régime 0, ceux du
+      // document, sans copie ; recalé (au fond du zoom), il s'écrit en unités de
+      // page (k = 1, ses décimales) — compté EXACTEMENT par l'écrivain (`exact`,
+      // le même constructeur), et au MAJORANT par le panneau, qui se recalcule à
+      // chaque réglage sans budget (leçon n°74 : recopier et découper chaque
+      // aplat à chaque réglage pouvait geler) : la découpe d'un anneau convexe
+      // par un rectangle lui ajoute au plus quatre sommets, et le fenêtrage en
+      // retire bien plus qu'il n'en ajoute au fond du zoom.
+      const place = rp === null ? null : placementAplat(s, rp)
+      const regime = place === null ? 0 : regimeAplat(place, rp!.w, rp!.h)
+      const sommets = s.anneaux.length / 2
+      if (regime === 0) sommetsAplats += sommets * poidsDecimales(format, echelle / s.drawZoom)
+      else if (exact) sommetsAplats += (aplatVectoriel(s, rp!).anneaux.length / 2) * poidsDecimales(format, 1)
+      else sommetsAplats += (sommets + 4 * (s.debutsAnneaux.length - 1)) * poidsDecimales(format, 1)
+      if (s.peinture.genre === 'degrade') aplatsDegrades++
+      else if (s.peinture.genre !== 'unie') aplatsNonUnis++
+      if (s.alphaLocked) alphaLock++
       continue
     }
     // Une PHOTO (calque-image T7b) : le SVG et le PDF l'écrivent — comptée par la
@@ -38315,7 +38377,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
   }
   if (enAttente.length > 0 && rp !== null) poursuivreDevis(cadre, rp, enAttente)
   const inv: InventaireVectoriel = {
-    traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, images,
+    traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, sommetsAplats, aplatsDegrades, aplatsNonUnis, aplatsEcartes, images,
     photos, photosOctets, photosTranscodees, photosRasterisees, photosProfondes, photosManquantes, photosBicubiques, blendsPerdus, opacitesGroupe,
   }
   // LA RÉDUCTION (T7b-2, décision du lead) : seulement si le PDF, photos à pleine
@@ -42419,6 +42481,16 @@ app.ticker.add(
    * qualifie que le silence. Hors production. */
   exportSabotage: (on: boolean) => {
     exporteur.sabotageDrain = on
+  },
+  /** CONTRE-PREUVES de `banc:aplat-export` (ColorDrop T8a), remises à faux par le
+   * banc : `nonzero` (le trou d'un aplat se remplit), `dessus` (l'aplat écrit en
+   * fin de calque, sur ses lignes), `budgetSansAplats` (la règle de réduction des
+   * photos du PDF sans les sommets d'aplats). Hors production. */
+  exportAplatSabotage: (o: { nonzero?: boolean; dessus?: boolean; budgetSansAplats?: boolean }) => {
+    sabotageAplatsExport.nonzero = o.nonzero === true
+    sabotageAplatsExport.dessus = o.dessus === true
+    saboterBudgetSansAplats(o.budgetSansAplats === true)
+    return { ...sabotageAplatsExport, budgetSansAplats: o.budgetSansAplats === true }
   },
   /**
    * REJEU VIDÉO (vague 10, T8) à la demande — le MÊME chemin que le bouton.
