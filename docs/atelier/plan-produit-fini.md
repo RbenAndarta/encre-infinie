@@ -17,6 +17,17 @@ tranchés « comme Procreate », consignés dans le commit et dans § Arbitrages
 sur la version REBASÉE avant la fusion ; un banc ne se sert JAMAIS depuis l'arbre principal (on y fusionne en cours
 de route : modules mélangés) — toujours depuis un worktree figé.
 
+## ⚑ DÉCISION DE REDA (08/11 soir) — FOCUS V1, ON ARRÊTE LES FRAIS
+
+« on focus sur V1, dégradé pour plus tard, je sais même pas si le produit va se vendre donc on arrête les frais ».
+- **Phase B GELÉE** tant que la V1 n'est pas testée et que le produit n'a pas trouvé preneur.
+- **Parqués (derrière leur drapeau, dettes nommées)** : Dégradé G4-G9 (G0-G3c-3 fusionnés, derrière Expérimental) ;
+  coupe exacte 3b, 3d, 3e et tranches 4-6 (3c finie) ; A99 a2-2, a2b, a3, a2-img (a2-1 finie) ; A97c ; ColorDrop T9 ;
+  image-T8d et T9 (l'ancienne référence reste) ; banc etage déterministe.
+- **Restent pour la V1** : finir les tranches en vol (A100, A99 a2-1, 3c), puis A8 (interface) au plus juste,
+  A10 (constats MAJEURS seulement), A11 (chaque outil en vrai Chrome, console propre, aucun bouton mort), dossier de gate.
+- **Régime économe** : 2 agents au plus, bancs de rejeu réduits à l'essentiel de chaque tranche.
+
 ## Phase A — V1 propre (critère § 6 bis)
 
 | # | Chantier | État |
