@@ -510,6 +510,8 @@ interface BakeJob {
   key: string
   /** Le nœud de la tuile en cuisson (A99) — cf. `Tile.nd`. */
   nd: number
+  /** L'index de CE nœud : le curseur de collecte lui appartient (A99 a2). */
+  index: SpatialIndex<StrokeRec>
   level: number
   tx: number
   ty: number
@@ -594,6 +596,10 @@ export class TileField {
    * Un compteur et non un journal : on teste l'EFFET, pas les causes.
    */
   cuissons = 0
+  /** SONDE (banc A99) : les cuissons de tuiles de la RACINE seule — depuis a2, des
+   * tuiles d'étage cuisent aussi, et le bilan des tuiles racine RETIRÉES
+   * (Δcuissons racine − Δen cache racine) ne doit pas les compter. */
+  cuissonsRacine = 0
   /** SONDES (T3) : tuiles collectées au-delà du plafond, donc échantillonnées
    * « 1 sur N » ; aplats collectés À PART (hors échantillonnage) — le banc
    * prouve par elles que la branche qu'il vise a tourné (leçon n°104). */
@@ -744,11 +750,21 @@ export class TileField {
   private job: BakeJob | null = null
   /**
    * LE NŒUD DONT `update` SERT LES TUILES (A99) — la grille, la collecte et les
-   * clés sont dans ses unités. ⚠️ TOUJOURS LA RACINE en a1 (plomberie inerte) :
-   * les tuiles ne cuisent encore que l'index de la racine. a2 le posera sur le
-   * nœud de la caméra (constat A99, `docs/zoom-profond.md`).
+   * clés sont dans ses unités. Depuis a2, celui de la CAMÉRA, posé en tête de
+   * chaque `update` : le champ lointain d'un étage cuit SON encre, dans SON repère
+   * (`camera.poserVue`), là où il cuisait la racine vide à cet endroit et se
+   * déclarait couvrant — l'écran blanc d'A99.
    */
   private ndVue = 0
+  /** Le nœud servi à la dernière `update` (lu par `rendreImages` : une image n'est
+   * retirée que si la tuile de CE nœud la porte — garde A99 a2-1, B1). */
+  get noeudServi(): number {
+    return this.ndVue
+  }
+  /** CONTRE-PREUVE du banc A99 a2 : les tuiles ne servent que la RACINE (l'avant-a2). */
+  sabotageRacineSeule = false
+  /** CONTRE-PREUVE du banc A99 a2 (B1′) : une photo d'étage ne retient plus la couverture. */
+  sabotageImagesCouvertes = false
 
   /** CONTRE-PREUVE (banc A99 a1) : `invalidate` ignore le nœud de sa bbox (l'avant-a1). */
   sabotageNdIgnore = false
@@ -810,7 +826,9 @@ export class TileField {
 
   constructor(
     private renderer: Renderer,
-    private index: SpatialIndex<StrokeRec>,
+    /** L'index d'un nœud (A99 a2 : `indexFor` de main.ts) — `0` rend celui de la
+     * racine, le même objet qu'avant. */
+    private indexDe: (nd: number) => SpatialIndex<StrokeRec>,
     private strokes: StrokeRec[],
     /** `#rrggbb` → `0xrrggbb` (`teinteDe`, main.ts), sans allocation : la
      * couleur d'un trait devient un attribut de SOMMET (`packRgb`), jamais une
@@ -838,6 +856,10 @@ export class TileField {
       chaines(): number
       aplats(): number
       images(): number
+      /** A99 a2-1 (garde B1′/B1″) : une PHOTO que les tuiles du nœud `nd` (≠ racine) ne
+       * portent pas — de lui ou de ses ancêtres — coupe-t-elle la vue ? (Calculé par
+       * `refreshVisible`, chaque photo contre les bornes de SON nœud.) */
+      imageNonPortee(nd: number): boolean
       niveauImage(rec: ImageRec): NiveauImageTuile | null
       /** G2a : cet aplat est-il un dégradé rendu par SON mesh (`degradeAuMesh`) ?
        * La tuile l'écrit alors hors lot (`cuireDegrade`) ; sinon (uni, fondu — dette
@@ -1127,6 +1149,47 @@ export class TileField {
       this.clear()
     }
 
+    // LE NŒUD SERVI ET SA POSE (A99 a2). À la racine, les grandeurs d'avant, mot
+    // pour mot (`camera.x/zoom`, `viewWorldBounds`) : rien ne change au bit. Dans
+    // un étage, la vue de SON nœud (petite, exacte) et l'AABB de la fenêtre dans
+    // ses unités — la même que `camera.bornesVue(nd, 0)`, calculée ici pour ne
+    // pas réécrire les bornes que `refreshVisible` a posées.
+    const nd = this.sabotageRacineSeule ? 0 : camera.node
+    if (nd !== this.ndVue) {
+      this.ndVue = nd
+      // la couverture d'un AUTRE nœud ne dit rien de celui-ci (A56 : rien ne
+      // couvre tant que la passe active n'a pas recompté)
+      this.coverageComplete = false
+      // la cuisson EN COURS du nœud quitté n'est plus voulue : abandonnée, elle
+      // libère sa texture (garde a2-1, m1) — sinon elle finirait pour rien
+      if (this.job !== null && this.job.nd !== nd) this.abandonJob()
+    }
+    // LA VISÉE D'UN VOL est en unités de RACINE (`viser`) : hors racine, ignorée
+    // (le vol vers un étage précuira dans son nœud — tranche a3).
+    if (nd !== 0) visees = null
+    let vx: number
+    let vy: number
+    let vz: number
+    let bornes: [number, number, number, number]
+    if (nd === 0) {
+      vx = camera.x
+      vy = camera.y
+      vz = camera.zoom
+      bornes = camera.viewWorldBounds()
+    } else {
+      camera.poserVue(nd)
+      vx = camera.vueX
+      vy = camera.vueY
+      vz = camera.vueZoom
+      const hw = camera.viewW / 2 / vz
+      const hh = camera.viewH / 2 / vz
+      const ca = Math.abs(camera.cosA)
+      const sa = Math.abs(camera.sinA)
+      const ex = camera.angle === 0 ? hw : hw * ca + hh * sa
+      const ey = camera.angle === 0 ? hh : hw * sa + hh * ca
+      bornes = [vx - ex, vy - ey, vx + ex, vy + ey]
+    }
+
     // --- sélection : les tuiles qui participent au continuum cette frame ---
     const wanted = new Set<string>()
     let bestWanted: { level: number; tx: number; ty: number; d: number } | null = null
@@ -1135,14 +1198,14 @@ export class TileField {
 
     if (active) {
       const L = TileField.levelFor(
-        this.capture && this.resolutionCapture > 0 ? (camera.zoom * this.resolutionCapture) / TILE_OVERSAMPLE : camera.zoom,
+        this.capture && this.resolutionCapture > 0 ? (vz * this.resolutionCapture) / TILE_OVERSAMPLE : vz,
       )
       const s = 2 ** L
       const w = TILE_PX / s
       // Le rectangle MONDE de la vue vient de la caméra (T22) : sous rotation,
       // c'est l'AABB du quad, donc plus de tuiles demandées aux coins — la
       // grille qui suit ne change pas d'une ligne, elle en couvre juste plus.
-      const [wx0, wy0, wx1, wy1] = camera.viewWorldBounds()
+      const [wx0, wy0, wx1, wy1] = bornes
       const tx0 = Math.floor(wx0 / w)
       const ty0 = Math.floor(wy0 / w)
       const tx1 = Math.floor(wx1 / w)
@@ -1237,8 +1300,8 @@ export class TileField {
               }
               if (tile.perimee !== 0) {
                 perimees++
-                const dcx = (tx + 0.5) * w - camera.x
-                const dcy = (ty + 0.5) * w - camera.y
+                const dcx = (tx + 0.5) * w - vx
+                const dcy = (ty + 0.5) * w - vy
                 const d = dcx * dcx + dcy * dcy
                 // Une image lui MANQUE (garde T4, 2) : manquante pour la priorité
                 // et la cuisson accélérée — pas pour la couverture, qu'elle tient.
@@ -1255,8 +1318,8 @@ export class TileField {
             const anc = wantAncestor(tx, ty)
             if (anc === null || anc.alpha < 1) nonCouvertes++
             // Candidate à la cuisson, la plus proche du centre d'abord.
-            const dcx = (tx + 0.5) * w - camera.x
-            const dcy = (ty + 0.5) * w - camera.y
+            const dcx = (tx + 0.5) * w - vx
+            const dcy = (ty + 0.5) * w - vy
             const d = dcx * dcx + dcy * dcy
             if (!bestWanted || d < bestWanted.d) bestWanted = { level: L, tx, ty, d }
           }
@@ -1274,6 +1337,14 @@ export class TileField {
             }
           }
         }
+        // ⚠️ L'INTÉRIM (b) DE LA GARDE a2-1 (B1′) : une tuile d'ÉTAGE ne COUVRE pas
+        // une vue que coupe une PHOTO qu'elle ne porte pas (les tuiles d'étage n'ont
+        // pas d'images). La couverture reste fausse, les champs restent allumés, et
+        // la photo reste DANS son champ, à sa profondeur — sous l'encre plus
+        // récente, Alpha Lock, écrêtage et gomme justes (A56, appliquée à la vue).
+        // La vraie solution — cuire les photos dans les tuiles d'étage — est la
+        // tranche nommée a2-img.
+        if (nd !== 0 && !this.sabotageImagesCouvertes && this.layerInfo.imageNonPortee(nd)) notReady++
         this.coverageComplete = notReady === 0
         this.perimeesVues = perimees
         this.couvertureVol = enVol && nonCouvertes === 0
@@ -1300,8 +1371,8 @@ export class TileField {
               continue
             }
             manquantes++
-            const dcx = (tx + 0.5) * wv - camera.x
-            const dcy = (ty + 0.5) * wv - camera.y
+            const dcx = (tx + 0.5) * wv - vx
+            const dcy = (ty + 0.5) * wv - vy
             const d = dcx * dcx + dcy * dcy
             if (!meilleureVisee || d < meilleureVisee.d) meilleureVisee = { tx, ty, d }
           }
@@ -1355,6 +1426,9 @@ export class TileField {
      */
     const capturePure = this.capture && !this.sabotageImages.captureEteintEcran
     // --- fondus + placement : le continuum remplace la bascule binaire ---
+    // une vue d'un AUTRE nœud posée pendant la boucle → la vue du nœud servi est
+    // remise derrière (convention : la pose de la caméra reste la sienne)
+    let autreVue = false
     for (const [key, t] of this.tiles) {
       if (capturePure && !wanted.has(key)) {
         t.sprite.visible = false
@@ -1392,13 +1466,40 @@ export class TileField {
         // Le sprite est ancré à son coin haut-gauche MONDE : sa rotation propre
         // pivote donc autour du point qu'on vient de placer, et la tuile se
         // pose exactement sur l'encre qu'elle remplace (T22).
-        const sx = camera.worldToScreenX(t.tx * tw, t.ty * tw)
-        const sy = camera.worldToScreenY(t.tx * tw, t.ty * tw)
-        t.sprite.position.set(sx, sy)
-        t.sprite.scale.set(camera.zoom / ts)
+        if (t.nd === 0) {
+          // la RACINE : le placement d'avant, au bit (pose composée)
+          const sx = camera.worldToScreenX(t.tx * tw, t.ty * tw)
+          const sy = camera.worldToScreenY(t.tx * tw, t.ty * tw)
+          t.sprite.position.set(sx, sy)
+          t.sprite.scale.set(camera.zoom / ts)
+        } else {
+          // UN ÉTAGE (A99 a2) : par la vue de SON nœud — celle du nœud servi, déjà
+          // posée, ou (une tuile d'un autre nœud qui s'efface après une bascule)
+          // la sienne ; injoignable, elle ne se montre pas (n°64 : jamais de
+          // l'encre au mauvais endroit)
+          let ox = vx
+          let oy = vy
+          let oz = vz
+          if (t.nd !== nd) {
+            if (!camera.poserVue(t.nd)) {
+              t.sprite.visible = false
+              continue
+            }
+            ox = camera.vueX
+            oy = camera.vueY
+            oz = camera.vueZoom
+            autreVue = true
+          }
+          const X = t.tx * tw - ox
+          const Y = t.ty * tw - oy
+          t.sprite.position.set(X * oz * camera.cosA - Y * oz * camera.sinA + camera.viewW / 2, X * oz * camera.sinA + Y * oz * camera.cosA + camera.viewH / 2)
+          t.sprite.scale.set(oz / ts)
+        }
         t.sprite.rotation = camera.angle
       }
     }
+
+    if (autreVue) camera.poserVue(nd)
 
     // Éviction LRU (jamais une tuile encore visible, même en fondu ; pendant une
     // capture, jamais une tuile de l'écran PROTÉGÉE — `debutCapture`).
@@ -1428,10 +1529,11 @@ export class TileField {
     this.job = {
       key: cleTuile(this.ndVue, level, tx, ty),
       nd: this.ndVue,
+      index: this.indexDe(this.ndVue),
       level,
       tx,
       ty,
-      collect: this.index.queryStart(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s),
+      collect: this.indexDe(this.ndVue).queryStart(tx * w, ty * w, (tx + 1) * w, (ty + 1) * w, 0.05 / s),
       ids: [],
       aplats: null,
       images: null,
@@ -1475,7 +1577,7 @@ export class TileField {
        * écartée par l'échantillonnage serait un trou de sa taille.
        */
       if (this.layerInfo.aplats() === 0 && this.layerInfo.images() === 0) {
-        if (!this.index.queryStep(job.collect, COLLECT_BUDGET, (id) => ids.push(id))) return
+        if (!job.index.queryStep(job.collect, COLLECT_BUDGET, (id) => ids.push(id))) return
       } else if (!this.collecterAvecAplats(job, job.collect)) return
       job.collect = null
       // Au-delà du plafond : sous-échantillonnage UNIFORME (1 sur N) — jamais
@@ -2442,12 +2544,15 @@ export class TileField {
     const aplats = (job.aplats ??= [])
     const images = (job.images ??= [])
     const strokes = this.strokes
-    return this.index.queryStep(curseur, COLLECT_BUDGET, (id) => {
+    // une IMAGE d'étage n'a pas de tuile (son niveau et son emprise sont en
+    // unités de racine — `imageArrivee`, `rafraichir`) : hors racine, écartée
+    const racine = job.nd === 0
+    return job.index.queryStep(curseur, COLLECT_BUDGET, (id) => {
       const forme = strokes[id]!.forme
       if (forme === undefined) ids.push(id)
       else if (forme === 'aplat') aplats.push(id)
       // Une IMAGE (T4) : à part elle aussi, jamais « 1 sur N ».
-      else images.push(id)
+      else if (racine) images.push(id)
     })
   }
 
@@ -2455,6 +2560,7 @@ export class TileField {
   private finishBake(job: BakeJob): void {
     this.job = null
     this.cuissons++
+    if (job.nd === 0) this.cuissonsRacine++
     const texture = job.texture!
     // RECUISSON DOUCE (T4, `rafraichir`) : la tuile périmée est REMPLACÉE EN PLACE
     // — même sprite, même fondu, même âge LRU ; seule sa texture change. Rien

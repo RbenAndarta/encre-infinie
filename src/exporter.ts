@@ -348,7 +348,7 @@ export interface ExportHote {
    * cuire ses tuiles (toujours vrai hors champ lointain). L'un ou l'autre en
    * défaut = l'image serait incomplète, et l'export refuse.
    */
-  drainer(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean }
+  drainer(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean; etageTropDense?: boolean }
   /** Les niveaux de photo que la DERNIÈRE pose de capture a demandés et qui
    * manquent (absents, ou sous la densité du cadre) — lus après le drain. */
   besoinsPhotos(): BesoinPhoto[]
@@ -367,6 +367,8 @@ export interface ExportHote {
   rebasages(): number
   /** Re-rend une frame complète tout de suite (après restauration). */
   repeindre(): void
+  /** A99 a2-1 (m2) : la fin d'une capture, dans le `finally`, repeinture ou non. */
+  finCapture?(): void
   toast(msg: string): void
 }
 
@@ -651,7 +653,7 @@ export class Exporteur {
     const autoDensity = densite.autoDensity
 
     let canvas: HTMLCanvasElement | null = null
-    let drain: { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean } = { reste: 0, tuiles: false, couverture: true }
+    let drain: { reste: number; tuiles: boolean; couverture: boolean; grille?: boolean; etageTropDense?: boolean } = { reste: 0, tuiles: false, couverture: true }
     let drainMs = 0
     let echec: string | null = null
     try {
@@ -717,6 +719,13 @@ export class Exporteur {
       // existe un par phase. Annoncer `DRAIN_MS` disait « 4 000 ms » là où le
       // drain en avait consommé 2 — un chiffre affiché faux est invérifiable,
       // donc pire qu'absent (leçon n°78), et il a masqué un vrai défaut.
+      // UNE VUE D'ÉTAGE TROP DENSE POUR ÊTRE MONTÉE (garde A99 a2-1, B2) : ses tuiles
+      // ne portent ni ancêtres ni images — le fichier serait partiel. Refus NOMMÉ.
+      if (drain.etageTropDense === true) {
+        const m = 'L’export de cette vue d’étage très dense n’est pas encore possible — dézoomez ou rapprochez-vous.'
+        dire(m)
+        return bilan(m, plan, { reste: drain.reste, tuiles: drain.tuiles, drainMs })
+      }
       if (drain.reste > 0 || !drain.couverture) {
         const m =
           drain.reste > 0
@@ -800,6 +809,8 @@ export class Exporteur {
       this.hote.teinteSelection(true)
       this.hote.surcouches(true)
       stack.capture = null
+      // la fin de capture de l'hôte (A99 a2-1, m2) : même sans repeinture
+      this.hote.finCapture?.()
       if (d.repeindre !== false) this.hote.repeindre()
     }
 

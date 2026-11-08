@@ -132,6 +132,29 @@ async function encre(page, xa = 60, xb = W, filtre = 'somme') {
     return { n, cx, cy, r: r / n }
   }, [xb, H, xa, filtre])
 }
+/** L'encre VERTE à l'ÉCRAN (capture de la page, pas l'export) — pour ce que la
+ * VUE garde pendant une cuisson : depuis A99 a2-1 (garde B2), l'export d'une vue
+ * d'étage dense passe par le chemin NON dense, il ne dit plus ce que l'écran garde. */
+async function vertEcran(page) {
+  const png = await page.screenshot({ type: 'png', clip: { x: 60, y: 50, width: W - 60, height: H - 50 } })
+  return page.evaluate(async ([src]) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + src
+    await img.decode()
+    const cv = document.createElement('canvas')
+    cv.width = img.width
+    cv.height = img.height
+    const ctx = cv.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(img, 0, 0)
+    const d = ctx.getImageData(0, 0, img.width, img.height).data
+    let n = 0
+    for (let y = 0; y < img.height; y += 2) for (let x = 0; x < img.width; x += 2) {
+      const i = (y * img.width + x) * 4
+      if (d[i + 1] - d[i] > 60 && d[i + 1] - d[i + 2] > 60) n++
+    }
+    return { n }
+  }, [png.toString('base64')])
+}
 const cam = (page) => page.evaluate(() => {
   const e = window.__encre.etageCam()
   return { node: e.node, zoom: e.zoomTotal }
@@ -562,9 +585,9 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
   // a ses meshes MONTÉS. À la passe qui bascule, la grille des tuiles ne couvre pas
   // encore (elle était inactive : `coverageComplete` faux jusqu'aux fondus de
   // 150 ms réelles), et la branche dense GARDE les meshes montés — sauf ceux d'un
-  // voisin écarté (tous les voisins, en `farMode`). L'export rend ce que la vue
-  // garde (sa première passe tourne avant la cuisson et n'est pas relancée — dette
-  // A59/A56 (d), main.ts) : il montre donc ces meshes s'ils sont gardés.
+  // voisin écarté (tous les voisins, en `farMode`). Mesuré à l'ÉCRAN (capture de
+  // la page) : depuis A99 a2-1, l'export d'une vue d'étage dense prend le chemin
+  // NON dense et ne dit plus ce que la vue garde pendant la cuisson.
   // Contre-preuve : les écartés NON cachés (leurs meshes restent gardés, en vert).
   if (!enLegacy) {
     j.note('L · legacy en farMode profond : sans objet hors legacy (les champs de chunks d’un écarté sont cachés par `noeudsEcartes`, cas D)')
@@ -604,7 +627,7 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
           const E = window.__encre
           return { montesA: ids.filter((id) => E.a97Monte(id)).length, voisins: E.voisinsMontes(), visibles: E.noeudsVisibles() }
         }, idsA)
-        const vertAvant = await encre(p, 60, W, 'vert')
+        const vertAvant = await vertEcran(p)
         if (cp === 'ecartes') await p.evaluate(() => window.__encre.a97Sabotage({ ecartesVisibles: true }))
         try {
           // LA CHAÎNE DEVIENT DENSE : 3 600 aplats MAGENTA dans B, à droite du bloc de A
@@ -622,7 +645,7 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
             const E = window.__encre
             return { montesA: ids.filter((id) => E.a97Monte(id)).length, voisins: E.voisinsMontes() }
           }, idsA)
-          const vertApres = await encre(p, 60, W, 'vert')
+          const vertApres = await vertEcran(p)
           const tag = cp === 'aucune' ? '' : ' (sous la CP « ecartes »)'
           const prem = idsA.length === 200 && nB === 3600 && avant.montesA === 200 && avant.voisins.farMode === false && avant.visibles.includes(a.nd) &&
             vertAvant !== null && vertAvant.n > 60 && apres.voisins.farMode === true
@@ -630,7 +653,7 @@ await jouer('banc:a97-remontee — une encre née dans un étage reste visible �
             '200 montés · vert > 60 px · puis farMode vrai', { A: a.nd, B: ndB, avant, vertAvant, nB, farApres: apres.voisins.farMode }, prem)
           const oracle = vertApres !== null && vertApres.n === 0
           if (cp === 'aucune') {
-            j.cas('L · legacy, farMode profond, grille pas encore couvrante : les meshes du voisin ÉCARTÉ ne sont PAS gardés — 0 px vert à l’export',
+            j.cas('L · legacy, farMode profond, grille pas encore couvrante : les meshes du voisin ÉCARTÉ ne sont PAS gardés — 0 px vert à l’écran',
               '0 px vert · meshes de A démontés', { vertApres, montesA: apres.montesA, voisins: apres.voisins }, oracle && apres.montesA === 0)
           } else {
             j.cas('CP · L : les écartés NON cachés — l’oracle « 0 px vert » doit tomber (les meshes gardés pendant la cuisson)',

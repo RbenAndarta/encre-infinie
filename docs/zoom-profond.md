@@ -993,6 +993,59 @@ caméra, sans palliatif (le plafond relevé déplacerait le mur au prix de ~1 ms
   Worker depuis les POINTS du document (`remplissage/noyau.ts`, `LotSource`) ; les
   tuiles ne le concernent pas.
 
+**a2-1 — le champ lointain d'un étage cuit SON encre** (proposé en tranche à part).
+- `TileField.update` sert le nœud de la CAMÉRA (`ndVue = camera.node`) : à la
+  racine, les grandeurs d'avant mot pour mot (`camera.x/zoom`, `viewWorldBounds` —
+  au bit) ; dans un étage, la vue de SON nœud (`camera.poserVue`) et l'AABB de la
+  fenêtre dans ses unités, recalculée sans réécrire les bornes de
+  `refreshVisible`. La collecte lit `indexFor(nd)` (le curseur est porté par le
+  job) ; une tuile se place par la vue de SON nœud, et une tuile d'un autre nœud
+  qui s'efface après une bascule par la sienne (cachée si injoignable, n°64).
+- Changer de nœud servi remet `coverageComplete` à faux (A56 : la couverture d'un
+  autre nœud ne dit rien de celui-ci).
+- En vue dense, les traits RÉCENTS restent montés s'ils coupent la vue de LEUR
+  nœud (la bbox d'un trait d'étage comparée aux bornes de la racine le démontait
+  avant que sa tuile le porte — n°49).
+- **Une image n'est retirée que si la tuile du nœud SERVI la porte** (garde a2-1,
+  B1) : aujourd'hui une photo de la racine sous des tuiles racine.
+- **L'INTÉRIM (b) des photos d'étage** (garde a2-1 v2-v3, B1′ et B1″) : quand une
+  photo de la CHAÎNE (l'étage ou un ancêtre, chacune contre les bornes de SON nœud)
+  coupe la vue d'un étage, ses tuiles — qui n'en portent aucune — ne couvrent pas,
+  ET `farMode` se décide au plafond de capture (`CAPTURE_ETAGE_MAX`) : toute l'encre
+  de la vue monte dans les champs, celle d'un document ROUVERT comprise, et la photo
+  reste DANS son champ, à sa profondeur — sous l'encre plus récente, Alpha Lock,
+  écrêtage et gomme justes ; l'encre des ancêtres s'y rallume aussi. (Rangée
+  au-dessus des tuiles opaques, en v2, la photo passait sur le tracé qui la
+  calque ; en v3, la couverture seule refusée laissait la file gelée, et l'encre
+  froide n'existait que dans la tuile, sous la photo.) Coût déclaré, headless : un
+  pan dans une vue d'étage à photo et 13 900 aplats montés tient la frame à
+  16,7 ms (p95, vsync). **Limite nommée A99-photo-dense** : au-delà de
+  `CAPTURE_ETAGE_MAX`, l'encre froide d'un étage à photo reste dans la tuile, sous
+  la photo. **La vraie solution est la tranche nommée a2-img** :
+  cuire les photos d'étage et d'ancêtres dans les tuiles d'étage.
+- **Une capture d'une vue d'étage ne passe pas par les tuiles** (garde a2-1, B2) :
+  elles ne portent ni ancêtres ni images. Le temps de la capture, le plafond de la
+  chaîne est `CAPTURE_ETAGE_MAX` (4 × `MAX_MOUNTED`) : en dessous, le chemin NON
+  dense, tout monté, ancêtres compris ; au-delà, refus NOMMÉ (« L'export de cette
+  vue d'étage très dense n'est pas encore possible — dézoomez ou rapprochez-vous »),
+  jamais un fichier partiel. Les VOISINS gardent le plafond de l'écran : l'export
+  dit ce que l'écran dit (dette A97-dense).
+  En legacy, après une telle capture, les meshes montés sont ramenés à ceux que
+  coupe la vue de l'écran (`repeindreApresCapture`). **Dette A99-capture-mémoire** :
+  en chunké, ce que la capture a monté reste RÉSIDENT (les chunks ne se démontent
+  pas) — jusqu'à `CAPTURE_ETAGE_MAX` traits, soit, pour des traits de ~300 sommets
+  à ~16 o, de l'ordre de 70 Mo de géométrie GPU tenue après un export d'étage très
+  dense (des aplats : bien moins) ; non mesuré sur l'Air.
+- **Limites nommées** : (1) les ANCÊTRES sont ABSENTS de la vue dense d'un étage —
+  `setFarHidden` éteint aussi leurs champs, et les tuiles ne cuisent que le nœud
+  de la caméra (a2-2 : couvrants cuits à leur rang, traversants au-dessus) ;
+  (2) une IMAGE d'étage n'a pas de tuile (l'intérim (b) ; a2-img) ;
+  (3) la visée d'un VOL vers un étage est ignorée (a3).
+- **PARQUÉ après a2-1** (décision de Reda, focus V1) : a2-2, a2b, a3 et a2-img
+  restent des dettes nommées (constat A99) ; A97-dense reste en dette.
+- Banc : `banc:a99-etage-dense` (Q et Z verts aux étages 1 et 2, profil égal au
+  contrôle racine ; R1 en rouge CONNU ⌛ — dette A99-ancetres, levée en a2-2).
+
 ### 6.6 2b — les arêtes anciennes en arithmétique EXACTE
 
 **Où ça vit** : au CPU, **au moment du ré-ancrage de la phase 1** (donc une fois

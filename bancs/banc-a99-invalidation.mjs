@@ -43,7 +43,7 @@ const mode = process.env.A99_MODE === 'legacy' ? '&legacy=1' : ''
 /** Les compteurs du cache de tuiles : en cache (tous nœuds), racine, cuissons. */
 const releve = (page) => page.evaluate(() => {
   const t = window.__encre.tuiles()
-  return { enCache: t.enCache[0] + t.enCache[1], racine: t.enCache[0], cuissons: t.cuissons, invalidations: t.invalidations, abandons: t.jobsAbandonnes }
+  return { enCache: t.enCache[0] + t.enCache[1], racine: t.enCache[0], cuissons: t.cuissons, cuissonsRacine: t.cuissonsRacine ?? t.cuissons, invalidations: t.invalidations, abandons: t.jobsAbandonnes }
 })
 /** Attend que la cuisson se taise : `cuissons` immobile sur 15 frames (≤ 6 s). */
 async function cuissonStable(page) {
@@ -56,8 +56,11 @@ async function cuissonStable(page) {
   }
   return { stable: false, ...r }
 }
-/** Les tuiles RETIRÉES entre deux relevés : ajoutées (Δcuissons) − Δen cache. */
-const retirees = (av, ap) => ap.cuissons - av.cuissons - (ap.enCache - av.enCache)
+/** Les tuiles RACINE retirées entre deux relevés : ajoutées à la racine
+ * (Δcuissons racine) − Δen cache racine. Depuis a2 des tuiles d'ÉTAGE cuisent
+ * aussi — et un aplat posé dans l'étage retire, À BON DROIT, celles de SON nœud :
+ * l'oracle ne parle que de la racine. */
+const retirees = (av, ap) => ap.cuissonsRacine - av.cuissonsRacine - (ap.racine - av.racine)
 
 await jouer(`banc:a99-invalidation — une invalidation ne touche que les tuiles de son nœud (${process.env.A99_MODE ?? 'direct'})`, async (j) => {
   for (const cp of [false, true]) {
@@ -100,10 +103,10 @@ await jouer(`banc:a99-invalidation — une invalidation ne touche que les tuiles
         const apres = await releve(page)
         const ret = retirees(avant, apres)
         const oracle = apres.invalidations === avant.invalidations + 1 && ret === 0
-        const mesure = { pose: r, stableAvant: avant.stable, retirees: ret, invalidations: `${avant.invalidations} → ${apres.invalidations}`, enCache: `${avant.enCache} → ${apres.enCache}`, cuissons: `${avant.cuissons} → ${apres.cuissons}`, abandons: `${avant.abandons} → ${apres.abandons}` }
+        const mesure = { pose: r, stableAvant: avant.stable, retirees: ret, invalidations: `${avant.invalidations} → ${apres.invalidations}`, enCache: `${avant.enCache} → ${apres.enCache}`, cuissons: `${avant.cuissons} → ${apres.cuissons}`, racine: `${avant.racine} → ${apres.racine}`, cuissonsRacine: `${avant.cuissonsRacine} → ${apres.cuissonsRacine}`, abandons: `${avant.abandons} → ${apres.abandons}` }
         if (!cp) {
-          j.cas('N · un aplat posé dans l’ÉTAGE invalide (+1 appel) sans RETIRER aucune tuile',
-            '+1 invalidation · 0 tuile retirée (Δcuissons − Δen cache)', mesure, r.ok === true && oracle)
+          j.cas('N · un aplat posé dans l’ÉTAGE invalide (+1 appel) sans RETIRER aucune tuile RACINE',
+            '+1 invalidation · 0 tuile RACINE retirée (Δcuissons racine − Δen cache racine)', mesure, r.ok === true && oracle)
         } else {
           // ne « tombe » que par des tuiles RETIRÉES (garde du lead) — jamais par un
           // compte qui varie : l'appel a bien eu lieu, et au moins une tuile est partie

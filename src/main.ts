@@ -635,6 +635,54 @@ import {
 const PAPER = 0xf7f5f0
 /** Nombre max de traits montés en scène (mémoire + draw calls bornés). */
 const MAX_MOUNTED = 3500
+/**
+ * LE PLAFOND D'UNE CAPTURE D'ÉTAGE (garde A99 a2-1, B2) : une vue d'étage plus
+ * dense que `MAX_MOUNTED` se capture par le chemin NON dense (ses tuiles ne
+ * portent ni ancêtres ni images). ×4 : le drain monte sous son propre budget de
+ * temps et refuse ce qu'il n'a pas fini (`reste`) ; au-delà de ce plafond on ne
+ * tente même pas — refus NOMMÉ, jamais un fichier partiel.
+ */
+const CAPTURE_ETAGE_MAX = 4 * MAX_MOUNTED
+/** A99 a2-1 (B1″) : une photo de la chaîne coupe la vue d'un étage — écrit par
+ * `refreshVisible`, lu par les tuiles (pas de couverture) et par le plafond. */
+let photoCoupeVue = false
+/** Le plafond de la dernière passe de `refreshVisible` (le garde-fou legacy le suit). */
+let plafondMontage = MAX_MOUNTED
+/** CONTRE-PREUVE du banc A99 (l'avant-B1″, la v3) : une photo ne relève pas le plafond. */
+let sabotagePlafondPhoto = false
+/** Une PHOTO d'un nœud de la CHAÎNE (caméra et ancêtres) coupe-t-elle la vue ?
+ * Chacune contre les bornes de SON nœud (m1 : la photo racine vue d'un étage est
+ * rattrapée — l'encre des ancêtres se rallume dans ces vues). ≤ 128 images. */
+function photoDeChaineDansVue(): boolean {
+  if (imagesDuDoc.size === 0) return false
+  const chaine = noeudsActifs()
+  let ndB = -1
+  let ok = false
+  for (const s of imagesDuDoc) {
+    if (s.deleted) continue
+    const nd = s.nd ?? 0
+    if (!chaine.includes(nd)) continue
+    if (nd !== ndB) {
+      ndB = nd
+      ok = camera.bornesVue(nd, 32)
+    }
+    if (ok && s.wx0 <= camera.bx1 && s.wx1 >= camera.bx0 && s.wy0 <= camera.by1 && s.wy1 >= camera.by0) return true
+  }
+  return false
+}
+/** Vrai si la dernière passe de `refreshVisible`, en capture d'une vue d'étage,
+ * a dépassé `CAPTURE_ETAGE_MAX` : le drain le rend, l'exporteur refuse. */
+let captureEtageTropDense = false
+/** Une capture d'étage a monté par le chemin NON dense (garde a2-1 v2, i) : en
+ * legacy, `repeindreApresCapture` ramène les meshes à ceux de l'ÉCRAN. */
+let captureEtageMontee = false
+/** CONTRE-PREUVE du banc A99 : la capture d'étage repasse par les tuiles (l'avant-B2). */
+let sabotageCaptureTuiles = false
+/** CONTRE-PREUVE du banc A99 : une photo hors racine retirée en vue couverte (l'avant-B1). */
+let sabotageImagesEtage = false
+/** CONTRE-PREUVE du banc A99 (B1′) : la photo d'étage rangée HORS de son champ, au-dessus
+ * des tuiles — l'état a2-1 v2 (avec la couverture qui ignore les photos). */
+let sabotageImagesHorsChamp = false
 /** Montages (tessellations) max par frame. */
 const MOUNT_BUDGET = 60
 /** Taille apparente plancher (px écran) pour qu'un trait soit monté. */
@@ -2507,13 +2555,14 @@ function tessellerChamp(s: StrokeRec, detail: number): StrokeGeometry {
 }
 const stack = new LayerStack(app.renderer, strokes, tessellerChamp)
 stack.extractionGardee = coupeExacte
-const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
+const tiles = new TileField(app.renderer, indexFor, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
   clipBase: (layerId) => stack.clipBaseOf(layerId),
   chaines: () => stack.chainesEpoque,
   aplats: () => aplatsVivants,
   images: () => imagesDuDoc.size,
+  imageNonPortee: (nd) => nd === camera.node && photoCoupeVue,
   niveauImage: (s) => niveauImageTuile(s),
   // G2a : le dégradé au mesh s'écrit HORS LOT dans la tuile (`cuireDegrade`).
   degradeHorsLot: (s) => degradeAuMesh(s),
@@ -3361,8 +3410,16 @@ function rendreImages(capture = false): void {
     // CAPTURE EN VUE COUVERTE (T7) : une photo de la racine y est rendue par la
     // TUILE, mais son besoin à la densité d'export se mesure ici, comme de près —
     // c'est lui que l'export prépare. Sa maille est retirée APRÈS la mesure.
-    const parTuile = couvert && capture && (s.nd ?? 0) === 0
-    if (couvert && (capture || (s.nd ?? 0) !== 0) && !parTuile) {
+    // ⚠️ UNE IMAGE N'EST RETIRÉE QUE SI LA TUILE DU NŒUD SERVI LA PORTE (garde A99
+    // a2-1, B1) : aujourd'hui une photo de la RACINE sous des tuiles RACINE. Les
+    // tuiles d'un étage n'ont pas d'images — retirer la maille d'une photo
+    // d'étage (ou de racine vue d'un étage) dès que la vue dense est couverte la
+    // faisait disparaître en silence. Hors de ce cas, elle reste sur sa maille,
+    // au-dessus des tuiles.
+    const portee = (s.nd ?? 0) === 0 && tiles.noeudServi === 0
+    const parTuile = couvert && capture && portee
+    // CONTRE-PREUVE du banc A99 (l'avant-B1) : toute photo hors racine retirée en vue couverte
+    if (sabotageImagesEtage && couvert && (capture || (s.nd ?? 0) !== 0) && !parTuile) {
       if (mi !== undefined) detacherImage(s, mi)
       continue
     }
@@ -3445,7 +3502,7 @@ function rendreImages(capture = false): void {
     // Premier niveau EN ROUTE (quelques ms, la vignette) : rien encore à montrer.
     // `?legacy=1` en vue couverte (T4) : voulue ci-dessus, mais retirée — ses
     // meshes ne sont pas éteints par le champ lointain, la tuile la montre.
-    if ((niv === null && !manquante) || (couvert && !useChunks)) {
+    if ((niv === null && !manquante) || (couvert && !useChunks && portee)) {
       if (mi !== undefined) detacherImage(s, mi)
       continue
     }
@@ -3466,7 +3523,9 @@ function rendreImages(capture = false): void {
       teinte = (c[0] << 16) | (c[1] << 8) | c[2]
     }
     mi.poser(poseImage, niv?.source ?? null, lw, lh, Chunk.depthFor(s.order), ancre, filtre, transparente, teinte, selTintMix, s.couleur)
-    rangerImage(s, mi, transparente)
+    // (CONTRE-PREUVE « hors champ », l'état a2-1 v2 refusé par la garde — B1′ : la
+    // photo rangée au-dessus des tuiles opaques passait sur l'encre plus récente)
+    rangerImage(s, mi, transparente, sabotageImagesHorsChamp && couvert && !portee)
   }
   // Les demandes de la frame, une fois TOUTES les images vues datées : une
   // éviction ne touche jamais une image posée dans cette frame (n°33).
@@ -3688,10 +3747,13 @@ function oublierDelaissees(): void {
  * une comparaison de quatre nombres par frame, jamais un re-parentage ni une
  * fente du flux à chaque pose.
  */
-function rangerImage(s: ImageRec, mi: MailleImage, transparente: boolean): void {
+function rangerImage(s: ImageRec, mi: MailleImage, transparente: boolean, horsChamp = false): void {
   const flux = transparente || s.alphaLocked
   const nd = s.nd ?? 0
-  const genre = (useChunks ? 0 : 4) | (flux ? 1 : 0) | (s.alphaLocked ? 2 : 0) | (sabotageImage.sansCoupure ? 8 : 0)
+  // HORS CHAMP (A99 a2-1, B1) : la place du legacy — l'hôte des meshes, sans
+  // profondeur — pour une photo qu'aucune tuile ne porte en vue couverte
+  const auChamp = useChunks && !horsChamp
+  const genre = (auChamp ? 0 : 4) | (flux ? 1 : 0) | (s.alphaLocked ? 2 : 0) | (sabotageImage.sansCoupure ? 8 : 0)
   // L'ÈRE (A40) fait partie de la place (garde T3a, N2) : un plancher posé sous
   // l'`order` d'une image vivante la fait changer de conteneur d'ère — sans elle
   // dans la clef, l'image resterait dans l'ancien, dessinée du mauvais côté de
@@ -3706,7 +3768,7 @@ function rangerImage(s: ImageRec, mi: MailleImage, transparente: boolean): void 
   const blend = m as unknown as { blendMode: string }
   if (s.alphaLocked) blend.blendMode = 'alpha-lock'
   else if (blend.blendMode === 'alpha-lock') blend.blendMode = 'inherit'
-  if (useChunks) {
+  if (auChamp) {
     const champ = stack.fieldFor(s.layerId, nd)
     m.state.depthTest = true
     // Sous Alpha Lock, pas d'écriture : un dépôt masqué ne doit jamais occulter
@@ -7633,6 +7695,24 @@ function refreshVisible(): void {
   // autres, `null` rend l'AABB seule — donc PLUS de candidats, jamais moins
   // (le filtre par bbox de trait qui suit ne change pas). Conservateur par
   // construction, et dit ici plutôt que découvert plus tard.
+  // ⚠️ UNE CAPTURE D'UNE VUE D'ÉTAGE NE PASSE PAS PAR LES TUILES (garde A99 a2-1,
+  // B2) : celles d'un étage ne portent ni ses ancêtres, ni ses images, ni celles
+  // de la racine — un fichier PARTIEL, plus trompeur que le blanc d'avant. Le
+  // temps de la capture (`stack.capture`, posé et retiré par l'exporteur, son
+  // `finally` compris), le plafond est celui de la capture : en dessous, le
+  // chemin NON dense (tout monté, ancêtres compris) ; au-delà, `farMode` reste
+  // vrai et l'export est REFUSÉ, nommé (`captureEtageTropDense`, lu par le drain).
+  const captureEtage = stack.capture !== null && camera.node !== 0 && !sabotageCaptureTuiles
+  // ⚠️ L'INTÉRIM (b) DES PHOTOS D'ÉTAGE, ENCRE FROIDE COMPRISE (garde a2-1 v3, B1″) :
+  // une photo de la CHAÎNE coupe la vue d'un étage — ses tuiles ne la portent pas.
+  // Refuser seulement la couverture laissait `farMode` vrai et la file GELÉE : une
+  // encre jamais montée (document rouvert sur l'étage) n'existait que dans la tuile
+  // opaque, SOUS la photo. Le plafond est alors celui de la capture : toute l'encre
+  // de la vue monte dans les champs, à sa profondeur ; au-delà, la limite nommée
+  // (A99-photo-dense : encre froide sous la photo).
+  photoCoupeVue = camera.node !== 0 && !sabotagePlafondPhoto && photoDeChaineDansVue()
+  const plafond = captureEtage || photoCoupeVue ? CAPTURE_ETAGE_MAX : MAX_MOUNTED
+  plafondMontage = plafond
   let densite = 0
   for (let i = 0; i < nChaine; i++) {
     const nd = noeuds[i]!
@@ -7643,13 +7723,15 @@ function refreshVisible(): void {
       camera.bx1,
       camera.by1,
       0,
-      MAX_MOUNTED + 1 - densite,
+      plafond + 1 - densite,
       nd === camera.node ? quad : null,
     )
-    if (densite > MAX_MOUNTED) break
+    if (densite > plafond) break
   }
   const farAvant = farMode
-  farMode = densite > MAX_MOUNTED
+  farMode = densite > plafond
+  captureEtageTropDense = captureEtage && farMode
+  if (captureEtage && !farMode) captureEtageMontee = true
   // LA BASCULE DU CHAMP LOINTAIN EN PLEIN GLISSEMENT (A69) : la place d'un mesh
   // glissé en dépend (`rangerMesh` — au champ hors champ lointain, au-dessus des
   // tuiles dedans). Un zoom pendant le geste la fait changer : on le re-range.
@@ -7672,6 +7754,10 @@ function refreshVisible(): void {
     }
   }
   if (!farMode) {
+    // ⚠️ Le plafond des VOISINS reste celui de l'ÉCRAN, capture comprise : relevé
+    // au plafond de capture, un étage dense voisin ÉCARTÉ (caché) à l'écran
+    // sortait dans le fichier — l'export doit dire ce que l'écran dit (dette
+    // A97-dense ; `banc:a97-remontee` D et L le jugent sur l'export).
     let resteVoisins = MAX_MOUNTED - densite
     for (let iNd = 0; iNd < noeuds.length; iNd++) {
       const nd = noeuds[iNd]!
@@ -7873,10 +7959,17 @@ function refreshVisible(): void {
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
     // la vue, on garde AUSSI les meshes déjà montés — jamais d'écran blanc
     // pendant la cuisson.
+    // ⚠️ La bbox d'un trait est dans les unités de SON nœud (A99 a2) : depuis que
+    // le champ lointain d'un étage existe, un trait récent d'étage doit rester
+    // monté jusqu'à ce que SA tuile le porte — comparé aux bornes de la RACINE,
+    // il était démonté aussitôt (un trou le temps de la recuisson, leçon n°49).
     for (const s of recentStrokes) {
-      if (!s.deleted && s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0) {
-        s.epoch = epoch
-      }
+      if (s.deleted) continue
+      const ndR = s.nd ?? 0
+      const dedans = ndR === 0
+        ? s.wx0 <= wx1 && s.wx1 >= wx0 && s.wy0 <= wy1 && s.wy1 >= wy0
+        : camera.bornesVue(ndR, 0) && s.wx0 <= camera.bx1 && s.wx1 >= camera.bx0 && s.wy0 <= camera.by1 && s.wy1 >= camera.by0
+      if (dedans) s.epoch = epoch
     }
     if (!tiles.coverageComplete) {
       // …sauf ceux d'un voisin ÉCARTÉ (tous en vue dense, m1) : les tuiles ne les
@@ -8162,7 +8255,7 @@ function processMountQueue(capture = false): void {
       continue // résident en chunk : pas de liste mounted, pas de démontage
     }
     if (s.mesh) continue
-    if (mounted.length >= MAX_MOUNTED * 1.2) break // garde-fou dur
+    if (mounted.length >= plafondMontage * 1.2) break // garde-fou dur (le plafond de la passe : capture ou photo d'étage, A99)
     mountStroke(s)
     if (s.mesh) {
       mounted.push(s)
@@ -36209,7 +36302,7 @@ function teinteSelectionCapture(on: boolean): void {
  * champ de son calque (`field.has`), donc `refreshVisible` ne le remet jamais en
  * file — le cycle « remplir / vider » décroît strictement.
  */
-function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille: boolean } {
+function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean; couverture: boolean; grille: boolean; etageTropDense: boolean } {
   const fin = performance.now() + budgetMs
   let complet = false
   for (let tour = 0; tour < MONTAGE_CAPTURE_TOURS && !complet; tour++) {
@@ -36314,6 +36407,7 @@ function drainerPourCapture(budgetMs: number): { reste: number; tuiles: boolean;
     tuiles: farMode,
     couverture: !farMode || (tiles.coverageComplete && (tiles.perimeesVues === 0 || sabotageImage.captureSansPerimees)),
     grille: farMode && tiles.grilleTropVaste,
+    etageTropDense: captureEtageTropDense,
   }
 }
 
@@ -36510,6 +36604,30 @@ function nbExport(n: number): string {
   return Math.round(n).toLocaleString('fr-FR')
 }
 
+/**
+ * LA FIN D'UNE CAPTURE, dans le `finally` de l'exporteur (garde a2-1 v3, m2) — elle
+ * tourne même quand la capture ne repeint pas (`repeindre: false`), et la caméra y
+ * est déjà rendue à la pose de l'écran.
+ * LEGACY, APRÈS UNE CAPTURE D'ÉTAGE montée par le chemin non dense (garde a2-1 v2,
+ * mineur i) : jusqu'à `CAPTURE_ETAGE_MAX` meshes individuels, que la branche dense
+ * GARDE tant que les tuiles ne couvrent pas. On ne garde que ceux que coupe la vue
+ * de l'ÉCRAN, dans les bornes de LEUR nœud — le reste est démonté ici, une fois.
+ * (En chunké, les chunks sont résidents : cf. la dette A99-capture-mémoire.)
+ */
+function finCaptureEtage(): void {
+  if (!captureEtageMontee) return
+  captureEtageMontee = false
+  if (useChunks) return
+  const garde: StrokeRec[] = []
+  for (const s of mounted) {
+    const ndM = s.nd ?? 0
+    const vu = camera.bornesVue(ndM, 32) && s.wx0 <= camera.bx1 && s.wx1 >= camera.bx0 && s.wy0 <= camera.by1 && s.wy1 >= camera.by0
+    if (vu || s.dragging) garde.push(s)
+    else unmountStroke(s)
+  }
+  mounted = garde
+}
+
 function repeindreApresCapture(): void {
   repeinturesCapture++
   setChunkClock(performance.now() / 1000)
@@ -36686,6 +36804,7 @@ const panneauExport = installExport({
   rebasages: () => (sabotageImage.exportSansRebasage ? 0 : rebasagesRacine),
   auRepos: () => sabotageImage.exportSansRepos || toileAuRepos(),
   repeindre: repeindreApresCapture,
+  finCapture: finCaptureEtage,
   toast,
 }, {
   // Le vectoriel (7.6) partage ce panneau. `planSvg` et `exporterSvg` sont
@@ -43093,11 +43212,22 @@ app.ticker.add(
     /** A99 a1 : les tuiles en cache `[racine, autres nœuds]` et les cuissons faites. */
     enCache: tiles.enCache(),
     cuissons: tiles.cuissons,
+    cuissonsRacine: tiles.cuissonsRacine,
   }),
   /** A99 a1 — contre-preuve : `tiles.invalidate` ignore le nœud de sa bbox. */
-  a99Sabotage: (o: { ndIgnore?: boolean }) => {
+  a99Sabotage: (o: { ndIgnore?: boolean; racineSeule?: boolean; captureTuiles?: boolean; imagesEtage?: boolean; horsChamp?: boolean; plafondPhoto?: boolean }) => {
     tiles.sabotageNdIgnore = o.ndIgnore === true
-    return { ndIgnore: tiles.sabotageNdIgnore }
+    tiles.sabotageRacineSeule = o.racineSeule === true
+    sabotageCaptureTuiles = o.captureTuiles === true
+    sabotageImagesEtage = o.imagesEtage === true
+    // l'état v2 : la photo hors champ ET la couverture qui l'ignore ; l'avant-B1 :
+    // la photo retirée ET la couverture qui l'ignore — et, pour les deux, la photo
+    // qui ne relève pas le plafond (sans quoi l'intérim, qui garde les champs
+    // allumés, masquerait l'état d'avant) ; `plafondPhoto` seul : la v3 (B1″)
+    sabotageImagesHorsChamp = o.horsChamp === true
+    tiles.sabotageImagesCouvertes = o.horsChamp === true || o.imagesEtage === true
+    sabotagePlafondPhoto = o.plafondPhoto === true || o.horsChamp === true || o.imagesEtage === true || o.captureTuiles === true
+    return { ndIgnore: tiles.sabotageNdIgnore, racineSeule: tiles.sabotageRacineSeule, captureTuiles: sabotageCaptureTuiles, imagesEtage: sabotageImagesEtage, horsChamp: sabotageImagesHorsChamp, plafondPhoto: sabotagePlafondPhoto }
   },
   /** Ce trait est-il enrôlé dans les structures de rendu ? (leçon n°49) */
   enrole: (id: number) => {
@@ -45018,6 +45148,9 @@ app.ticker.add(
     drawZoom?: number
     calque?: number
     filtre?: string
+    /** A99 a2-1 (banc) : poser DANS le nœud de la caméra, origine au centre de la
+     * vue et `drawZoom` = zoom local (comme `poserAplat({ ici })`). */
+    ici?: boolean
   }): { ok: true; id: number } | { ok: false; raison: string } => {
     const f = magasin.fiche(o.img)
     if (f === null) return { ok: false, raison: 'original absent du magasin — importe-le d’abord' }
@@ -45029,7 +45162,18 @@ app.ticker.add(
     if (stack.isLocked(layerId)) return { ok: false, raison: `calque ${layerId} verrouillé` }
     const vivantes = imagesVivantes()
     if (vivantes >= IMAGES_MAX) return { ok: false, raison: `${IMAGES_MAX} images au plus par document (il y en a ${vivantes})` }
-    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), null, null, o.ox ?? 0, o.oy ?? 0, o.drawZoom ?? 1, layerId, 0)
+    let ndI = 0
+    let oxI = o.ox ?? 0
+    let oyI = o.oy ?? 0
+    let dzI = o.drawZoom ?? 1
+    if (o.ici === true) {
+      ndI = ndNaissance()
+      if (!camera.poserVue(ndI)) return { ok: false, raison: `vue du nœud ${ndI} injoignable` }
+      oxI = camera.vueX
+      oyI = camera.vueY
+      dzI = camera.vueZoom
+    }
+    const rec = addImage(f.img, f.w, f.h, m, filtreLu(o.filtre), null, null, oxI, oyI, dzI, layerId, ndI)
     history.push({ type: 'add', id: rec.id })
     persist.markDirty(rec.id)
     // La montée de la base part DÈS la pose (même raison que l'aplat) — d'ordinaire
