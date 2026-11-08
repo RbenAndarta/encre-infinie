@@ -1,5 +1,23 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # 🎯 2026-11-08 (~17:30) — GOAL « PRODUIT FINI » (suite) : pointe vague10-theme = bfd3736 ; 4180 = bfd3736
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 08/11 17:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
+>
+> **Intégré depuis 03:30** : A97a plomberie voisins (948c4bc) ; constat A98 f32 des aplats (5af7459) ; Dégradé G3a le geste (651c8be) + correctif surcouches (d6b079b), G3b les cibles (2efa92c), G3c-1 le panneau (fa789e1), G3c-2 croix + pile de séance (ad92f90) ; A97b voisins visibles, écartés cachés (1cb98e3) ; coupe exacte 3a + 3a-bis (497fa1d) ; image-T8b-1 ajustements CUITS dans le niveau (9e0c95c, bfd3736) ; constats A99 (étage profond dense = écran vide) 8e936d0, A100 (vue proche vide après téléport, machine lente) 6e286c7 ; leçons 237-242.
+>
+> **EN VOL (worktrees, rien de committé sauf indiqué)** :
+> - `a89b` → correctif G3a « le rite d'origine translate la séance » (DÉFAUT MAJEUR hérité, trouvé par la garde G3c-3 : séance à la racine non translatée → aplat posé à 10¹² unités) rebasé sur 6e286c7 avec la pile ; puis G3c-3 v2 (chevrons + vol de cadrage, aperçu sans camera.dirty, vouvoiement ; mineurs : pas de chevron pendant une saisie, toast si le vol est refusé) ; puis G4…G9 (G3/G4 derrière labo=1 jusqu'à G5).
+> - `t4` → image-T8b-2 v2 (garde : MAJEUR l'aperçu mutait `s.ajustements` persisté → WeakMap d'aperçu ; export engagé ; clesApercu soldé ; verrou aligné) ; puis traque A100 (reproducteur CPU ×6) ; puis T8d, T9 image.
+> - `a39` → coupe exacte 3c (boîte = encre visible ; plafond par appel, budget par relâché ≤ +20 %) sur copie de 6463f31, à rebaser sur 497fa1d ; batterie complète a39-moteur exacte cas par cas.
+> - `colordrop` → A99 a1 (tuiles du champ lointain PAR NŒUD, plomberie inerte, invalidate(nd,…) obligatoire) ; puis a2 = (ii) restreint (ancêtres couvrants cuits, traversants au-dessus, limite « bord de lavis ancien dessus »), a2b = traversants découpés f64 + arête exacte, a3 = vol/capture/export ; A97c (pioches, ColorDrop voisins, texte/guides m3, durcir R3 : arc partiel vu 1 fois/25) ; WIP T9a.
+>
+> **Décisions du lead (08/11)** : A97 voisins écartés CACHÉS (déterministe) ; A99 remède (a) sans palliatif, R1 en deux temps ; A97-dense reste dette ; Terminé hors de portée / calque verrouillé GARDE la séance ; pas de chevron « retour » vers un nœud injoignable ; rite = translation, pas refus.
+>
+> **Dettes nommées** : A98 f32 des aplats ; A99, A100 (majeurs) ; recuissons translucide (banc Q) ; tuiles-doux p95 ; ouverture de place 100 000 objets ; peigne de la coupe exacte ; vignette dense ; p95 du glisser dense du dégradé NON JOUÉ en vrai Chrome ; coût GPU réel.
+>
+> **Ensuite** : interface, constats ouverts, vrai Chrome (coût GPU, premières cuissons), WebKit/iPad, dossier de gate. Merge sur main et mise en ligne : décision de Reda.
+
 > # 🎯 2026-11-08 (~03:30) — GOAL « PRODUIT FINI » (suite) : 15 tranches intégrées depuis le 07/11 18:30 — pointe vague10-theme = 78f5fe5 ; 4180 = 209cb95 (= 78f5fe5 côté src)
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau 🎯 du 08/11 03:30 en tête de `docs/prompts-reprise.md` — le goal produit fini continue. »
