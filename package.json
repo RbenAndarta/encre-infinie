@@ -37,6 +37,7 @@
     "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
     "banc:degrade-document": "node bancs/banc-degrade-document.mjs",
     "banc:degrade-geste": "node bancs/banc-degrade-geste.mjs",
+    "banc:degrade-rite": "node bancs/banc-degrade-rite.mjs",
     "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
     "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",

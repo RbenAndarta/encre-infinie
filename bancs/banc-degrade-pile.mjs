@@ -33,6 +33,8 @@
  *  H CP. `sabotageDegradePoserToujoursVrai` : la séance finit hors de portée — H tombe.
  *  V. Calque verrouillé à un Terminé EXPLICITE : dit, la séance gardée ; le cadenas ouvert,
  *     Terminé pose (décision du lead).
+ *  RT. Une retouche empilée avant le rite d'origine, défaite après : B revient (la pile
+ *     est translatée avec la séance) ; contre-preuve `sabotageDegradeSansTranslation`.
  * ROUGE SUR HEAD (G3c-1) : pas de croix ; ⌘Z en séance annule tout ; un tap retrace.
  *
  *   ENCRE_URL=http://localhost:4290/ npm run banc:degrade-pile
@@ -319,6 +321,37 @@ await jouer('BANC DE LA CROIX ET DE LA PILE LOCALE DU DÉGRADÉ (G3c-2)', async 
         'séance pendant · ouvert après · pile 0 · croix fermée · composite d’avant', { pendant: nee, mode: e3.mode, pile: e3.pile, croix: await croix(p.page), comp0, comp1 },
         nee === 'seance' && e3.mode === 'ouvert' && e3.pile === 0 && (await croix(p.page)) === null && comp1 === comp0, opt)
       if (!sabotage) j.cas('X · aucune erreur de page', '0', p.erreurs.slice(0, 3).join(' | ') || '0', p.erreurs.length === 0)
+    } finally {
+      await p.fermer()
+    }
+  }
+
+  /* ── RT. une retouche de la pile À TRAVERS le rite d'origine (et sa contre-preuve) ── */
+  for (const sabotage of [false, true]) {
+    const p = await ouvrir({ base: URL_TESTE, query: '?seed=1&labo=1', w: W, h: H })
+    try {
+      if (sabotage) await p.page.evaluate(() => window.__encre.sabotageDegradeSansTranslation?.(true))
+      await p.page.evaluate(() => { const c = window.__encre.camera; c.stopGlide(); c.x = c.tx = 5e6; c.y = c.ty = -3e5 })
+      await dodo(p.page)
+      await p.page.keyboard.press('g')
+      await dodo(p.page)
+      await geste(p.cdp, droite(A0[0], A0[1], B0[0], B0[1]), { type: 'pen' })
+      await dodo(p.page)
+      await geste(p.cdp, droite(B0[0], B0[1], 760, 460, 12), { type: 'pen' })
+      await dodo(p.page)
+      const r0 = await p.page.evaluate(() => window.__encre.rebasages())
+      for (const f of [10, 10, 10, 10, 10, 10, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]) {
+        await p.page.evaluate(([x, y, k]) => { const c = window.__encre.camera; c.stopGlide(); c.zoomAtDirect(x, y, k) }, [A0[0], A0[1], f])
+        await dodo(p.page, 120)
+      }
+      const r1 = await p.page.evaluate(() => window.__encre.rebasages())
+      await p.page.keyboard.press('Meta+z')
+      await dodo(p.page)
+      const ab = await ecranAB(p.page)
+      const e = await etat(p.page)
+      j.cas(`${sabotage ? 'CP · séance non translatée · ' : ''}RT · une retouche empilée AVANT le rite, défaite APRÈS : B revient à sa place d’avant (la pile translatée)`,
+        '≥ 1 rite · B (700, 400) ±0,5 · A (400, 300) · pile 0', { rites: r1 - r0, A: ab?.A, B: ab?.B, pile: e.pile },
+        r1 - r0 >= 1 && proche(ab, A0, B0) && e.pile === 0, sabotage ? { contrePreuve: true } : {})
     } finally {
       await p.fermer()
     }

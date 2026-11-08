@@ -99,7 +99,7 @@ const emprise = { x0: 0, y0: 0, x1: 0, y1: 0, vide: true }
 /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
-export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false }
+export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false, sansTranslation: false }
 /**
  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
@@ -339,6 +339,37 @@ export function reinitialiserDegrade(): void {
  * retraçait, Q4) → la séance revient telle qu'elle était avant l'appui. Hors
  * saisie : rien.
  */
+/**
+ * LE RITE D'ORIGINE FLOTTANTE (`camera.rebaseAppliquer`, la boucle des détenteurs de
+ * `main.ts`) translate le monde de la RACINE : une séance née à la racine y est un
+ * détenteur de coordonnées comme les autres (garde de G3c-3, défaut hérité de G3a).
+ * Sans cette ligne, un zoom ou un pan qui franchit le rite en séance faisait SAUTER
+ * poignées et aperçu, et Terminé posait l'aplat ailleurs — persisté. Tout ce que le
+ * module tient en unités de nœud est décalé si son nœud est la racine : la séance,
+ * l'état d'avant la saisie, CHAQUE état de la pile locale et le premier tracé (des
+ * états complets, chacun dans SON nœud — une retrace peut en changer). Les px d'écran
+ * (appui, posé indécis, chevrons) n'en sont pas. Rend vrai si la séance est à la racine
+ * (l'hôte décale alors l'origine de sa zone). Comme `shiftTexte` : un nœud autre que la
+ * racine est invariant par le rite.
+ */
+export function translaterSeanceDegrade(dx: number, dy: number): boolean {
+  if (seance === null || sabotageGeste.sansTranslation) return false
+  translaterAuNoeudRacine(avantSaisie, dx, dy)
+  for (const i of pile) translaterAuNoeudRacine(i.s, dx, dy)
+  if (premier !== null) translaterAuNoeudRacine(premier.s, dx, dy)
+  if (seance.nd !== 0) return false
+  translaterAuNoeudRacine(seance, dx, dy)
+  sale = true
+  return true
+}
+function translaterAuNoeudRacine(s: SeanceDegrade | null, dx: number, dy: number): void {
+  if (s === null || s.nd !== 0) return
+  s.ax -= dx
+  s.ay -= dy
+  s.bx -= dx
+  s.by -= dy
+}
+
 export function degradeAbandonnerSaisie(): void {
   if (pointeur === -1 || mode !== 'seance') return
   // Un posé encore indécis (tap ou retrace) : rien n'a changé, il s'oublie.

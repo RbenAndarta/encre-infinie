@@ -415,6 +415,7 @@ import {
   reciblerDegrade,
   sabotageGeste,
   sondeGesteDegrade,
+  translaterSeanceDegrade,
   boiteCercle,
   tracerCercle,
   terminerDegrade,
@@ -9590,12 +9591,34 @@ const cibleSeanceDegrade = {
   indices: INDICES_QUAD as Uint32Array,
   ox: 0,
   oy: 0,
+  /** L'échelle de dessin de la zone FIXE (px de dessin par unité du nœud) : celle de son
+   * calcul, que la retrace garde (décision du lead, correctif du rite) — l'aperçu et la
+   * pose la lisent, pas celle de la séance, qu'une retrace à un autre zoom change. */
+  dz: 1,
   aplat: null as AplatRec | null,
   /** L'aperçu (et la pose) se mélangent en `alpha-lock`. */
   verrou: false,
 }
 /** Ce que l'aperçu a chargé en dernier : sa zone fixe ne se recharge pas par frame. */
 let zoneApercuDegrade: Float32Array | null = null
+
+/**
+ * LES FRONTIÈRES QU'UN RITE D'ORIGINE A TRAVERSÉES (correctif du rite, décision du lead).
+ * `selLassoWorld` n'est pas un détenteur du rite (dette préexistante, `selectByLasso`) :
+ * après un recentrage, une frontière de racine est DÉCALÉE sous le dessin. La boucle des
+ * détenteurs y range la frontière courante ; une frontière neuve arrive toujours avec une
+ * identité NEUVE (invariant écrit à `selectByLasso`), donc ne s'y trouve pas. Prendre une
+ * telle frontière pour zone est REFUSÉ nommément ; la séance qui la tient déjà, elle,
+ * garde sa zone (translatée avec elle).
+ */
+const frontieresDecalees = new WeakSet<number[]>()
+const REFUS_FRONTIERE_DECALEE = 'La sélection a été décalée par un recentrage — retracez-la'
+/** La frontière courante a-t-elle traversé un rite (et donc glissé sous le dessin) ? */
+function frontiereDecalee(): boolean {
+  return selLassoWorld !== null && frontieresDecalees.has(selLassoWorld)
+}
+/** Contre-preuve du correctif du rite : l'hôte ne décale pas l'origine de la zone fixe. */
+let sabotageDegradeSautOxOy = false
 
 /** Pourquoi chaque cible est indisponible MAINTENANT (`null` = disponible) — lu par la
  * bande C2 et par la résolution. Jamais par frame : à l'ouverture, aux bascules, à l'appui. */
@@ -9606,7 +9629,9 @@ function raisonsCiblesDegrade(): Record<CibleDegrade, string | null> {
       ? 'Aucune sélection — entoure une zone au lasso'
       : selLassoWorld === null
         ? 'Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre'
-        : null,
+        : frontiereDecalee()
+          ? REFUS_FRONTIERE_DECALEE
+          : null,
     aplat: aplatsVivants > 0 ? null : 'Aucun aplat — le pot de peinture en pose un',
     encre,
     ecrete: encre,
@@ -9659,15 +9684,19 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
     // Q4 : la retrace garde la cible ; l'aplat visé reste le même, s'il vit encore.
     c = cibleSeanceDegrade.cible
     aplat = cibleSeanceDegrade.aplat
-    // Une sélection perdue pendant le mode (verrou de calque…) : la retrace est refusée.
-    if ((c === 'aplat' && (aplat === null || aplat.deleted)) || (c === 'selection' && selLassoWorld === null)) return null
+    // L'aplat visé disparu pendant le mode : la retrace est refusée. (Une sélection, elle,
+    // n'est plus relue : la zone déjà tenue est gardée, ci-dessous.)
+    if (c === 'aplat' && (aplat === null || aplat.deleted)) return null
   } else {
     const r = raisonsCiblesDegrade()
     let choix = sabotageDegradeCibleVue ? 'vue' : choixCibleDegrade
     if (choix !== 'auto' && r[choix] !== null) choix = 'auto'
     if (choix === 'auto') {
       if (r.selection === null) c = 'selection'
-      else if (hasSelection()) {
+      else if (frontiereDecalee()) {
+        toast(REFUS_FRONTIERE_DECALEE)
+        return null
+      } else if (hasSelection()) {
         toast('Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre')
         return null
       } else {
@@ -9702,6 +9731,10 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
     toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapproche-toi')
     return null
   }
+  // LA RETRACE GARDE LA ZONE DÉJÀ TENUE (décision du lead, correctif du rite) : même
+  // cible, zone fixe — ni relue (la frontière a pu glisser sous un rite), ni recalculée ;
+  // son origine et son échelle sont les siennes (`z.ox/oy/dz`), translatées par le rite.
+  if (retrace && z.zone !== null && z.cible === c) return nd
   // L'appui (l'origine de la zone fixe) et l'échelle de dessin du nœud — ce que la
   // séance prendra pour A et `drawZoom` (`degradeSaisir`).
   const ox = camera.ptX
@@ -9743,6 +9776,7 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
   z.indices = indices
   z.ox = ox
   z.oy = oy
+  z.dz = dz
   z.aplat = aplat
   z.verrou = c === 'encre' || c === 'ecrete' || (c === 'selection' && alock) || (c === 'aplat' && aplat!.alphaLocked)
   // L'aperçu verrouillé lit l'alpha du calque : le composite, le temps de la séance.
@@ -9839,7 +9873,8 @@ installerGesteDegrade({
     // Zone FIXE : le repère relatif à l'appui ; la vue : relatif à A (G3a).
     const ox = z.zone === null ? s.ax : z.ox
     const oy = z.zone === null ? s.ay : z.oy
-    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom, true)
+    const dzz = z.zone === null ? s.drawZoom : z.dz
+    const p = peintureSeanceDegrade(s, ox, oy, dzz, true)
     if (p === null || (z.zone === null && !zoneVueDegrade(s, ANNEAU_VUE))) {
       apercuDegradeMontre = false
       if (apercuDegrade !== null) apercuDegrade.visible = false
@@ -9864,7 +9899,7 @@ installerGesteDegrade({
     m.zIndex = nextOrder + 1
     const hoteMeshes = stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId))
     if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
-    placerMeshTrait(m, ox, oy, s.drawZoom, s.nd)
+    placerMeshTrait(m, ox, oy, dzz, s.nd)
     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
     camera.dirty = true
   },
@@ -9907,7 +9942,8 @@ installerGesteDegrade({
     }
     const ox = z.zone === null ? s.ax : z.ox
     const oy = z.zone === null ? s.ay : z.oy
-    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
+    const dzz = z.zone === null ? s.drawZoom : z.dz
+    const p = peintureSeanceDegrade(s, ox, oy, dzz)
     if (p === null) return true
     let anneaux: Float32Array
     let debuts: Uint32Array
@@ -9944,7 +9980,7 @@ installerGesteDegrade({
     // comme un trait — décision du lead à la garde de G3a) ; jamais dans le calque
     // écrêté neuf, que l'écrêtage borne déjà.
     const verrou = z.cible !== 'ecrete' && z.verrou
-    const rec = addAplat(anneaux, debuts, p, ox, oy, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
+    const rec = addAplat(anneaux, debuts, p, ox, oy, dzz, p.couleurs[0]!.hex, layerId, s.nd, verrou)
     if (verrou) stack.notifyLockedContent()
     enrolerTrait(rec)
     tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
@@ -34996,6 +35032,16 @@ app.ticker.add(() => {
     // sans prévenir (au moment où `|centre| × zoom` dépasse 1e12). Hors de
     // cette boucle, le bloc en cours de frappe partirait à 10¹² px de l'écran.
     shiftTexte(shift.dx, shift.dy)
+    // LA SÉANCE DU DÉGRADÉ — septième détenteur, transitoire comme la boîte de texte :
+    // A, B et l'état d'avant la saisie (module), et l'origine de sa zone fixe (hôte),
+    // en unités de la racine quand la séance y est née (garde de G3c-3).
+    if (translaterSeanceDegrade(shift.dx, shift.dy) && !sabotageDegradeSautOxOy) {
+      cibleSeanceDegrade.ox -= shift.dx
+      cibleSeanceDegrade.oy -= shift.dy
+    }
+    // La frontière de sélection de racine glisse sous le dessin (elle n'est pas un
+    // détenteur) : notée, pour que le dégradé refuse de la prendre pour zone.
+    if (selLassoWorld !== null && selLassoNd === 0) frontieresDecalees.add(selLassoWorld)
   }
   const t1 = performance.now()
   // Le dégradé en séance (G3a) : le pointeur noté s'applique, l'aperçu et les
@@ -44274,6 +44320,14 @@ app.ticker.add(
     }
     g.destroy()
     return { trace, instructions, nonFinis, maxAbs, boite: trace ? { ...boiteCercle } : null, pose: Number.isFinite(pose.x0) ? pose : null }
+  },
+  /** Contre-preuve du correctif du rite : l'origine `ox/oy` de la zone fixe n'est pas décalée. */
+  sabotageDegradeSautOxOy: (on: boolean) => {
+    sabotageDegradeSautOxOy = on
+  },
+  /** Contre-preuve du correctif du rite (G3a) : la séance n'est pas translatée. */
+  sabotageDegradeSansTranslation: (on: boolean) => {
+    sabotageGeste.sansTranslation = on
   },
   /** Contre-preuve de la garde de G3c-2 (v4) : `poser` rend toujours vrai (la séance
    * finit même hors de portée). */
