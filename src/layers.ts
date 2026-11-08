@@ -1250,6 +1250,23 @@ export class LayerStack {
   private imagesExige = false
 
   /**
+   * L'APERÇU D'UN DÉGRADÉ VERROUILLÉ (G3b, cibles « Sur l'encre » et « Calque
+   * écrêté ») — ou plus. L'aperçu se mélange en `alpha-lock` : il LIT l'alpha de
+   * sa destination, que seul le render target d'un calque porte (leçon n°52 ; le
+   * backbuffer du chemin direct est opaque partout, l'aperçu y couvrirait la vue).
+   * Exigence d'AFFICHAGE, pas de contenu : posée à l'ouverture de la séance,
+   * retirée à sa fin, quelle que soit la sortie — une séance annulée rend le
+   * document à son chemin exact d'avant (le motif de `fxApercu`). L'aplat posé,
+   * lui, exige le composite par `notifyLockedContent`.
+   */
+  exigerCompositeDegrade(v: boolean): void {
+    if (v === this.degradeExige) return
+    this.degradeExige = v
+    this.syncMode()
+  }
+  private degradeExige = false
+
+  /**
    * AUTOUR DE L'EXTRACTION D'UNE VIGNETTE (D3′a) : `true` juste avant, `false`
    * juste après. Une extraction rend la racine du calque dans une cible SANS
    * profondeur : une tuile de calque y passerait sur l'encre plus récente qu'elle
@@ -3552,6 +3569,7 @@ export class LayerStack {
       this.eraseEver ||
       this.douxExige ||
       this.imagesExige ||
+      this.degradeExige ||
       /**
        * T5 — UN EFFET RASTER EXIGE LE COMPOSITE, et il l'exige de deux façons.
        *

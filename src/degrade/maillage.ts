@@ -563,6 +563,17 @@ export function rechargerMaillageDegrade(m: MeshSimple, positions: Float32Array,
   ETATS.set(m, initialiser(e.u, p, cle, 0, 0))
 }
 
+/**
+ * REPEINT un mesh de dégradé EXISTANT sans toucher à sa géométrie — les uniformes
+ * seuls (G3b) : l'aperçu d'une zone FIXE (sélection, aplat) dont seuls A et B
+ * bougent, triangulée une fois à l'ouverture de la séance (spec § 5.7).
+ */
+export function repeindreMaillageDegrade(m: MeshSimple, p: PeintureDegrade, cle: object): void {
+  const e = ETATS.get(m)
+  if (e === undefined) return
+  ETATS.set(m, initialiser(e.u, p, cle, 0, 0))
+}
+
 /** LE RÉGIME DIRECT : arrêts ABSOLUS, étendue au shader, t depuis la position locale. */
 function ecrireDirect(e: EtatDegrade): void {
   const u = e.u

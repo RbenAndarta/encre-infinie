@@ -409,6 +409,7 @@ import {
   installerGesteDegrade,
   modeDegrade,
   ouvrirDegrade,
+  reciblerDegrade,
   sabotageGeste,
   sondeGesteDegrade,
   terminerDegrade,
@@ -580,8 +581,8 @@ import {
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, repereDepuisAB, type PeintureDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
-import { compilerProgrammesEnFond, construireMaillageDegrade, rechargerMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
-import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
+import { compilerProgrammesEnFond, construireMaillageDegrade, rechargerMaillageDegrade, repeindreMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
+import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu, trianglesAplat } from './aplat-rendu'
 import {
   FORME_APLAT,
   FORME_TRAIT,
@@ -9126,6 +9127,200 @@ const INDICES_QUAD = Uint32Array.of(0, 1, 2, 0, 2, 3)
 /** Les quatre coins de la vue + 32 px (px d'écran), réécrits à chaque appel : aucun
  * tableau alloué par frame de séance. */
 const COINS_VUE_DEGRADE = new Float64Array(8)
+
+/**
+ * LES CIBLES (G3b, spec § 4.1) — annoncées dans la bande C1, choisies d'un tap dans
+ * le segmenté C2 ; une cible indisponible y est GRISÉE avec sa raison (leçon n°177).
+ * `auto` (le défaut, rendu à chaque fermeture du mode) = la première qui s'applique :
+ * la sélection à frontière, l'aplat UNI du calque actif sous l'appui, puis la vue — ou
+ * l'encre si le calque est sous Alpha Lock (forcée : « capturé au tracé »). Une
+ * cible choisie qui ne s'applique plus retombe sur `auto`, jamais en silence : la
+ * bande écrit la cible EFFECTIVE de la séance.
+ */
+type CibleDegrade = 'selection' | 'aplat' | 'encre' | 'ecrete' | 'vue'
+const CIBLES_DEGRADE: readonly CibleDegrade[] = ['selection', 'aplat', 'encre', 'ecrete', 'vue']
+const NOMS_CIBLE_DEGRADE: Record<CibleDegrade, string> = {
+  selection: 'Dans la sélection',
+  aplat: 'Sur l’aplat',
+  encre: 'Sur l’encre',
+  ecrete: 'Calque écrêté',
+  vue: 'Dans la vue',
+}
+let choixCibleDegrade: CibleDegrade | 'auto' = 'auto'
+/** Contre-preuve de G3b : toute cible écrit la vue (l'hôte de G3a). */
+let sabotageDegradeCibleVue = false
+/**
+ * LA CIBLE RÉSOLUE de la séance — écrite par `ouvrirCible`, lue par l'aperçu et la
+ * pose. `zone` = la zone FIXE (sélection, aplat) en px de dessin relatifs à
+ * `(ox, oy)` au `drawZoom` de la séance, triangulée UNE fois à l'ouverture (spec
+ * § 5.7) ; `null` = la vue, recalculée autour de A à chaque frame (G3a).
+ */
+const cibleSeanceDegrade = {
+  cible: 'vue' as CibleDegrade,
+  zone: null as Float32Array | null,
+  debuts: Uint32Array.of(0, 4) as Uint32Array,
+  indices: INDICES_QUAD as Uint32Array,
+  ox: 0,
+  oy: 0,
+  aplat: null as AplatRec | null,
+  /** L'aperçu (et la pose) se mélangent en `alpha-lock`. */
+  verrou: false,
+}
+/** Ce que l'aperçu a chargé en dernier : sa zone fixe ne se recharge pas par frame. */
+let zoneApercuDegrade: Float32Array | null = null
+
+/** Pourquoi chaque cible est indisponible MAINTENANT (`null` = disponible) — lu par la
+ * bande C2 et par la résolution. Jamais par frame : à l'ouverture, aux bascules, à l'appui. */
+function raisonsCiblesDegrade(): Record<CibleDegrade, string | null> {
+  const encre = stack.inkOf(stack.activeId) > 0 ? null : 'Le calque actif n’a pas d’encre'
+  return {
+    selection: !hasSelection()
+      ? 'Aucune sélection — entoure une zone au lasso'
+      : selLassoWorld === null
+        ? 'Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre'
+        : null,
+    aplat: aplatsVivants > 0 ? null : 'Aucun aplat — le pot de peinture en pose un',
+    encre,
+    ecrete: encre,
+    vue: stack.active.alphaLock === true ? 'Calque sous Alpha Lock — le dégradé ne se pose que sur son encre' : null,
+  }
+}
+
+/** L'aplat du calque ACTIF le plus haut sous l'appui (px d'écran), ou `null` —
+ * VERROUILLÉ compris (`avecVerrouilles`) : un aplat verrouillé reste celui qu'on voit,
+ * l'appelant le refuse ; l'omettre ferait viser l'aplat CACHÉ dessous (garde de G3b). */
+function aplatSousDegrade(x: number, y: number): AplatRec | null {
+  const actif = stack.activeId
+  const { pile } = pileSousPointe(x, y, 0.5, (t) => t.layerId === actif, true)
+  for (const t of pile) if (t.forme === 'aplat') return t
+  return null
+}
+
+/** La bande C1/C2 suit la cible : le choix (`aria-pressed`), les indisponibles grisées
+ * avec leur raison, et la cible EFFECTIVE écrite en C1 (celle de la séance, sinon le choix). */
+function majCiblesDegrade(enSeance: boolean): void {
+  const r = raisonsCiblesDegrade()
+  for (const c of CIBLES_DEGRADE) {
+    const b = document.getElementById(`degrade-cible-${c}`) as HTMLButtonElement | null
+    if (b === null) continue
+    b.disabled = r[c] !== null
+    b.title = r[c] ?? NOMS_CIBLE_DEGRADE[c]
+    b.setAttribute('aria-pressed', String(enSeance ? cibleSeanceDegrade.cible === c : choixCibleDegrade === c))
+  }
+  const l = document.getElementById('degrade-cible')
+  if (l !== null) l.textContent = enSeance ? NOMS_CIBLE_DEGRADE[cibleSeanceDegrade.cible] : choixCibleDegrade === 'auto' ? 'Cible automatique' : NOMS_CIBLE_DEGRADE[choixCibleDegrade]
+}
+
+/**
+ * RÉSOUT LA CIBLE sous l'appui et prépare la séance (`HoteGesteDegrade.ouvrirCible`).
+ * Les refus sont DITS (leçon n°64) et ne touchent à rien : calque verrouillé ou
+ * masqué (les messages de la brosse), sélection d'objets sans frontière (Q8), aucun
+ * aplat sous l'appui, zone illisible, nœud injoignable.
+ */
+function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | null {
+  const actif = stack.activeId
+  if (refuseCalqueVerrouille(actif, 'le dégradé')) return null
+  if (!stack.effVisible(stack.active)) {
+    toast('Calque masqué — cochez sa case dans le panneau Calques pour poser un dégradé')
+    return null
+  }
+  const alock = stack.active.alphaLock === true
+  let c: CibleDegrade
+  let aplat: AplatRec | null = null
+  if (retrace) {
+    // Q4 : la retrace garde la cible ; l'aplat visé reste le même, s'il vit encore.
+    c = cibleSeanceDegrade.cible
+    aplat = cibleSeanceDegrade.aplat
+    // Une sélection perdue pendant le mode (verrou de calque…) : la retrace est refusée.
+    if ((c === 'aplat' && (aplat === null || aplat.deleted)) || (c === 'selection' && selLassoWorld === null)) return null
+  } else {
+    const r = raisonsCiblesDegrade()
+    let choix = sabotageDegradeCibleVue ? 'vue' : choixCibleDegrade
+    if (choix !== 'auto' && r[choix] !== null) choix = 'auto'
+    if (choix === 'auto') {
+      if (r.selection === null) c = 'selection'
+      else if (hasSelection()) {
+        toast('Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre')
+        return null
+      } else {
+        // L'aplat UNI le plus haut (« colorier une forme en dégradé », après ColorDrop).
+        // Un aplat déjà DÉGRADÉ ne se reprend pas en automatique : une vue couverte
+        // d'un premier dégradé rendrait tout second dégradé impossible sans le dire —
+        // il se reprend d'un tap sur « Aplat » (et « Modifier le dégradé », G5).
+        // Un aplat VERROUILLÉ est sauté (la vue), jamais celui qu'il cache.
+        aplat = aplatSousDegrade(x, y)
+        if (aplat !== null && (aplat.peinture.genre !== 'unie' || aplat.locked === true)) aplat = null
+        c = aplat !== null ? 'aplat' : 'vue'
+      }
+    } else c = choix
+    if (c === 'aplat' && aplat === null) {
+      aplat = aplatSousDegrade(x, y)
+      if (aplat === null) {
+        toast('Aucun aplat du calque actif sous la pointe')
+        return null
+      }
+      // Choisi à la main, un aplat VERROUILLÉ est refusé DÈS l'appui — pas à Terminé.
+      if (aplat.locked === true) {
+        toast('Aplat verrouillé — « Tout déverrouiller » le libère')
+        return null
+      }
+    }
+    // Sous Alpha Lock, « la vue » est l'encre du calque (§ 4.1, forcée).
+    if (c === 'vue' && alock && !sabotageDegradeCibleVue) c = 'encre'
+  }
+  const z = cibleSeanceDegrade
+  const nd = c === 'selection' ? selLassoNd : c === 'aplat' ? (aplat!.nd ?? 0) : ndNaissance()
+  if (!camera.ecranVersNoeud(x, y, nd) || !camera.poserVue(nd)) {
+    toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapproche-toi')
+    return null
+  }
+  // L'appui (l'origine de la zone fixe) et l'échelle de dessin du nœud — ce que la
+  // séance prendra pour A et `drawZoom` (`degradeSaisir`).
+  const ox = camera.ptX
+  const oy = camera.ptY
+  const dz = camera.vueZoom
+  let zone: Float32Array | null = null
+  let debuts: Uint32Array = Uint32Array.of(0, 4)
+  let indices: Uint32Array = INDICES_QUAD
+  if (c === 'selection') {
+    // La FRONTIÈRE de la sélection (unités de `selLassoNd`), en px de dessin relatifs à l'appui.
+    const w = selLassoWorld!
+    zone = new Float32Array(w.length)
+    for (let i = 0; i < w.length; i += 2) {
+      zone[i] = (w[i]! - ox) * dz
+      zone[i + 1] = (w[i + 1]! - oy) * dz
+    }
+    debuts = Uint32Array.of(0, w.length / 2)
+  } else if (c === 'aplat') {
+    // La zone de l'aplat, dans SON nœud, ramenée à l'appui (f64 avant l'écriture f32).
+    const a = aplat!
+    zone = new Float32Array(a.anneaux.length)
+    for (let i = 0; i < a.anneaux.length; i += 2) {
+      zone[i] = (a.originX + a.anneaux[i]! / a.drawZoom - ox) * dz
+      zone[i + 1] = (a.originY + a.anneaux[i + 1]! / a.drawZoom - oy) * dz
+    }
+    debuts = a.debutsAnneaux
+  }
+  if (zone !== null) {
+    const raison = raisonAnneauxInvalides(zone, debuts)
+    indices = raison === null ? trianglesAplat(zone, debuts) : INDICES_QUAD
+    if (raison !== null || indices.length === 0) {
+      toast(c === 'selection' ? 'Cette frontière ne se remplit pas (elle se croise) — retrace la sélection' : 'Cet aplat ne se remplit pas — sa zone est illisible')
+      return null
+    }
+  }
+  z.cible = c
+  z.zone = zone
+  z.debuts = debuts
+  z.indices = indices
+  z.ox = ox
+  z.oy = oy
+  z.aplat = aplat
+  z.verrou = c === 'encre' || c === 'ecrete' || (c === 'selection' && alock) || (c === 'aplat' && aplat!.alphaLocked)
+  // L'aperçu verrouillé lit l'alpha du calque : le composite, le temps de la séance.
+  stack.exigerCompositeDegrade(z.verrou)
+  return nd
+}
 /** La zone « La vue » de la séance : les quatre coins de l'écran + 32 px, en px de
  * dessin relatifs à A. Faux si le nœud est injoignable. */
 function zoneVueDegrade(s: SeanceDegrade, sortie: Float32Array): boolean {
@@ -9147,14 +9342,13 @@ function zoneVueDegrade(s: SeanceDegrade, sortie: Float32Array): boolean {
   }
   return true
 }
-/** La peinture de la séance : A à l'origine, B en px de dessin ; courante → précédente. */
-function peintureSeanceDegrade(s: SeanceDegrade): PeintureDegrade | null {
-  const bx = (s.bx - s.ax) * s.drawZoom
-  const by = (s.by - s.ay) * s.drawZoom
+/** La peinture de la séance, son repère en px de dessin (`dz`) relatifs à `(ox, oy)`
+ * (unités du nœud de la séance) ; courante → précédente. */
+function peintureSeanceDegrade(s: SeanceDegrade, ox: number, oy: number, dz: number): PeintureDegrade | null {
   // A ≡ B (un tap) : un repère singulier — pas de peinture, pas d'aperçu.
-  if (!(Math.hypot(bx, by) > 1e-9)) return null
+  if (!(Math.hypot((s.bx - s.ax) * dz, (s.by - s.ay) * dz) > 1e-9)) return null
   const n = normaliserDegrade({
-    genre: 'degrade', forme: 'lineaire', repere: repereDepuisAB(0, 0, bx, by), etendue: 'prolonger', espace: 'srgb', role: 'peindre',
+    genre: 'degrade', forme: 'lineaire', repere: repereDepuisAB((s.ax - ox) * dz, (s.ay - oy) * dz, (s.bx - ox) * dz, (s.by - oy) * dz), etendue: 'prolonger', espace: 'srgb', role: 'peindre',
     couleurs: [{ t: 0, hex: currentColor }, { t: 1, hex: paletteApi.getPrecedente() }],
     opacites: [{ t: 0, a: 1 }],
   })
@@ -9162,7 +9356,7 @@ function peintureSeanceDegrade(s: SeanceDegrade): PeintureDegrade | null {
 }
 installerGesteDegrade({
   camera,
-  nd: () => ndNaissance(),
+  ouvrirCible: ouvrirCibleDegrade,
   overlay: degradeGfx,
   apercu: (s) => {
     /**
@@ -9182,52 +9376,109 @@ installerGesteDegrade({
       // LE FILET : une séance finie remet le compteur de captures à zéro — un appariement
       // raté (capture abandonnée) ne cache jamais l'aperçu de la séance suivante.
       capturesApercuDegrade = 0
+      zoneApercuDegrade = null
+      stack.exigerCompositeDegrade(false)
       camera.dirty = true
       return
     }
-    const p = peintureSeanceDegrade(s)
-    if (p === null || !zoneVueDegrade(s, ANNEAU_VUE)) {
+    const z = cibleSeanceDegrade
+    // Zone FIXE : le repère relatif à l'appui ; la vue : relatif à A (G3a).
+    const ox = z.zone === null ? s.ax : z.ox
+    const oy = z.zone === null ? s.ay : z.oy
+    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
+    if (p === null || (z.zone === null && !zoneVueDegrade(s, ANNEAU_VUE))) {
       apercuDegradeMontre = false
       if (apercuDegrade !== null) apercuDegrade.visible = false
       return
     }
+    const positions = z.zone ?? ANNEAU_VUE.slice()
     if (apercuDegrade === null) {
-      apercuDegrade = construireMaillageDegrade(ANNEAU_VUE.slice(), INDICES_QUAD, p, 0, cleApercuDegrade)
+      apercuDegrade = construireMaillageDegrade(positions, z.indices, p, 0, cleApercuDegrade)
       apercuDegrade.state.depthTest = false
       apercuDegrade.state.depthMask = false
-    } else rechargerMaillageDegrade(apercuDegrade, ANNEAU_VUE.slice(), INDICES_QUAD, p, cleApercuDegrade)
+    } else if (z.zone !== null && zoneApercuDegrade === z.zone) repeindreMaillageDegrade(apercuDegrade, p, cleApercuDegrade)
+    else rechargerMaillageDegrade(apercuDegrade, positions, z.indices, p, cleApercuDegrade)
+    zoneApercuDegrade = z.zone
     const m = apercuDegrade
-    // ALPHA LOCK du calque (décision du lead, comme Procreate) : l'aplat naît verrouillé,
-    // comme un trait ; l'aperçu se mélange déjà comme lui (le calque verrouillé exige
-    // le composite par sa structure, `syncMode`).
-    ;(m as unknown as { blendMode: string }).blendMode = stack.active.alphaLock === true ? 'alpha-lock' : 'inherit'
+    // Sur l'encre, calque écrêté, sélection ou aplat verrouillés, calque sous Alpha Lock :
+    // le mélange de l'Alpha Lock (§ 4.2) — l'aperçu ne se dépose que là où le calque a
+    // déjà de l'encre (le calque verrouillé exige le composite par sa structure).
+    ;(m as unknown as { blendMode: string }).blendMode = z.verrou ? 'alpha-lock' : 'inherit'
     // Visible — sauf pendant une capture (vignette, export, rejeu) : un état de séance.
     apercuDegradeMontre = true
     m.visible = capturesApercuDegrade === 0
     m.zIndex = nextOrder + 1
     const hoteMeshes = stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId))
     if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
-    placerMeshTrait(m, s.ax, s.ay, s.drawZoom, s.nd)
+    placerMeshTrait(m, ox, oy, s.drawZoom, s.nd)
     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
     camera.dirty = true
   },
   poser: (s) => {
-    const p = peintureSeanceDegrade(s)
-    if (p === null) return
-    const layerId = stack.activeId
+    let layerId = stack.activeId
     if (stack.isLocked(layerId)) {
       toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
       return
     }
-    const anneaux = new Float32Array(8)
-    if (!zoneVueDegrade(s, anneaux)) return
-    // Sous Alpha Lock, l'aplat naît VERROUILLÉ (« capturé au tracé », comme un trait).
-    const verrou = stack.active.alphaLock === true
-    const rec = addAplat(anneaux, Uint32Array.of(0, 4), p, s.ax, s.ay, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
+    const z = cibleSeanceDegrade
+    if (z.cible === 'aplat') {
+      // L'APLAT VISÉ prend la peinture — aucun objet neuf ; le repère dans SES px de
+      // dessin, relatifs à SON origine ; UN pas `peinture` (l'écrivain de G0).
+      const a = z.aplat
+      if (a === null || a.deleted || a.locked === true || stack.isLocked(a.layerId)) {
+        toast('L’aplat visé n’est plus modifiable — rien n’a été posé')
+        return
+      }
+      const pa = peintureSeanceDegrade(s, a.originX, a.originY, a.drawZoom)
+      if (pa === null) return
+      const op = { type: 'peinture' as const, id: a.id, avant: a.peinture, apres: pa, couleurAvant: a.color, couleurApres: pa.couleurs[0]!.hex }
+      appliquerPeinture(a.id, pa, pa.couleurs[0]!.hex)
+      history.push(op)
+      camera.dirty = true
+      return
+    }
+    const ox = z.zone === null ? s.ax : z.ox
+    const oy = z.zone === null ? s.ay : z.oy
+    const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
+    if (p === null) return
+    let anneaux: Float32Array
+    let debuts: Uint32Array
+    if (z.zone !== null) {
+      anneaux = z.zone
+      debuts = z.debuts
+    } else {
+      anneaux = new Float32Array(8)
+      debuts = Uint32Array.of(0, 4)
+      if (!zoneVueDegrade(s, anneaux)) return
+    }
+    // CALQUE ÉCRÊTÉ : un calque NEUF au-dessus de l'actif, écrêté sur lui — le calque,
+    // l'écrêtage et l'aplat font UN pas (un lot : ⌘Z retire tout).
+    const ops: HistoryOp[] = []
+    if (z.cible === 'ecrete') {
+      const rec = stack.addLayer()
+      if (rec === null) {
+        toast('Plus de place pour un calque — le dégradé n’a pas été posé')
+        return
+      }
+      const g = groupAtPosition(rec.id)
+      if (g !== undefined) stack.setLayerGroup(rec.id, g)
+      ops.push({ type: 'layer-add', rec: { ...rec }, index: stack.orderIndex(rec.id) })
+      stack.setClip(rec.id, true)
+      ops.push({ type: 'layer-clip', layerId: rec.id, to: true })
+      tiles.clear()
+      persist.markLayers(stack.layers())
+      layerId = rec.id
+    }
+    // VERROUILLÉ : sur l'encre, ou sur un calque sous Alpha Lock (« capturé au tracé »,
+    // comme un trait — décision du lead à la garde de G3a) ; jamais dans le calque
+    // écrêté neuf, que l'écrêtage borne déjà.
+    const verrou = z.cible !== 'ecrete' && z.verrou
+    const rec = addAplat(anneaux, debuts, p, ox, oy, s.drawZoom, p.couleurs[0]!.hex, layerId, s.nd, verrou)
     if (verrou) stack.notifyLockedContent()
     enrolerTrait(rec)
     tiles.invalidate(rec.wx0, rec.wy0, rec.wx1, rec.wy1)
-    history.push({ type: 'add', id: rec.id })
+    ops.push({ type: 'add', id: rec.id })
+    history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
     persist.markDirty(rec.id)
     persist.preparerGenres()
     stack.touch(layerId)
@@ -9251,6 +9502,9 @@ installerGesteDegrade({
   barre: (mode: ModeDegrade) => {
     const b = document.getElementById('degrade-barre')
     if (b !== null) b.hidden = mode === 'ferme'
+    // Le choix de cible vit le temps du mode : fermé, il revient à `auto`.
+    if (mode === 'ferme') choixCibleDegrade = 'auto'
+    else majCiblesDegrade(mode === 'seance')
     const etat = document.getElementById('degrade-etat')
     if (etat !== null) etat.textContent = mode === 'seance' ? 'Glisse A ou B · ⏎ Terminé' : 'Glisse sur la toile, de A vers B'
     const fin = document.getElementById('degrade-termine') as HTMLButtonElement | null
@@ -9283,6 +9537,14 @@ installerGesteDegrade({
     if (experimentalActif()) ouvrirDegrade()
   })
   document.getElementById('degrade-termine')?.addEventListener('click', () => terminerDegrade())
+  // C2 : un tap choisit la cible ; en séance, A et B la suivent (`reciblerDegrade`).
+  for (const c of CIBLES_DEGRADE) {
+    document.getElementById(`degrade-cible-${c}`)?.addEventListener('click', () => {
+      choixCibleDegrade = c
+      reciblerDegrade()
+      majCiblesDegrade(modeDegrade() === 'seance')
+    })
+  }
   document.getElementById('degrade-annuler')?.addEventListener('click', () => {
     if (!annulerSeanceDegrade()) degradeTerminerImplicite()
   })
@@ -43231,12 +43493,28 @@ app.ticker.add(
   /** G3a : l'état du geste du dégradé (mode, séance, emprise de l'overlay). */
   degradeGeste: () => ({
     ...sondeGesteDegrade(),
+    cible: { effective: cibleSeanceDegrade.cible, choix: choixCibleDegrade, verrou: cibleSeanceDegrade.verrou, raisons: raisonsCiblesDegrade() },
     apercu: apercuDegrade === null ? null : {
       monte: apercuDegrade.parent !== null, visible: apercuDegrade.visible, detruit: apercuDegrade.destroyed,
       dansCalqueActif: apercuDegrade.parent === stack.meshHostFor(stack.activeId, stack.ereDeTete(stack.activeId)),
       pose: [apercuDegrade.position.x, apercuDegrade.position.y, apercuDegrade.scale.x], uni: uniDegrade(apercuDegrade), regime: regimeDegrade(apercuDegrade),
     },
   }),
+  /** G3b : la FRONTIÈRE de la sélection, son nœud et ses sommets projetés à l'écran
+   * (`null` : pas de frontière) — l'oracle de la cible « Dans la sélection ». */
+  selectionFrontiere: () => {
+    if (selLassoWorld === null) return null
+    const ecran: [number, number][] = []
+    for (let i = 0; i < selLassoWorld.length; i += 2) {
+      if (!camera.noeudVersEcran(selLassoWorld[i]!, selLassoWorld[i + 1]!, selLassoNd)) return { nd: selLassoNd, ecran: null }
+      ecran.push([camera.ecrX, camera.ecrY])
+    }
+    return { nd: selLassoNd, ecran }
+  },
+  /** Contre-preuve de G3b : toute cible écrit la vue. */
+  sabotageDegradeCibleVue: (on: boolean) => {
+    sabotageDegradeCibleVue = on
+  },
   /** Contre-preuve de G3a : les poignées en unités de RACINE (à ×10²⁰, A décroché). */
   sabotageDegradeGesteRacine: (on: boolean) => {
     sabotageGeste.racine = on

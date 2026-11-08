@@ -4985,14 +4985,16 @@
       /* LE SEGMENTÉ : le socle du T9 (`#actions .hub-onglets`) — creusé, il
          CONTIENT ses segments ; le choisi est plein (`aria-pressed`). */
       #studio .segmente,
-      #brosses .segmente {
+      #brosses .segmente,
+      #degrade-barre .segmente {
         display: flex;
         padding: 2px;
         background: var(--voile-08);
         border-radius: var(--rayon-petit);
       }
       #studio .segmente button,
-      #brosses .segmente button {
+      #brosses .segmente button,
+      #degrade-barre .segmente button {
         height: 28px;
         padding: 0 12px;
         border-radius: var(--rayon-petit);
@@ -5000,7 +5002,8 @@
         font-size: 0.8125rem;
       }
       #studio .segmente button[aria-pressed='true'],
-      #brosses .segmente button[aria-pressed='true'] {
+      #brosses .segmente button[aria-pressed='true'],
+      #degrade-barre .segmente button[aria-pressed='true'] {
         background: var(--accent-appui);
         color: var(--sur-accent);
         box-shadow: 0 1px 3px var(--ombre-35);
@@ -5338,6 +5341,14 @@
       }
       #degrade-barre .dg-glyphe {
         font-size: 16px;
+      }
+      #degrade-barre .segmente button {
+        height: 26px;
+        padding: 0 9px;
+        font-size: 0.75rem;
+      }
+      #degrade-barre .segmente button:disabled {
+        opacity: 0.4;
       }
       #degrade-barre .pastille:not(:disabled) {
         background: var(--accent, #2f7cf6);
@@ -7437,11 +7448,21 @@
       </div>
     </div>
     <!-- LA BANDE DU DÉGRADÉ (G3a, spec § 5.2 : C1) — un mode, donc nommé, avec
-         ses deux sorties sous les yeux (règle UX de Reda). -->
+         ses deux sorties sous les yeux (règle UX de Reda). G3b : la cible ÉCRITE
+         (C1) et choisie d'un tap (C2) ; une indisponible est grisée, sa raison en
+         bulle. -->
     <div id="degrade-barre" role="toolbar" aria-label="Dégradé" hidden>
       <span class="dg-glyphe" aria-hidden="true">◐</span>
       <b>Dégradé</b>
-      <span>Linéaire · Vue</span>
+      <span>Linéaire ·</span>
+      <span id="degrade-cible">Cible automatique</span>
+      <div class="segmente" role="group" aria-label="Cible du dégradé">
+        <button id="degrade-cible-selection" aria-pressed="false">Sélection</button>
+        <button id="degrade-cible-aplat" aria-pressed="false">Aplat</button>
+        <button id="degrade-cible-encre" aria-pressed="false">Sur l’encre</button>
+        <button id="degrade-cible-ecrete" aria-pressed="false">Calque écrêté</button>
+        <button id="degrade-cible-vue" aria-pressed="false">Vue</button>
+      </div>
       <span id="degrade-etat" class="ui-lecture"></span>
       <button id="degrade-annuler" class="sobre">Annuler</button>
       <button id="degrade-termine" class="sobre pastille" disabled>Terminé</button>

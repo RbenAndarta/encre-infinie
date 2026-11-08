@@ -37,6 +37,7 @@
     "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
     "banc:degrade-document": "node bancs/banc-degrade-document.mjs",
     "banc:degrade-geste": "node bancs/banc-degrade-geste.mjs",
+    "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
     "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
     "banc:degrade-alpha-lock": "node bancs/banc-degrade-alpha-lock.mjs",

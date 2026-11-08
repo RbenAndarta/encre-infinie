@@ -3,8 +3,8 @@ import type { Camera } from '../camera'
 import { pointTracable, rog, rognerSegment, TRACE_MARGE_PX } from '../trace'
 
 /**
- * LE GESTE DU DÉGRADÉ (tranche G3a, `docs/degrade/spec.md` § 5) — le MODE et la
- * SÉANCE, cible « La vue ».
+ * LE GESTE DU DÉGRADÉ (tranches G3a-G3b, `docs/degrade/spec.md` § 5) — le MODE et
+ * la SÉANCE ; la CIBLE (§ 4.1) est résolue par l'hôte à l'appui (`ouvrirCible`).
  *
  * CE MODULE NE CONNAÎT PAS LE DOCUMENT (la frontière d'`ajust.ts`) : il tient la
  * machine d'états, les deux poignées et leur overlay ; l'hôte (`main.ts`) sait ce
@@ -17,8 +17,9 @@ import { pointTracable, rog, rognerSegment, TRACE_MARGE_PX } from '../trace'
  * (`degradeTerminerImplicite`) ; ⌘Z en séance = Annuler ; document remplacé =
  * tout annulé (`degradeAnnulerTout`).
  *
- * LES POIGNÉES vivent dans les unités du NŒUD de la séance (le nœud du regard au
- * premier appui), jamais en px d'écran : projetées à chaque frame par
+ * LES POIGNÉES vivent dans les unités du NŒUD de la séance (celui de la cible au
+ * premier appui : la sélection ou l'aplat visés, sinon le regard), jamais en px
+ * d'écran : projetées à chaque frame par
  * `noeudVersEcran`, et un glisser repasse par `ecranVersNoeud` (leçon n°177). Une
  * molette ou un pincement pendant le glisser bouge la vue ; A reste au point MONDE
  * de l'appui, B suit la pointe.
@@ -43,8 +44,14 @@ export interface SeanceDegrade {
 
 export interface HoteGesteDegrade {
   camera: Camera
-  /** Le nœud du regard (`ndNaissance`). */
-  nd(): number
+  /**
+   * LA CIBLE (G3b, spec § 4.1) : l'hôte la résout sous l'appui `(x, y)` (px d'écran)
+   * — le choix de la bande, ou la première qui s'applique — et rend le NŒUD de la
+   * séance (celui de la sélection, de l'aplat, ou du regard), ou `null` : refus DIT
+   * par l'hôte, aucune séance. `retrace` (Q4) : la cible de la séance en cours est
+   * gardée, son nœud relu.
+   */
+  ouvrirCible(x: number, y: number, retrace: boolean): number | null
   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
    * A, B ou la vue ont changé. */
   apercu(s: SeanceDegrade | null): void
@@ -208,8 +215,14 @@ export function degradeSaisir(e: PointerEvent): boolean {
       return true
     }
   }
-  // Une séance neuve : A = l'appui, dans le nœud du regard (ou de la RACINE, sabotage).
-  const nd = sabotageGeste.racine ? 0 : hote.nd()
+  // Une séance neuve (ou une retrace, Q4) : A = l'appui, dans le nœud de la CIBLE (ou
+  // de la RACINE, sabotage).
+  const c = hote.ouvrirCible(e.offsetX, e.offsetY, seance !== null)
+  if (c === null) {
+    // Refusée (dit par l'hôte) : une retrace refusée laisse la séance telle qu'elle était.
+    return true
+  }
+  const nd = sabotageGeste.racine ? 0 : c
   if (!cam.ecranVersNoeud(e.offsetX, e.offsetY, nd)) return true
   if (!cam.poserVue(nd)) return true
   seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom }
@@ -240,6 +253,50 @@ export function degradeAbandonnerSaisie(): void {
   saisie = null
   pointeur = -1
   detacher()
+  sale = true
+}
+
+/**
+ * LA CIBLE CHANGE PENDANT LA SÉANCE (un tap dans la bande C2) : A et B restent où
+ * ils sont À L'ÉCRAN, repris dans le nœud de la nouvelle cible ; une cible refusée
+ * (dit par l'hôte) annule la séance — jamais une séance tenue dans une cible qui ne
+ * s'applique plus. Hors séance : rien (le prochain appui résout la cible).
+ */
+export function reciblerDegrade(): void {
+  if (hote === null || mode !== 'seance' || seance === null) return
+  const cam = hote.camera
+  if (!cam.noeudVersEcran(seance.ax, seance.ay, seance.nd)) {
+    annulerSeanceDegrade()
+    return
+  }
+  const ax = cam.ecrX
+  const ay = cam.ecrY
+  if (!cam.noeudVersEcran(seance.bx, seance.by, seance.nd)) {
+    annulerSeanceDegrade()
+    return
+  }
+  const bx = cam.ecrX
+  const by = cam.ecrY
+  const c = hote.ouvrirCible(ax, ay, false)
+  const nd = c === null ? 0 : sabotageGeste.racine ? 0 : c
+  if (c === null || !cam.poserVue(nd) || !cam.ecranVersNoeud(ax, ay, nd)) {
+    annulerSeanceDegrade()
+    return
+  }
+  const nax = cam.ptX
+  const nay = cam.ptY
+  if (!cam.ecranVersNoeud(bx, by, nd)) {
+    annulerSeanceDegrade()
+    return
+  }
+  seance.nd = nd
+  seance.ax = nax
+  seance.ay = nay
+  seance.bx = cam.ptX
+  seance.by = cam.ptY
+  seance.drawZoom = cam.vueZoom
+  aEcranX = ax
+  aEcranY = ay
   sale = true
 }
 
