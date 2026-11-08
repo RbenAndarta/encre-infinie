@@ -206,6 +206,7 @@
     "banc:image-ajust-geste": "node bancs/banc-image-ajust-geste.mjs",
     "banc:image-orientation-forme": "node bancs/banc-image-orientation-forme.mjs",
     "banc:liaisons-textures": "node bancs/banc-liaisons-textures.mjs",
+    "banc:export-profond": "node bancs/banc-export-profond.mjs",
     "banc:image-lointain": "node bancs/banc-image-lointain.mjs",
     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",
     "banc:premiere-frame": "node bancs/banc-premiere-frame.mjs",

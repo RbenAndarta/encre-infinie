@@ -288,6 +288,10 @@ export interface InventaireVectoriel {
   photosRasterisees?: number
   photosProfondes?: number
   photosManquantes?: number
+  /** A94 : traits et aplats d'un étage PROFOND hors du cadre « Vue actuelle » — les
+   * autres cadres sont en unités de racine, où ils ne se placent pas : absents, et
+   * DITS. Facultatif (absent = 0). */
+  traitsProfonds?: number
   /** … et celles au filtre BICUBIQUE : le format n'a pas ce lissage, le lecteur
    * lisse à sa façon. */
   photosBicubiques?: number
@@ -1253,6 +1257,13 @@ export function planifierVectoriel(
     avertir(
       `${nb(photosProfondes)} photo${photosProfondes > 1 ? 's' : ''} d'un étage PROFOND du zoom ${photosProfondes > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : le fichier ne sait pas encore placer ce qui vit sous la racine. L'export PNG les rend.`,
       `Photos profondes absentes · ${nb(photosProfondes)}`,
+    )
+  }
+  const traitsProfonds = inv.traitsProfonds ?? 0
+  if (traitsProfonds > 0) {
+    avertir(
+      `${nb(traitsProfonds)} trait${traitsProfonds > 1 ? 's' : ''} d'un étage PROFOND du zoom ${traitsProfonds > 1 ? 'manqueront' : 'manquera'} au ${fmt.nom} : ce cadre se mesure à la racine. Exportez en « Vue actuelle » depuis leur étage, ou en PNG.`,
+      `Traits profonds absents · ${nb(traitsProfonds)}`,
     )
   }
   if (photosManquantes > 0) {

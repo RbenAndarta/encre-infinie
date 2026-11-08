@@ -1819,6 +1819,13 @@ const sabotageImage = {
   /** T7b-2 (garde, majeur) : l'écriture RECALCULE le plan des photos (l'ancien
    * chemin) au lieu de lire celui de la préparation. */
   exportRecalculePlans: false,
+  /** A94 : au cadre « Vue actuelle », l'export vectoriel PLACE un objet profond
+   * en unités de RACINE (origine et échelle de l'écriture d'avant ; le tri hors
+   * cadre, lui, reste lu dans son nœud). */
+  vectorielEnRacine: false,
+  /** A87 : le rayon et le détail d'un trait profond écrit pris à l'échelle de
+   * RACINE (`tessOptionsFor(s, camera.zoom)`), la pose restant juste. */
+  vectorielRayonRacine: false,
   /** T7b-2 (garde, mineur 1) : le profil ICC d'un JPEG n'est PAS écrit (`/DeviceRGB`). */
   pdfSansIcc: false,
   /** image-T8a : un réglage de couleur ne fait PAS recuire les tuiles de la photo. */
@@ -36729,6 +36736,8 @@ interface DevisFenetre {
   h: number
   tx: number
   ty: number
+  /** A94 : l'échelle du nœud du trait (`poseVec.echelle`) — `echelle` à la racine. */
+  echelleNoeud: number
   drawZoom: number
   color: string
   alpha: number
@@ -39166,6 +39175,64 @@ interface RepereVectoriel {
   mapX: (x: number, y: number) => number
   mapY: (x: number, y: number) => number
   vue: [number, number, number, number] | null
+  /** Le cadre est l'ÉCRAN (« Vue actuelle ») : un objet profond s'y place par son
+   * nœud (`poserVectoriel`). Les autres cadres sont en unités de racine. */
+  ecran: boolean
+}
+
+/**
+ * A94 / A87 — LA POSE D'UN OBJET DANS LE FICHIER, LUE DANS SON NŒUD. L'origine
+ * d'un trait d'un nœud `nd ≠ 0` est dans les unités de SON nœud (×2³² par étage) :
+ * `rp.mapX/mapY` la lisaient comme une coordonnée de racine, et `rp.echelle`
+ * (`camera.zoom`, composé, de racine) donnait sa taille — le trait sortait décalé et
+ * à la mauvaise échelle, sans un mot. Au cadre « Vue actuelle », l'origine passe
+ * par `noeudVersEcran` et l'échelle est `vueZoom` (px de l'écran par unité de son
+ * nœud) : LES DEUX lues du même nœud, l'invariant de `noeudVersEcran`. Racine :
+ * `rp.mapX/mapY` et `rp.echelle`, au bit comme avant.
+ *
+ * Rend **false** quand l'objet ne se place pas : profond dans un cadre de racine
+ * (« Tout le dessin », région, sélection — ses bornes même n'y ont pas d'unité
+ * commune), ou d'un nœud que la caméra ne sait pas poser (l'écran ne le montre pas
+ * non plus, n°64). `poseVec` porte alors la pose de racine, que personne ne doit
+ * écrire : les appelants filtrent d'abord (`exclusProfond`, `horsCadreVectoriel`).
+ * Écrite dans `poseVec` sans allouer : le devis la lit par objet.
+ */
+const poseVec = { tx: 0, ty: 0, echelle: 1 }
+function poserVectoriel(s: StrokeRec, rp: RepereVectoriel): boolean {
+  const nd = s.nd ?? 0
+  if (nd !== 0 && !(sabotageImage.vectorielEnRacine && rp.ecran)) {
+    if (rp.ecran && camera.noeudVersEcran(s.originX, s.originY, nd)) {
+      poseVec.tx = camera.ecrX
+      poseVec.ty = camera.ecrY
+      poseVec.echelle = camera.vueZoom
+      return true
+    }
+    poseVec.tx = rp.mapX(s.originX, s.originY)
+    poseVec.ty = rp.mapY(s.originX, s.originY)
+    poseVec.echelle = rp.echelle
+    return false
+  }
+  poseVec.tx = rp.mapX(s.originX, s.originY)
+  poseVec.ty = rp.mapY(s.originX, s.originY)
+  poseVec.echelle = rp.echelle
+  return true
+}
+
+/** Un trait ou un aplat PROFOND dans un cadre de racine (A94) : absent du fichier, et
+ * compté par le devis (`traitsProfonds`). Les photos profondes ont leur propre règle
+ * (`planPhotoVectorielle`). */
+function exclusProfond(s: StrokeRec, rp: RepereVectoriel | null): boolean {
+  return (s.nd ?? 0) !== 0 && s.forme !== 'image' && (rp === null || !rp.ecran)
+}
+
+/** Hors du cadre, dans les unités de l'objet : à la racine, `horsCadre` tel quel ;
+ * profond (cadre « Vue actuelle »), la vue lue dans SON nœud (`bornesVue`) — un
+ * nœud que la caméra ne sait pas poser est hors cadre (l'écran ne le montre pas). */
+function horsCadreVectoriel(s: StrokeRec, rp: RepereVectoriel): boolean {
+  const nd = s.nd ?? 0
+  if (nd === 0) return rp.vue !== null && horsCadre(s, rp.vue)
+  if (!camera.bornesVue(nd, 0)) return true
+  return s.wx1 < camera.bx0 || s.wx0 > camera.bx1 || s.wy1 < camera.by0 || s.wy0 > camera.by1
 }
 
 function repereVectoriel(cadre: ExportCadre): RepereVectoriel | null {
@@ -39180,6 +39247,7 @@ function repereVectoriel(cadre: ExportCadre): RepereVectoriel | null {
       mapX: (x, y) => camera.worldToScreenX(x, y),
       mapY: (x, y) => camera.worldToScreenY(x, y),
       vue: camera.viewWorldBounds(),
+      ecran: true,
     }
   }
   const b = rectangleCadre(cadre)
@@ -39194,6 +39262,7 @@ function repereVectoriel(cadre: ExportCadre): RepereVectoriel | null {
     // Le cadre RÉGION coupe : les traits qui n'y passent pas n'ont rien à faire
     // dans le fichier (le `viewBox` les masquerait, mais on les aurait écrits).
     vue: cadre !== 'tout' ? [b.x0, b.y0, b.x1, b.y1] : null,
+    ecran: false,
   }
 }
 
@@ -39222,24 +39291,29 @@ function rayonMaxEcrit(s: TraitRec, echelle: number, o: BrushOptions = tessOptio
  * pour le fichier (`sourceVectorielle`) et pour le devis des traits écrits à la
  * fenêtre (`inventaireVectoriel`, B59-bis). */
 function traitVectoriel(s: TraitRec, rp: RepereVectoriel): TraitVectoriel | null {
-  const ligne = centerlineFor(s.points, tessOptionsFor(s, rp.echelle))
+  // A94 : la pose et l'échelle lues dans le nœud du trait.
+  if (!poserVectoriel(s, rp)) return null
+  const { tx, ty, echelle } = poseVec
+  // (contre-preuve `vectorielRayonRacine` : le rayon et le détail à l'échelle de racine)
+  const echelleTess = sabotageImage.vectorielRayonRacine ? rp.echelle : echelle
+  const ligne = centerlineFor(s.points, tessOptionsFor(s, echelleTess))
   if (ligne.x.length === 0) return null
   // B59 : l'origine locale recalée près du cadre quand elle en est loin.
   return recalerPresDuCadre({
     x: ligne.x,
     y: ligne.y,
     r: ligne.r,
-    tx: rp.mapX(s.originX, s.originY),
-    ty: rp.mapY(s.originX, s.originY),
+    tx,
+    ty,
     deg: rp.deg,
-    k: rp.echelle / s.drawZoom,
+    k: echelle / s.drawZoom,
     couleur: s.color,
     alpha: s.alpha,
     ...(s.brush.echantillonnage === 2 ? { tangentes: true } : {}),
     // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
     // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
     ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
-  }, rp.w, rp.h, etendueEcrite(s, rp.echelle))
+  }, rp.w, rp.h, etendueEcrite(s, echelleTess))
 }
 
 /** UN APLAT tel que le fichier l'écrit (ColorDrop T8a) : ses anneaux en px de
@@ -39253,14 +39327,16 @@ function aplatVectoriel(s: AplatRec, rp: RepereVectoriel): AplatVectoriel {
 
 /** Le placement d'un aplat dans la page, AVANT le recalage B59 (sans copie). */
 function placementAplat(s: AplatRec, rp: RepereVectoriel): AplatVectoriel {
+  // A94 : dans le nœud de l'aplat (les appelants ont écarté ce qui ne se place pas).
+  poserVectoriel(s, rp)
   return {
     genre: 'aplat',
     anneaux: s.anneaux,
     debuts: s.debutsAnneaux,
-    tx: rp.mapX(s.originX, s.originY),
-    ty: rp.mapY(s.originX, s.originY),
+    tx: poseVec.tx,
+    ty: poseVec.ty,
     deg: rp.deg,
-    k: rp.echelle / s.drawZoom,
+    k: poseVec.echelle / s.drawZoom,
     couleur: s.color,
     alpha: s.alpha,
   }
@@ -39280,9 +39356,10 @@ function placementAplat(s: AplatRec, rp: RepereVectoriel): AplatVectoriel {
 function devisMemorise(s: TraitRec, rp: RepereVectoriel): { svg: number; pdf: number } | null {
   const m = devisFenetreMemo.get(s)
   if (m === undefined || m.gen !== devisGeneration || m.points !== s.points || m.brush !== s.brush) return null
+  poserVectoriel(s, rp)
   return m.echelle === rp.echelle && m.deg === rp.deg && m.w === rp.w && m.h === rp.h &&
     m.drawZoom === s.drawZoom && m.color === s.color && m.alpha === s.alpha && m.verrou === s.thicknessLocked &&
-    m.tx === rp.mapX(s.originX, s.originY) && m.ty === rp.mapY(s.originX, s.originY)
+    m.tx === poseVec.tx && m.ty === poseVec.ty && m.echelleNoeud === poseVec.echelle
     ? m
     : null
 }
@@ -39295,9 +39372,10 @@ function octetsALaFenetre(s: TraitRec, rp: RepereVectoriel): { svg: number; pdf:
     throw new Error('panne forcée du devis (banc)')
   }
   const t = traitVectoriel(s, rp)
+  poserVectoriel(s, rp)
   const n: DevisFenetre = {
     echelle: rp.echelle, deg: rp.deg, w: rp.w, h: rp.h,
-    tx: rp.mapX(s.originX, s.originY), ty: rp.mapY(s.originX, s.originY),
+    tx: poseVec.tx, ty: poseVec.ty, echelleNoeud: poseVec.echelle,
     drawZoom: s.drawZoom, color: s.color, alpha: s.alpha, verrou: s.thicknessLocked, gen: devisGeneration,
     points: s.points, brush: s.brush,
     svg: t === null ? 0 : octetsTraitSvg(t), pdf: t === null ? 0 : octetsTraitPdf(t),
@@ -39318,18 +39396,20 @@ function octetsALaFenetre(s: TraitRec, rp: RepereVectoriel): { svg: number; pdf:
  */
 
 function majorantDevis(s: TraitRec, rp: RepereVectoriel): number {
-  const k = rp.echelle / s.drawZoom
-  const o = tessOptionsFor(s, rp.echelle)
+  poserVectoriel(s, rp)
+  const { tx, ty, echelle } = poseVec
+  const k = echelle / s.drawZoom
+  const o = tessOptionsFor(s, echelle)
   let rMin = Math.min(o.minRadius ?? 0.35, 0.05)
   if (o.bakedRadius) {
     for (let i = 2; i < s.points.length; i += 3) if (s.points[i]! < rMin) rMin = s.points[i]!
   }
-  const fen = fenetreDuCadre(rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY), rp.deg, k, rp.w, rp.h)
+  const fen = fenetreDuCadre(tx, ty, rp.deg, k, rp.w, rp.h)
   // Un sommet écrit : deux nombres du repère RECALÉ (de la taille de la fenêtre),
   // à `decimalesPour(k)` décimales, leurs signes, points et séparateurs.
   const entier = Math.max(1, Math.ceil(Math.log10(Math.max(fen[2] - fen[0], fen[3] - fen[1]) + 1)))
   return majorantFenetre(s.points, fen, {
-    rayon: rayonMaxEcrit(s, rp.echelle, o),
+    rayon: rayonMaxEcrit(s, echelle, o),
     rayonMin: Math.max(rMin, 1e-6) * Math.min(1, o.radiusScale ?? 1),
     k,
     qualite: Math.min(20, Math.sqrt(Math.min(Math.max(o.detail ?? 1, 1), 1e6))),
@@ -39419,8 +39499,9 @@ function attendreDevis(): Promise<void> {
  * pour un rayon baké). */
 function fenetreDuDevis(s: TraitRec, rp: RepereVectoriel): boolean {
   if (devisSabotage) return false
-  const k = rp.echelle / s.drawZoom
-  return regimeOrigine(rp.mapX(s.originX, s.originY), rp.mapY(s.originX, s.originY), k, () => etendueEcrite(s, rp.echelle), rp.w, rp.h) === 2
+  poserVectoriel(s, rp)
+  const { tx, ty, echelle } = poseVec
+  return regimeOrigine(tx, ty, echelle / s.drawZoom, () => etendueEcrite(s, echelle), rp.w, rp.h) === 2
 }
 
 /**
@@ -39436,7 +39517,12 @@ function fenetreDuDevis(s: TraitRec, rp: RepereVectoriel): boolean {
  * compris : faux des deux côtés). En dessous, le trait reste au modèle, au bit.
  */
 function splineSubdivisee(s: TraitRec, rp: RepereVectoriel): boolean {
-  return !devisSabotage && !s.thicknessLocked && rp.echelle / s.drawZoom > 1
+  if (devisSabotage || s.thicknessLocked) return false
+  // À la racine, l'échelle du repère sans poser l'origine (le devis passe ici
+  // pour chaque trait : pas un appel de projection de plus qu'avant A94).
+  if ((s.nd ?? 0) === 0) return rp.echelle / s.drawZoom > 1
+  poserVectoriel(s, rp)
+  return poseVec.echelle / s.drawZoom > 1
 }
 
 /**
@@ -39505,7 +39591,10 @@ function sourceVectorielle(
     // la contre-preuve `dessus` (banc) : les aplats écrits en FIN de calque
     const aplatsDessus: ElementVectoriel[] = []
     for (const s of dedans) {
-      if (vue !== null && horsCadre(s, vue)) continue
+      // A94 : un trait ou un aplat profond — absent d'un cadre de racine (dit au
+      // devis), hors cadre lu dans SON nœud au cadre « Vue actuelle ».
+      if (exclusProfond(s, rp)) continue
+      if (s.forme === 'image' ? vue !== null && horsCadre(s, vue) : horsCadreVectoriel(s, rp)) continue
       // Une PHOTO (T7b), À SA PLACE dans la pile du calque — la même boucle et le
       // même tri que les traits : l'encre plus ancienne passe dessous.
       if (s.forme === 'image') {
@@ -39844,7 +39933,7 @@ async function preparerPhotosVectorielles(
   reduire = false,
 ): Promise<{ photos: Map<string, PhotoVectorielle>; placements: PhotosPreparees['placements']; rp: RepereVectoriel } | string> {
   const rp = repereVectoriel(cadre)
-  if (rp === null) return { photos: new Map(), placements: new Map(), rp: { echelle: 1, deg: 0, w: 0, h: 0, mapX: () => 0, mapY: () => 0, vue: null } }
+  if (rp === null) return { photos: new Map(), placements: new Map(), rp: { echelle: 1, deg: 0, w: 0, h: 0, mapX: () => 0, mapY: () => 0, vue: null, ecran: false } }
   const epoque = epoqueDocument
   const abandons = preparationsExportAbandonnees
   const prets = new Map<string, PhotoVectorielle>()
@@ -40198,6 +40287,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
   let photosProfondes = 0
   let photosManquantes = 0
   let photosBicubiques = 0
+  let traitsProfonds = 0
   const refsPhotos = new Set<string>()
   // PDF (T7b-2) : le poids des photos SI les photos écrites en pixels étaient
   // réduites, et leurs noms — la réduction n'est décidée qu'en fin de compte, sur
@@ -40219,7 +40309,17 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
       }
       continue
     }
-    if (vue !== null && horsCadre(s, vue)) continue
+    // A94 : un trait ou un aplat PROFOND — absent d'un cadre de racine (compté, dit) ;
+    // au cadre « Vue actuelle », hors cadre lu dans SON nœud, et l'échelle de ses
+    // décimales est celle de son nœud (`poseVec.echelle`).
+    const profond = (s.nd ?? 0) !== 0
+    if (exclusProfond(s, rp)) {
+      if (!s.erase) traitsProfonds++
+      continue
+    }
+    if (profond ? horsCadreVectoriel(s, rp!) : vue !== null && horsCadre(s, vue)) continue
+    if (profond) poserVectoriel(s, rp!)
+    const echelleS = profond ? poseVec.echelle : echelle
     if (s.erase) {
       gommes++
       continue
@@ -40244,7 +40344,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
       const place = rp === null ? null : placementAplat(s, rp)
       const regime = place === null ? 0 : regimeAplat(place, rp!.w, rp!.h)
       const sommets = s.anneaux.length / 2
-      if (regime === 0) sommetsAplats += sommets * poidsDecimales(format, echelle / s.drawZoom)
+      if (regime === 0) sommetsAplats += sommets * poidsDecimales(format, echelleS / s.drawZoom)
       else if (exact) sommetsAplats += (aplatVectoriel(s, rp!).anneaux.length / 2) * poidsDecimales(format, 1)
       else sommetsAplats += (sommets + 4 * (s.debutsAnneaux.length - 1)) * poidsDecimales(format, 1)
       if (s.peinture.genre === 'degrade') aplatsDegrades++
@@ -40326,7 +40426,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
         octetsFenetre += aLaFenetre && performance.now() - t0 < DEVIS_MAJORANT_MS ? majorantDevis(s, rp) : Infinity
         enAttente.push(s)
       }
-    } else pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelle / s.drawZoom)
+    } else pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelleS / s.drawZoom)
     if (s.alphaLocked) alphaLock++
     if (s.brush.couverture !== undefined) doux++
   }
@@ -40334,6 +40434,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
   const inv: InventaireVectoriel = {
     traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, sommetsAplats, aplatsDegrades, aplatsNonUnis, aplatsEcartes, images,
     photos, photosOctets, photosTranscodees, photosRasterisees, photosProfondes, photosManquantes, photosBicubiques, blendsPerdus, opacitesGroupe,
+    ...(traitsProfonds > 0 ? { traitsProfonds } : {}),
   }
   // LA RÉDUCTION (T7b-2, décision du lead) : seulement si le PDF, photos à pleine
   // taille, DÉPASSERAIT son budget — jugé sur un devis fini (un trait encore en
