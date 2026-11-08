@@ -418,3 +418,104 @@ export function evaluer(p: PeintureDegrade, tBrut: number): [number, number, num
   }
   return [r, g, b, a]
 }
+
+/* ───────────────────────────── la couleur moyenne ───────────────────────────── */
+
+/** Au-delà de ce nombre de sommets d'anneaux, la moyenne prend les centres des
+ * triangles (pondérés par leur aire) plutôt qu'une grille testée pair-impair. */
+const MOYENNE_SOMMETS_MAX = 4096
+
+/**
+ * LA COULEUR MOYENNE d'un aplat dégradé (G2a, spec § 3.6) — sa MASSE PERÇUE
+ * (leçon n°14), pour les PETITS (< 16 px de tuile) et le surplus du plafond, écrits
+ * dans le lot : moyenne PRÉMULTIPLIÉE de la peinture sur une grille G × G de son
+ * emprise (`minX…maxY`, px de dessin), les seuls points DANS la zone (pair-impair
+ * sur les anneaux). G = 16 pour l'angulaire et les étendues périodiques (répéter,
+ * miroir), 8 sinon (décision du lead, 08/11). Au-delà de `MOYENNE_SOMMETS_MAX`
+ * sommets, ou si aucun point de grille ne tombe dans une zone trop fine : les
+ * centres des triangles, pondérés par leur aire (exact pour une rampe affine sur
+ * chaque triangle). Rend la couleur DROITE (sRGB 0-1) et l'alpha moyen. Hors chemin
+ * chaud : une fois par aplat et par peinture (le cuiseur la garde en cache).
+ */
+export function moyennePeinture(
+  p: PeintureDegrade,
+  anneaux: Float32Array,
+  debuts: Uint32Array,
+  indices: Uint32Array,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): [number, number, number, number] {
+  const inv = inverserRepere(p.repere)
+  // Sommes PRÉMULTIPLIÉES (r·a, g·a, b·a), de l'alpha, et des poids.
+  let sr = 0
+  let sg = 0
+  let sb = 0
+  let sa = 0
+  let sw = 0
+  const ajouter = (x: number, y: number, w: number): void => {
+    if (inv === null) return
+    const u = inv[0] * x + inv[2] * y + inv[4]
+    const v = inv[1] * x + inv[3] * y + inv[5]
+    let t: number
+    if (p.forme === 'lineaire') t = u
+    else if (p.forme === 'radial') t = Math.hypot(u, v)
+    else {
+      t = Math.atan2(v, u) / (2 * Math.PI)
+      if (t < 0) t += 1
+    }
+    const c = evaluer(p, t)
+    sr += c[0] * c[3] * w
+    sg += c[1] * c[3] * w
+    sb += c[2] * c[3] * w
+    sa += c[3] * w
+    sw += w
+  }
+  const nSommets = anneaux.length / 2
+  if (nSommets <= MOYENNE_SOMMETS_MAX && maxX > minX && maxY > minY) {
+    const G = p.forme === 'angulaire' || p.etendue !== 'prolonger' ? 16 : 8
+    for (let j = 0; j < G; j++) {
+      const y = minY + ((j + 0.5) * (maxY - minY)) / G
+      for (let i = 0; i < G; i++) {
+        const x = minX + ((i + 0.5) * (maxX - minX)) / G
+        // Pair-impair sur TOUS les anneaux (`debuts` porte la borne de fin).
+        let dedans = false
+        for (let k = 0; k + 1 < debuts.length; k++) {
+          const a0 = debuts[k]!
+          const a1 = debuts[k + 1]!
+          for (let q = a0, r = a1 - 1; q < a1; r = q++) {
+            const yq = anneaux[2 * q + 1]!
+            const yr = anneaux[2 * r + 1]!
+            if (yq > y !== yr > y) {
+              const xq = anneaux[2 * q]!
+              const xr = anneaux[2 * r]!
+              if (x < ((xr - xq) * (y - yq)) / (yr - yq) + xq) dedans = !dedans
+            }
+          }
+        }
+        if (dedans) ajouter(x, y, 1)
+      }
+    }
+  }
+  if (sw === 0) {
+    for (let k = 0; k + 2 < indices.length; k += 3) {
+      const i0 = 2 * indices[k]!
+      const i1 = 2 * indices[k + 1]!
+      const i2 = 2 * indices[k + 2]!
+      const x0 = anneaux[i0]!
+      const y0 = anneaux[i0 + 1]!
+      const x1 = anneaux[i1]!
+      const y1 = anneaux[i1 + 1]!
+      const x2 = anneaux[i2]!
+      const y2 = anneaux[i2 + 1]!
+      const aire = Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2
+      if (aire > 0) ajouter((x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, aire)
+    }
+  }
+  if (sa <= 0 || sw <= 0) {
+    const c = evaluer(p, p.couleurs[0]!.t)
+    return [c[0], c[1], c[2], 0]
+  }
+  return [sr / sa, sg / sa, sb / sa, sa / sw]
+}

@@ -6,6 +6,8 @@ import type { AplatRec, ImageRec, StrokeRec } from './types'
 import { trianglesAplat } from './aplat-rendu'
 import { coteNiveau, dessinerImage, MailleImage, type NiveauDessin, type PosteImage, type StencilImage } from './images/rendu'
 import { poseImageVide, type VueImage } from './images/geometrie'
+import { dessinerDegrade, PosteDegrade, prechaufferDegrade } from './degrade/maillage'
+import { moyennePeinture, peintureOpaque, type PeintureDegrade } from './degrade/peinture'
 import type { SpatialIndex, SpatialCursor } from './spatial'
 import type { Camera } from './camera'
 import { plancherVerrouDe, rangEre, rangSous, sortIdsByLayerThenOrder } from './order'
@@ -86,6 +88,33 @@ interface Tile {
  * et reprend à l'image suivante à la frame d'après.
  */
 const PASSES_IMAGE_FRAME = 2
+
+/**
+ * LES DÉGRADÉS D'UNE TUILE (G2a, spec § 3.6) : au plus `PASSES_DEGRADE_TUILE`
+ * passes hors lot par tuile — les suivants s'écrivent DANS le lot à leur couleur
+ * moyenne, comptés (`degradesMoyens`) : jamais une passe par valeur sans plafond
+ * (leçon n°171). Un dégradé dont l'empreinte dans la tuile fait moins de
+ * `DEGRADE_PETIT_PX` px y va aussi (masse perçue, leçon n°14). Par FRAME, ses passes
+ * entrent dans le budget des images (`PASSES_IMAGE_FRAME`, PARTAGÉ — décision du
+ * lead, 08/11 : un seul budget GPU hors lot).
+ */
+const PASSES_DEGRADE_TUILE = 32
+const DEGRADE_PETIT_PX = 16
+
+/** Contre-preuves de banc du dégradé en tuile (`banc:degrade-lointain`). */
+export interface SabotageDegradesTuile {
+  /** La passe hors lot coupée : le dégradé cuit UNI au premier arrêt (l'avant-G2a). */
+  tuileSansDegrade: boolean
+  /** Aucun état de stencil : le dégradé déborde sa base (écrêtage) et l'encre (Alpha Lock). */
+  tuileSansStencil: boolean
+  /** Aucune profondeur de rang : une gomme plus récente ne le mord plus. */
+  tuileSansProfondeur: boolean
+  /** Le plafond de passes par tuile levé. */
+  tuileSansPlafond: boolean
+  /** La moyenne gardée par PEINTURE seule (l'avant de la garde G2a) : une
+   * transformation laisse la couleur de l'ancienne géométrie. */
+  moyenneParPeinture: boolean
+}
 
 /** Le niveau qu'une tuile écrit pour une image (`HoteTuiles.niveauImage`) : le
  * niveau AFFICHÉ de la résidence et son côté (`Infinity` pour le damier d'une
@@ -508,6 +537,9 @@ interface BakeJob {
    * seulement s'il n'est pas vide : reposé avant chaque trait écrit dans un lot
    * vide). */
   regimeLot: number
+  /** Passes de dégradé hors lot déjà écrites dans CETTE tuile (G2a, plafond
+   * `PASSES_DEGRADE_TUILE`). */
+  passesDegrade: number
   /** Bits de stencil à remettre à zéro au rendu du lot en cours — cumulés tant
    * que le lot est vide (un trait écarté ne cuit rien mais sa remise à zéro
    * doit précéder le trait suivant), vidés dès qu'ils SONT remis à zéro, avant
@@ -641,6 +673,35 @@ export class TileField {
    * périmée COUVRE (elle porte l'ancien niveau d'une photo), une capture qui la
    * prendrait rendrait la photo floue (T7). */
   perimeesVues = 0
+  /** Contre-preuves du dégradé en tuile (G2a ; `__encre.tiles.sabotageDegrades`). */
+  sabotageDegrades: SabotageDegradesTuile = { tuileSansDegrade: false, tuileSansStencil: false, tuileSansProfondeur: false, tuileSansPlafond: false, moyenneParPeinture: false }
+  /** Sondes de banc (G2a) : dégradés écrits hors lot ; écrits dans le lot à leur
+   * couleur moyenne (petits et surplus du plafond) ; le plus de passes de dégradé
+   * vu dans une tuile depuis la dernière remise à zéro (par le banc). */
+  degradesCuits = 0
+  degradesMoyens = 0
+  passesDegradeTuileMax = 0
+  /** Le poste des écritures de dégradé (`dessinerDegrade`), né au premier. */
+  private posteDegrade: PosteDegrade | null = null
+  /** La cible minuscule du préchauffage (4 × 4), une par contexte (n°170). */
+  private cibleChaude: RenderTexture | null = null
+
+  /**
+   * LE PRÉCHAUFFAGE DES PROGRAMMES DU DÉGRADÉ (garde G2a) : appelé hors tâche par
+   * `main.ts` à la PREMIÈRE naissance d'un dégradé au document (et à la restauration
+   * du contexte s'il en compte un), jamais au démarrage. Après lui, la première
+   * cuisson d'un dégradé dans une tuile ne paie plus la première liaison du programme.
+   */
+  prechaufferDegrades(): void {
+    const poste = (this.posteDegrade ??= new PosteDegrade(this.renderer, this.racine))
+    if (this.cibleChaude === null || this.cibleChaude.destroyed) this.cibleChaude = RenderTexture.create({ width: 4, height: 4 })
+    prechaufferDegrade(poste, this.cibleChaude)
+  }
+  /** La couleur moyenne d'un aplat dégradé, gardée par PEINTURE ET par ANNEAUX (tous
+   * deux immuables : une peinture ou une géométrie neuve est un objet neuf) — une
+   * transformation réécrit les anneaux sous la MÊME peinture (garde G2a) : la zone
+   * couvre une autre part de la rampe, la moyenne doit suivre. */
+  private moyennes = new WeakMap<AplatRec, { p: PeintureDegrade; anneaux: Float32Array; hex: string; a: number }>()
   /** Contre-preuves de banc (posées par `main.ts`, `sabotageImage`). */
   sabotageImages: SabotageImagesTuile = {
     tuileSansImage: false, tuileSansMarque: false, tuileSansProfondeur: false, tuileSansRecuisson: false, tuileRecuissonDure: false,
@@ -746,6 +807,10 @@ export class TileField {
       aplats(): number
       images(): number
       niveauImage(rec: ImageRec): NiveauImageTuile | null
+      /** G2a : cet aplat est-il un dégradé rendu par SON mesh (`degradeAuMesh`) ?
+       * La tuile l'écrit alors hors lot (`cuireDegrade`) ; sinon (uni, fondu — dette
+       * de G7), dans le lot, uni. Le prédicat de `main.ts`, jamais recopié (n°66). */
+      degradeHorsLot(rec: AplatRec): boolean
       planchers(layerId: number): readonly number[]
       /** A62 B7 : le plancher d'écrêtage EFFECTIF d'un calque écrêté (0 : toute
        * sa base). */
@@ -1322,6 +1387,7 @@ export class TileField {
       prof: null,
       etat: null,
       regimeLot: 0,
+      passesDegrade: 0,
       razLot: 0,
     }
     // Un job neuf part d'un lot VIDE : celui d'un job abandonné en pleine
@@ -1429,6 +1495,27 @@ export class TileField {
     const etats = job.etat
     while (budget > 0 && job.cursor < job.ids.length) {
       const rec = this.strokes[job.ids[job.cursor]!]!
+      // UN DÉGRADÉ (G2a) assez grand dans la tuile, sous le plafond de la tuile :
+      // hors lot, comme une image (spec § 3.6). Petit ou au-delà du plafond : dans le
+      // lot à sa couleur moyenne (`appendAplat`).
+      if (rec.forme === 'aplat' && job.point === 0 && this.degradeHorsLot(job, rec, s)) {
+        if (lot.vN > 0) {
+          this.renderLot(job, lot)
+          return
+        }
+        if (this.imagesEpuisees()) return
+        if (etats !== null) {
+          const e = etats[job.cursor]!
+          job.regimeLot = e & ETAT_CLE
+          job.razLot |= (e >> ETAT_RAZ) & (RAZ_BASE | RAZ_ERE)
+        }
+        const ecrite = this.cuireDegrade(job, rec, ox, oy, s)
+        job.cursor++
+        job.point = 0
+        if (ecrite) return
+        budget--
+        continue
+      }
       if (rec.forme === 'image') {
         // UNE IMAGE (calque-image T4, spec § 4.3) : le lot en cours part d'abord,
         // sous SON état de stencil — avant que l'image ne pose le sien —, puis
@@ -2164,8 +2251,13 @@ export class TileField {
    * une optimisation laissée à la mesure.
    */
   private appendAplat(job: BakeJob, b: TileBatch, rec: AplatRec, ox: number, oy: number, s: number, layerAlpha: number): number {
-    const eff = rec.alpha * layerAlpha
-    const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
+    // Un DÉGRADÉ écrit dans le lot (G2a : petit, ou au-delà du plafond de la tuile) :
+    // à sa couleur MOYENNE prémultipliée et son alpha moyen (masse perçue, n°14) —
+    // jamais à son premier arrêt.
+    const moy = this.layerInfo.degradeHorsLot(rec) && !this.sabotageDegrades.tuileSansDegrade ? this.moyenne(rec) : null
+    const eff = (moy === null ? rec.alpha : rec.alpha * moy.a) * layerAlpha
+    const base = moy === null ? rec.color : moy.hex
+    const couleur = eff < 1 ? mixToBg(base, Math.round(eff * 20) / 20, this.bgInt) : base
     b.couleur = packRgb(this.teinteFor(couleur), 1)
     b.grainMot = 0
     b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
@@ -2176,6 +2268,7 @@ export class TileField {
       const cy = ((rec.wy0 + rec.wy1) / 2 - oy) * s
       const h = Math.max(appSize, 0.9) / 2
       pushQuad(b, cx - h, cy - h, cx + h, cy - h, cx - h, cy + h, cx + h, cy + h)
+      if (moy !== null) this.degradesMoyens++
       return 1
     }
     const tri = trianglesAplat(rec.anneaux, rec.debutsAnneaux)
@@ -2199,7 +2292,85 @@ export class TileField {
       pushTriangle(b, bx + a[i0]! * sc, by + a[i0 + 1]! * sc, bx + a[i1]! * sc, by + a[i1 + 1]! * sc, bx + a[i2]! * sc, by + a[i2 + 1]! * sc)
     }
     job.point = 0
+    if (moy !== null) this.degradesMoyens++
     return Math.max(1, nt)
+  }
+
+  /**
+   * CE DÉGRADÉ S'ÉCRIT-IL HORS LOT dans cette tuile (G2a) ? Un dégradé au mesh
+   * (`degradeHorsLot` de l'hôte), visible (aperçu de découpe, calque masqué : les
+   * écarts d'`appendStroke`), d'empreinte ≥ `DEGRADE_PETIT_PX` px de tuile, et sous
+   * le plafond de passes de la tuile. Sinon le lot l'écrit, à sa couleur moyenne.
+   */
+  private degradeHorsLot(job: BakeJob, rec: AplatRec, s: number): boolean {
+    if (this.sabotageDegrades.tuileSansDegrade || rec.previewSplit || !this.layerInfo.degradeHorsLot(rec)) return false
+    if (this.layerInfo.alpha(rec.layerId) <= 0) return false
+    if (rec.wSize * s < DEGRADE_PETIT_PX) return false
+    return job.passesDegrade < PASSES_DEGRADE_TUILE || this.sabotageDegrades.tuileSansPlafond
+  }
+
+  /**
+   * UN DÉGRADÉ DANS LA TUILE (G2a, spec § 3.6) — écrit par `dessinerDegrade` (le
+   * shader de près, leçon n°66) dans la cible de la tuile, par la racine
+   * PERSISTANTE (n°171), seul dans sa passe :
+   *  - posé comme l'est le lot (`appendAplat`) : px de tuile = (origine − coin)·s
+   *    + px de dessin · s / drawZoom ;
+   *  - à la PROFONDEUR de son rang (`job.prof`, tuile à gomme) : une gomme plus
+   *    récente de son calque le mord, comme de près ;
+   *  - sous l'ÉTAT DE STENCIL de sa place (`job.etat`) : il LIT la base d'un calque
+   *    écrêté ou l'encre sous un Alpha Lock (le blend `alpha-lock` de près n'a pas
+   *    de sens ici : la tuile mêle tous les calques), et MARQUE la base ou
+   *    l'étiquette d'ère de son calque là où son alpha atteint ½ (passe de
+   *    marquage d'un translucide, comme l'image) ;
+   *  - opacité = celle du calque, en mélange NORMAL sur le contenu de la tuile (jamais
+   *    le pré-mélange vers le papier, spec § 3.6) ; les modes de calque approchés en
+   *    Normal comme toute l'encre lointaine.
+   * Rend vrai si une passe a eu lieu (ses passes comptent dans le budget des images).
+   */
+  private cuireDegrade(job: BakeJob, rec: AplatRec, ox: number, oy: number, s: number): boolean {
+    if (rec.peinture.genre !== 'degrade') return false
+    const opacite = this.layerInfo.alpha(rec.layerId)
+    const poste = (this.posteDegrade ??= new PosteDegrade(this.renderer, this.racine))
+    let stencil: typeof this.stencilTuile | null = null
+    if (job.etat !== null && !this.sabotageDegrades.tuileSansStencil) {
+      const st = this.stencilTuile
+      const ecrit = REGIMES[job.regimeLot & ETAT_REGIME]![3] !== 0
+      st.job = job
+      st.marquage = ecrit && !peintureOpaque(rec.peinture)
+      st.muette = st.marquage
+      stencil = st
+    }
+    const prof = job.prof !== null && !this.sabotageDegrades.tuileSansProfondeur ? job.prof[job.cursor]! / 65535 : null
+    const sc = s / rec.drawZoom
+    let ecrite = false
+    try {
+      ecrite = dessinerDegrade(
+        poste, rec.anneaux, trianglesAplat(rec.anneaux, rec.debutsAnneaux), rec.peinture, this.cibleDe(job),
+        (rec.originX - ox) * s, (rec.originY - oy) * s, sc, TILE_PX, prof, opacite, stencil,
+      )
+    } finally {
+      this.stencilTuile.job = null
+    }
+    if (!ecrite) return false
+    this.passesImage += stencil !== null && this.stencilTuile.marquage ? 2 : 1
+    if (this.passesImage > this.passesImageMax) this.passesImageMax = this.passesImage
+    job.passesDegrade++
+    if (job.passesDegrade > this.passesDegradeTuileMax) this.passesDegradeTuileMax = job.passesDegrade
+    this.degradesCuits++
+    return true
+  }
+
+  /** La couleur moyenne d'un aplat dégradé (`moyennePeinture`), en cache par peinture. */
+  private moyenne(rec: AplatRec): { hex: string; a: number } {
+    const p = rec.peinture
+    const c = this.moyennes.get(rec)
+    if (c !== undefined && c.p === p && (c.anneaux === rec.anneaux || this.sabotageDegrades.moyenneParPeinture)) return c
+    if (p.genre !== 'degrade') return { hex: rec.color, a: 1 }
+    const m = moyennePeinture(p, rec.anneaux, rec.debutsAnneaux, trianglesAplat(rec.anneaux, rec.debutsAnneaux), rec.minX, rec.minY, rec.maxX, rec.maxY)
+    const hex = '#' + [m[0], m[1], m[2]].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')
+    const r = { p, anneaux: rec.anneaux, hex, a: m[3] }
+    this.moyennes.set(rec, r)
+    return r
   }
 
   /**

@@ -395,6 +395,17 @@ couleur par sommet (A31, `tiles.ts:66-84`), gommes en profondeur de rang (A32), 
   dessous (le trou « BOJA » de A32). V1 : le fondu est IGNORÉ dans les tuiles et c'est une dette nommée, fermée par les
   tuiles de calque de D3′ (la tuile y contient le calque seul).
 
+**FAIT (G2a, 08/11)** — `TileField.cuireDegrade` → `dessinerDegrade` (`degrade/maillage.ts`) : le poste UNIQUE des
+écritures (un mesh rechargé, programme de la CUISSON — le même fragment plus opacité et seuil, un programme à part
+pour que le `discard` ne coupe pas l'early-z de près), profondeur du rang, stencil du lot (passe de marquage d'un
+translucide), opacité du calque en mélange normal ; petits (< 16 px de tuile) et surplus du plafond (32 passes par
+tuile) DANS le lot à la couleur moyenne prémultipliée (`moyennePeinture`, grille 8 × 8, 16 × 16 pour l'angulaire et
+le périodique ; centres de triangles pondérés au-delà de 4 096 sommets), comptés ; passes par frame dans le budget
+PARTAGÉ des images (2). Et la VUE DENSE garde montés les dégradés au mesh qu'elle voit (`degradesDuDoc`) : avant
+que les tuiles ne couvrent (cuisson, niveau neuf au dézoom), les chunks se montraient sans eux — un trou
+(`banc:degrade-lointain`, bascule et dézoom). Fondu : toujours uni dans la tuile (G7). Dégradé de nœud (nd ≠ 0) :
+absent des tuiles, comme l'encre des nœuds.
+
 **Jusqu'à G2 (garde de G1b-2, majeur hérité de G1a-1)** : la TUILE DE CALQUE (D3′a) qui touche un dégradé rendu par
 son mesh se REFUSE (`contenuTuile` → 3, comme l'image) et le sas garde le mesh — elle le cuisait uni au premier arrêt,
 par-dessus lui (`banc:degrade-tuiles-calque`, opaque, translucide, verrouillé, peinture posée après la cuisson). Coût

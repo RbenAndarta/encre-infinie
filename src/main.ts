@@ -555,7 +555,7 @@ import {
 } from './types'
 import { bornesAnneaux, disqueToucheAnneaux, raisonAnneauxInvalides } from './aplat'
 import { evaluer as evaluerDegrade, normaliserDegrade, peintureOpaque, relirePeinture, sabotagesPeinture, tAuPoint as tDegradeAuPoint } from './degrade/peinture'
-import { construireMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
+import { compilerProgrammesEnFond, construireMaillageDegrade, degradeUniPendantGeste, encreDegrade, estMaillageDegrade, poserVueDegrade, profondeurDegrade, regimeDegrade, sabotagesMaillage, sondeDegrade, uniDegrade } from './degrade/maillage'
 import { amorcerTriangulation, aplatNonDessinable, geometrieAplat, geometrieAplatAncree, sondeAplatRendu } from './aplat-rendu'
 import {
   FORME_APLAT,
@@ -1527,9 +1527,102 @@ let aplatsVivants = 0
  * non supprimés. Tenu aux points où l'appartenance change (naissance, suppression,
  * restauration, changement de peinture, document vidé) : il EXIGE le composite
  * avec les images (`majCompositeImages`, spec § 3.2 — une seule structure pour les
- * deux, jamais un drapeau « Ever »).
+ * deux, jamais un drapeau « Ever »). Un ENSEMBLE et non plus un compte (G2a) : la
+ * vue dense garde montés ceux qu'elle voit (`refreshVisible`, branche des tuiles).
  */
-let degradesAuMesh = 0
+const degradesDuDoc = new Set<AplatRec>()
+/**
+ * LE PLAFOND DES DÉGRADÉS MONTÉS EN VUE DENSE (spec § 2.5 : 256 ; garde G2a, mineur 1)
+ * — les plus RÉCENTS d'abord ; les autres attendent (la tuile les porte, couverte).
+ * Le tampon des candidats est réutilisé : aucune allocation par frame de caméra.
+ * (Le 512 « à 16 Go et plus » de la spec n'est pas branché : `deviceMemory` est
+ * plafonné à 8 par Chrome, cf. `budgetNiveaux`.)
+ */
+/**
+ * LE PRÉCHAUFFAGE DES PROGRAMMES DU DÉGRADÉ (garde G2a, option B du lead) — une fois
+ * par CONTEXTE, à la PREMIÈRE naissance d'un dégradé au document (pas au démarrage :
+ * un document sans dégradé n'en paie rien), remis à faux à la restauration du
+ * contexte. Mesuré sans lui : la première compilation du programme de cuisson coûte
+ * ~0,6 s à froid, synchrone dans Pixi — une frame figée au premier dézoom (et au
+ * premier affichage de près pour celui de l'écran, depuis G1a). Préchauffé PAR LE
+ * RENDU, le coût passait seulement du dézoom à la pose (753 ms mesurés dans la
+ * tâche). D'où :
+ *  - B : `compilerProgrammesEnFond` (KHR_parallel_shader_compile) — compilation et
+ *    liaison SANS attente, la complétion lue d'une frame à l'autre (non bloquant),
+ *    au plus `CHAUFFE_FRAMES_MAX` frames. Mesuré à cache FROID : 0 tâche longue à la
+ *    pose ; la première cuisson au dézoom passe de 127-207 ms à ~30 ms (la liaison
+ *    de Pixi, ses lectures synchrones d'uniformes et l'état de pipeline du pilote
+ *    restent — dette nommée). Le rendu d'un triangle juste après, essayé, coûtait
+ *    142-154 ms au repos : écarté ;
+ *  - A′ (sans l'extension) : le préchauffage par le rendu, mais au REPOS
+ *    (`requestIdleCallback`, 2 s au plus ; jamais pendant un geste, reporté sinon) —
+ *    dette nommée : la première compilation à froid (~0,6 s) bloque alors une fois,
+ *    au repos.
+ * `sabotageDegrade` et `tiles` sont déclarés PLUS BAS dans le module : lus dans les
+ * rappels seulement (une naissance d'aplat peut venir tôt — leçon n°11, la TDZ).
+ */
+let degradesPrechauffes = false
+let prechauffagesDegrades = 0
+/** La GÉNÉRATION du contexte GL (garde G2a) : incrémentée à `webglcontextlost` ; une
+ * attente de compilation qui la voit changer s'arrête — jamais de boucle orpheline
+ * qui sonderait l'ancien contexte après une restauration. */
+let generationGl = 0
+const CHAUFFE_FRAMES_MAX = 1200
+function prechaufferDegrades(): void {
+  if (degradesPrechauffes) return
+  degradesPrechauffes = true
+  setTimeout(() => {
+    if (sabotageDegrade.sansPrechauffage) return
+    const auRepos = (f: () => void): void => {
+      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o: { timeout: number }) => number }).requestIdleCallback
+      if (ric !== undefined) ric(f, { timeout: 2000 })
+      else setTimeout(f, 500)
+    }
+    // A′ : le RENDU d'un triangle par programme (`tiles.prechaufferDegrades`), au
+    // repos et jamais pendant un geste.
+    const lancer = (): void => {
+      if (gestureActive()) {
+        auRepos(lancer)
+        return
+      }
+      try {
+        tiles.prechaufferDegrades()
+        prechauffagesDegrades++
+      } catch (err) {
+        console.warn('[encre] préchauffage des programmes du dégradé impossible', err)
+      }
+    }
+    const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl
+    const fond = sabotageDegrade.chauffeParRendu ? null : compilerProgrammesEnFond(gl)
+    if (fond === null) {
+      auRepos(lancer)
+      return
+    }
+    const generation = generationGl
+    let n = 0
+    const suivre = (): void => {
+      // Contexte perdu depuis : les objets sont morts avec lui, la restauration
+      // relance le préchauffage elle-même.
+      if (generation !== generationGl) return
+      if (fond.sonde()) prechauffagesDegrades++
+      else if (++n < CHAUFFE_FRAMES_MAX) requestAnimationFrame(suivre)
+      else fond.abandonner()
+    }
+    requestAnimationFrame(suivre)
+  }, 0)
+}
+const DEGRADES_DENSES_MAX = 256
+/**
+ * L'EMPREINTE ÉCRAN sous laquelle la vue dense ne monte pas un dégradé : 2 px, et
+ * PAS les 16 px du « petit » de la tuile (`DEGRADE_PETIT_PX`). Couverte, la vue le
+ * cache de toute façon ; mais tant qu'elle ne l'est pas (cuisson d'un niveau neuf au
+ * dézoom), un dégradé non monté laisse un TROU de sa taille, l'encre du dessous à nu
+ * — mesuré avec 16 px : le centre de A, 14 px à ×0,047, lu bleu sur 4 frames non
+ * couvertes (`banc:degrade-lointain`, phase 4). Sous 2 px, le trou est sous le pixel.
+ */
+const DEGRADE_DENSE_MIN_PX = 2
+const candidatsDegradesDenses: AplatRec[] = []
+const parOrdreDecroissant = (a: AplatRec, b: AplatRec): number => b.order - a.order
 /**
  * TRAITS DOUX VIVANTS du document (moteur de brosses, D3′a), non supprimés, tous
  * nœuds confondus — la porte des TUILES DE CALQUE (`tuilesCalqueAffichables`) :
@@ -2120,7 +2213,7 @@ function degradeAuMesh(s: StrokeRec): boolean {
     s.peinture.role === 'peindre' && !sabotageDegrade.auChamp
 }
 /** CONTRE-PREUVES : `auChamp` (`banc:degrade-rendu`) — le dégradé reste au champ,
- * UNI, posée AVANT toute pose de dégradé (le compteur `degradesAuMesh` en dépend) ;
+ * UNI, posée AVANT toute pose de dégradé (l'ensemble `degradesDuDoc` en dépend) ;
  * `sansCoupure` (`banc:degrade-translucide`) — le translucide va au flux SANS
  * coupure (`attacherDoux`) : un chunk qui l'enjambe est dessiné tout entier après
  * lui, et le translucide plus ancien qu'il porte, plus profond, y est REJETÉ (il
@@ -2129,7 +2222,7 @@ function degradeAuMesh(s: StrokeRec): boolean {
  * `blendNormal` (`banc:degrade-alpha-lock`) — le verrouillé au blend NORMAL : il
  * couvre toute sa zone au lieu de l'encre seule ; `tuileAcceptee`
  * (`banc:degrade-tuiles-calque`) — la tuile de calque cuit le dégradé, UNI. */
-const sabotageDegrade = { auChamp: false, sansCoupure: false, detacherHorsVue: false, blendNormal: false, tuileAcceptee: false }
+const sabotageDegrade = { auChamp: false, sansCoupure: false, detacherHorsVue: false, blendNormal: false, tuileAcceptee: false, sansPrechauffage: false, chauffeParRendu: false }
 /** Vue sur la ligne centrale du module de tessellation (réutilisée, jamais copiée). */
 const vueLigneDoux: LigneCentraleVue = { n: 0, x: new Float32Array(0), y: new Float32Array(0), r: new Float32Array(0), o: null }
 /** Le constructeur des traits doux POSÉS : chaque construction cède son lot au mesh. */
@@ -2266,6 +2359,8 @@ const tiles = new TileField(app.renderer, index, strokes, teinteDe, {
   aplats: () => aplatsVivants,
   images: () => imagesDuDoc.size,
   niveauImage: (s) => niveauImageTuile(s),
+  // G2a : le dégradé au mesh s'écrit HORS LOT dans la tuile (`cuireDegrade`).
+  degradeHorsLot: (s) => degradeAuMesh(s),
   planchers: (layerId) => stack.planchersDe(layerId),
   plancherClip: (layerId) => stack.plancherClipDe(layerId),
 })
@@ -3315,7 +3410,7 @@ function relacherCoupeImage(s: ImageRec, mi: MailleImage): void {
 /** Le composite tant qu'une image vit (spec § 2.3-4, `exigerCompositeImages`). */
 function majCompositeImages(): void {
   // Les dégradés au mesh aussi (G1a-1) : leur profondeur vit dans la cible du calque.
-  stack.exigerCompositeImages(imagesDuDoc.size > 0 || degradesAuMesh > 0)
+  stack.exigerCompositeImages(imagesDuDoc.size > 0 || degradesDuDoc.size > 0)
 }
 
 /** UNE IMAGE NAÎT OU REVIENT (`addImage`, `restoreStroke`). */
@@ -7260,6 +7355,42 @@ function refreshVisible(): void {
     }
     if (!tiles.coverageComplete) {
       for (const s of mounted) s.epoch = epoch
+    }
+    /**
+     * G2a — LES DÉGRADÉS AU MESH QUE LA VUE DENSE VOIT restent MONTÉS (et se
+     * montent s'ils ne l'étaient pas). Ils ne sont pas dans les chunks : tant que les
+     * tuiles ne couvrent pas (une cuisson, un niveau neuf au dézoom), les chunks
+     * se montrent SANS eux — un trou à leur place, l'encre du dessous à nu
+     * (`banc:degrade-lointain`, phases 3 et 4 : la bascule et le dézoom). Couverte,
+     * la vue les cache avec leur champ (`setFarHidden`) : la tuile les porte
+     * (`cuireDegrade`). Bornés par la vue ; racine seulement — les tuiles ne
+     * lisent que l'index de la racine (un dégradé de nœud y reste absent, dette
+     * commune avec l'encre et les images des nœuds).
+     */
+    if (degradesDuDoc.size > 0) {
+      // Bornés deux fois (garde G2a) : l'EMPREINTE — sous `DEGRADE_DENSE_MIN_PX` px
+      // d'écran, rien à montrer ; le PLAFOND — au plus `DEGRADES_DENSES_MAX`, les plus
+      // récents.
+      const c = candidatsDegradesDenses
+      c.length = 0
+      for (const s of degradesDuDoc) {
+        if (s.deleted || (s.nd ?? 0) !== 0 || s.dragging || s.previewSplit) continue
+        if (s.wx0 > wx1 || s.wx1 < wx0 || s.wy0 > wy1 || s.wy1 < wy0) continue
+        if (s.wSize * camera.zoom < DEGRADE_DENSE_MIN_PX) continue
+        c.push(s)
+      }
+      if (c.length > DEGRADES_DENSES_MAX) {
+        c.sort(parOrdreDecroissant)
+        c.length = DEGRADES_DENSES_MAX
+      }
+      for (const s of c) {
+        s.epoch = epoch
+        if (!s.queued && s.mesh === null && !aplatNonDessinable(s.anneaux, s.debutsAnneaux)) {
+          s.queued = true
+          mountQueue.push(s)
+        }
+      }
+      c.length = 0
     }
   }
   // Les traits verrouillés ont une taille écran constante : jamais filtrés
@@ -13020,7 +13151,7 @@ function removeStroke(id: number): void {
   if (s.forme === 'aplat') {
     aplatsVivants--
     if (degradeAuMesh(s)) {
-      degradesAuMesh--
+      degradesDuDoc.delete(s)
       majCompositeImages()
     }
   }
@@ -13080,8 +13211,9 @@ function restoreStroke(id: number): void {
   if (s.forme === 'aplat') {
     aplatsVivants++
     if (degradeAuMesh(s)) {
-      degradesAuMesh++
+      degradesDuDoc.add(s)
       majCompositeImages()
+      prechaufferDegrades()
     }
   }
   else if (estDoux(s)) douxVivants++
@@ -28830,8 +28962,9 @@ function addAplat(
   strokes.push(rec)
   aplatsVivants++
   if (degradeAuMesh(rec)) {
-    degradesAuMesh++
+    degradesDuDoc.add(rec)
     majCompositeImages()
+    prechaufferDegrades()
   }
   materialiserNoeud(nd)
   indexFor(rec.nd ?? 0).insert(rec.id)
@@ -30829,6 +30962,7 @@ window.addEventListener('pagehide', () => persist.ecrireMaintenant())
  * contexte, et que tout le chemin de restauration ci-dessous en dépend.
  */
 app.canvas.addEventListener('webglcontextlost', (e) => {
+  generationGl++
   e.preventDefault()
   const tx = persist.enabled ? persist.ecrireMaintenant() : false
   txPerte = tx === null || tx === false ? null : tx
@@ -30875,6 +31009,9 @@ app.canvas.addEventListener('webglcontextrestored', () => {
   residenceImages?.contexteRestaure()
   mipmapsPrechauffes = false
   if (imagesDuDoc.size > 0) prechaufferMipmapsImages()
+  // Les programmes du dégradé aussi (G2a) : ils appartenaient au contexte perdu.
+  degradesPrechauffes = false
+  if (degradesDuDoc.size > 0) prechaufferDegrades()
   camera.dirty = true
   // Les invalidations TOUJOURS (une perte pendant `await app.init`, avant notre
   // écouteur, n'a été vue que de Pixi) ; le toast et le bandeau seulement si la
@@ -35294,7 +35431,7 @@ function viderDocument(): number[] {
   etatRegions.vus = false
   stack.extractionGardee = coupeExacte
   aplatsVivants = 0
-  degradesAuMesh = 0
+  degradesDuDoc.clear()
   majCompositeImages()
   douxVivants = 0
   mounted = []
@@ -36338,8 +36475,10 @@ function appliquerPeinture(id: number, peinture: Peinture, couleur: string): voi
   s.peinture = peinture
   const apres = !s.deleted && degradeAuMesh(s)
   if (avant !== apres) {
-    degradesAuMesh += apres ? 1 : -1
+    if (apres) degradesDuDoc.add(s)
+    else degradesDuDoc.delete(s)
     majCompositeImages()
+    if (apres) prechaufferDegrades()
   }
   peindreCouleurs(s.layerId, Uint32Array.of(id), Uint32Array.of(Number.parseInt(couleur.slice(1), 16)), 1, true)
   if (!s.deleted) enrolerTrait(s)
@@ -42531,7 +42670,15 @@ app.ticker.add(
   /** Le RENDU du dégradé (G1a-1) : meshes construits, bascules hors régime (repli
    * uni nommé), dégradés au mesh vivants ; et l'état d'un aplat — au mesh du
    * dégradé, uni en ce moment. */
-  degradeRendu: () => ({ ...sondeDegrade, auMesh: degradesAuMesh }),
+  degradeRendu: () => ({ ...sondeDegrade, auMesh: degradesDuDoc.size, prechauffages: prechauffagesDegrades }),
+  /** Contre-preuve de G2a (garde) : sans préchauffage (à poser AVANT le premier dégradé). */
+  sabotageDegradeSansPrechauffage: (on: boolean) => {
+    sabotageDegrade.sansPrechauffage = on
+  },
+  /** Banc de G2a : le repli A′ (préchauffage par le rendu, au repos) à la place de B. */
+  sabotageDegradeChauffeParRendu: (on: boolean) => {
+    sabotageDegrade.chauffeParRendu = on
+  },
   /** Écritures de grain tombées sur un shader sans groupe de grain ni de dégradé
    * (garde G1a-1) : zéro attendu. */
   sondeGrain: () => ({ ...sondeGrain }),

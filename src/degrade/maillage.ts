@@ -1,4 +1,4 @@
-import { GlProgram, Mesh, type MeshSimple, Shader, Texture, UniformGroup } from 'pixi.js'
+import { type Container, GlProgram, Mesh, type MeshSimple, type Renderer, type RenderTarget, type RenderTexture, Shader, Texture, UniformGroup } from 'pixi.js'
 import { GeometrieMaison } from '../grain'
 import { evaluer, inverserRepere, srgbVersOklab, type PeintureDegrade } from './peinture'
 
@@ -81,6 +81,7 @@ const FRAGMENT = /* glsl */ `#version 300 es
   uniform vec2 uM;
   // La couleur UNIE (premier arrêt, ou teinte de sélection), sRGB 0-1.
   uniform vec3 uEncre;
+  //CUISSON-DECL
   // L'OPACITÉ du rendu uni : celle de la peinture au premier arrêt de couleur
   // (1 pour un dégradé opaque — le produit est alors exact au bit près).
   uniform float uOpaUni;
@@ -148,6 +149,7 @@ const FRAGMENT = /* glsl */ `#version 300 es
   void main() {
     if (uParams.w > 0.5) {
       finalColor = vec4(uEncre * uOpaUni, uOpaUni) * vTeinte;
+      //CUISSON
       return;
     }
     float t;
@@ -214,10 +216,110 @@ const FRAGMENT = /* glsl */ `#version 300 es
     // DROIT, PUIS prémultiplié (la règle SVG/PDF) — vTeinte est blanche et
     // opaque pour un dégradé (la teinte de sélection passe par le rendu uni).
     finalColor = vec4(c * a, a) * vTeinte;
+    //CUISSON
   }
 `
 
+/**
+ * LA VARIANTE DES TUILES (G2a) : le MÊME fragment, plus la CUISSON — x : opacité
+ * (celle du calque, sur le prémultiplié), y : seuil d'alpha (la passe de MARQUAGE
+ * du stencil ne garde que les fragments d'alpha ≥ ½, comme l'image,
+ * `dessinerImage`). Un programme À PART et non un uniforme dans celui de l'écran :
+ * un `discard` dans un fragment coupe l'early-z du GPU, et le shader de près n'en
+ * paie rien (ses bits restent ceux de G1a).
+ */
+const FRAGMENT_CUISSON = FRAGMENT
+  .replace('//CUISSON-DECL', 'uniform vec2 uCuisson;')
+  .split('//CUISSON').join('if (finalColor.a < uCuisson.y) discard;\n      finalColor *= uCuisson.x;')
+
 let programme: GlProgram | null = null
+let programmeCuisson: GlProgram | null = null
+
+/**
+ * LE GRAIN DE SEL DU BANC À CACHE FROID (`banc:degrade-lointain`, phase P) :
+ * `globalThis.__encreNonceShader` (un nombre, posé par le banc AVANT le chargement)
+ * ajoute au fragment une branche morte sur un uniforme (`uParams.w` ne vaut que 0 ou
+ * 1) dont le littéral change à chaque lancement — le source GLSL ET le source Metal
+ * traduit changent, aucun cache du navigateur ni du pilote ne répond : la PREMIÈRE
+ * compilation est mesurée telle qu'un artiste la paierait. Absent : le source est
+ * celui d'avant, au caractère près.
+ */
+function fragmentDe(base: string): string {
+  const nonce = (globalThis as { __encreNonceShader?: unknown }).__encreNonceShader
+  if (typeof nonce !== 'number') return base
+  return base.replace('void main() {', `void main() {\n    if (uParams.w == ${(7 + nonce).toFixed(9)}) { finalColor = vec4(0.0); return; }`)
+}
+
+/** Les deux programmes (écran, cuisson), créés en UN site — leurs sources FINALES
+ * (`GlProgram.vertex/fragment`, après les préprocesseurs de Pixi) sont celles que
+ * Pixi compilera, et celles que `compilerProgrammesEnFond` compile d'avance. */
+function programmes(): [GlProgram, GlProgram] {
+  programme ??= GlProgram.from({ vertex: VERTEX, fragment: fragmentDe(FRAGMENT) })
+  programmeCuisson ??= GlProgram.from({ vertex: VERTEX, fragment: fragmentDe(FRAGMENT_CUISSON) })
+  return [programme, programmeCuisson]
+}
+
+/**
+ * LA COMPILATION EN ARRIÈRE-PLAN DES DEUX PROGRAMMES (garde G2a, option B du lead) —
+ * mesuré : leur PREMIÈRE compilation coûte ~0,6 s à froid (cuisson) sur l'Air,
+ * synchrone dans Pixi (`generateProgram` lit LINK_STATUS aussitôt) : une frame
+ * figée au premier dézoom (cuisson) et au premier affichage de près (écran, depuis
+ * G1a). Ici, par `KHR_parallel_shader_compile` : les sources FINALES compilées et
+ * liées en GL brut, SANS lire le statut ; la sonde rendue lit COMPLETION_STATUS_KHR
+ * (non bloquant) et, à la fin, détruit ses objets — le navigateur garde le
+ * programme lié dans son cache, que la liaison de Pixi retrouve. `null` sans
+ * l'extension (le repli de l'appelant). La sonde rend aussi vrai si le contexte
+ * est perdu (rien à attendre ; les objets sont morts avec lui). `abandonner` libère
+ * les objets sans attendre (l'appelant renonce : plafond de frames — garde G2a).
+ */
+export function compilerProgrammesEnFond(gl: WebGL2RenderingContext): { sonde: () => boolean; abandonner: () => void } | null {
+  const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null
+  if (ext === null) return null
+  const objets: { pr: WebGLProgram; vs: WebGLShader; fs: WebGLShader }[] = []
+  for (const p of programmes()) {
+    const vs = gl.createShader(gl.VERTEX_SHADER)
+    const fs = gl.createShader(gl.FRAGMENT_SHADER)
+    const pr = gl.createProgram()
+    if (vs === null || fs === null || pr === null || p.vertex === undefined || p.fragment === undefined) {
+      // Ce qui a été créé avant l'échec ne fuit pas (garde G2a).
+      if (vs !== null) gl.deleteShader(vs)
+      if (fs !== null) gl.deleteShader(fs)
+      if (pr !== null) gl.deleteProgram(pr)
+      continue
+    }
+    gl.shaderSource(vs, p.vertex)
+    gl.compileShader(vs)
+    gl.shaderSource(fs, p.fragment)
+    gl.compileShader(fs)
+    gl.attachShader(pr, vs)
+    gl.attachShader(pr, fs)
+    gl.linkProgram(pr)
+    objets.push({ pr, vs, fs })
+  }
+  const liberer = (): void => {
+    for (const o of objets) {
+      gl.deleteProgram(o.pr)
+      gl.deleteShader(o.vs)
+      gl.deleteShader(o.fs)
+    }
+    objets.length = 0
+  }
+  return {
+    sonde: () => {
+      if (gl.isContextLost()) {
+        objets.length = 0
+        return true
+      }
+      for (const o of objets) if (gl.getProgramParameter(o.pr, ext.COMPLETION_STATUS_KHR) !== true) return false
+      liberer()
+      return true
+    },
+    abandonner: () => {
+      if (gl.isContextLost()) objets.length = 0
+      else liberer()
+    },
+  }
+}
 
 interface Uniformes {
   uJ: Float32Array
@@ -229,6 +331,8 @@ interface Uniformes {
   uEncre: Float32Array
   uOpaUni: number
   uDepth: number
+  /** Variante des tuiles seulement (`FRAGMENT_CUISSON`). */
+  uCuisson?: Float32Array
   uAncre: Float32Array
   uM: Float32Array
 }
@@ -335,7 +439,25 @@ export function construireMaillageDegrade(
   dx = 0,
   dy = 0,
 ): MeshSimple {
-  programme ??= GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT })
+  return construire(positions, indices, p, depth, cle, dx, dy, false, true)
+}
+
+function construire(
+  positions: Float32Array,
+  indices: Uint32Array,
+  p: PeintureDegrade,
+  depth: number,
+  cle: object,
+  dx: number,
+  dy: number,
+  cuisson: boolean,
+  /** Compté dans `sondeDegrade.construits` — faux pour le préchauffage, qu'aucun
+   * banc ne doit voir comme un mesh d'aplat. */
+  compter: boolean,
+): MeshSimple {
+  let prog: GlProgram
+  const [ecran, cuire] = programmes()
+  prog = cuisson ? cuire : ecran
   const groupe = new UniformGroup({
     uJ: { value: new Float32Array(4), type: 'mat2x2<f32>' },
     uC: { value: new Float32Array(2), type: 'vec2<f32>' },
@@ -351,12 +473,25 @@ export function construireMaillageDegrade(
     uDepth: { value: depth, type: 'f32' },
     uAncre: { value: new Float32Array(4), type: 'vec4<f32>' },
     uM: { value: new Float32Array(2), type: 'vec2<f32>' },
+    ...(cuisson ? { uCuisson: { value: new Float32Array([1, 0]), type: 'vec2<f32>' } } : {}),
   })
-  const shader = new Shader({ glProgram: programme, resources: { degrade: groupe } })
+  const shader = new Shader({ glProgram: prog, resources: { degrade: groupe } })
   // Le type des meshes de trait (comme `meshFromGeo` : la `GeometrieMaison` n'a pas
   // d'UV, aucun lecteur n'en lit sous un shader maison).
   const mesh = new Mesh({ geometry: new GeometrieMaison(positions, indices), shader, texture: Texture.WHITE }) as unknown as MeshSimple
   const u = groupe.uniforms as unknown as Uniformes
+  ETATS.set(mesh, initialiser(u, p, cle, dx, dy))
+  mesh.state.depthTest = true
+  mesh.state.depthMask = true
+  mesh.autoUpdate = false
+  if (compter) sondeDegrade.construits++
+  return mesh
+}
+
+/** L'ÉTAT d'une peinture dans les uniformes `u` — la construction d'un mesh, ou la
+ * RECHARGE du mesh du poste des tuiles (`PosteDegrade`). Régime direct, ou celui
+ * que la mémoire de `cle` a retenu. */
+function initialiser(u: Uniformes, p: PeintureDegrade, cle: object, dx: number, dy: number): EtatDegrade {
   const inv = inverserRepere(p.repere)
   const valeurs = new Float64Array(3 * p.couleurs.length)
   p.couleurs.forEach((c, i) => {
@@ -368,6 +503,7 @@ export function construireMaillageDegrade(
   })
   const premier = p.couleurs[0]!.hex
   u.uEncre.set([canal(premier, 0), canal(premier, 1), canal(premier, 2)])
+  u.uOpaUni = evaluer(p, p.couleurs[0]!.t)[3]
   const [a, b, c, d] = p.repere
   const e: EtatDegrade = {
     u,
@@ -409,12 +545,7 @@ export function construireMaillageDegrade(
     e.imprecis = memo.imprecis
     majUni(e)
   }
-  ETATS.set(mesh, e)
-  mesh.state.depthTest = true
-  mesh.state.depthMask = true
-  mesh.autoUpdate = false
-  sondeDegrade.construits++
-  return mesh
+  return e
 }
 
 /** LE RÉGIME DIRECT : arrêts ABSOLUS, étendue au shader, t depuis la position locale. */
@@ -744,4 +875,141 @@ export function uniDegrade(m: object): boolean {
 export function regimeDegrade(m: object): 'direct' | 'ancre' | null {
   const e = ETATS.get(m)
   return e === undefined ? null : e.regime === 1 ? 'ancre' : 'direct'
+}
+
+/* ═══════════════════ LE DÉGRADÉ DANS UNE TUILE (G2a, spec § 3.6) ═══════════════════ */
+
+/** L'état de stencil d'une écriture hors écran — le contrat de `StencilImage`
+ * (`images/rendu.ts`), posé par l'appelant qui sait lier la cible et ses régimes. */
+export interface StencilDegrade {
+  readonly marquage: boolean
+  poser(cible: RenderTexture | RenderTarget, passe: 0 | 1): void
+  lever(): void
+}
+
+/**
+ * LE POSTE DES ÉCRITURES HORS ÉCRAN : UN mesh de dégradé (programme de la
+ * CUISSON), né à la première écriture et RECHARGÉ à chacune — géométrie (les
+ * anneaux de l'aplat et sa triangulation en cache, jamais copiés) et uniformes —,
+ * comme la maille unique des images (`MailleImage`) : aucune ressource GPU par
+ * valeur du document (leçon n°170). La racine est celle de l'appelant (PERSISTANTE,
+ * n°171), vide entre deux passes.
+ */
+export class PosteDegrade {
+  private mesh: MeshSimple | null = null
+  constructor(
+    readonly renderer: Renderer,
+    readonly racine: Container,
+  ) {}
+
+  /** Le mesh chargé de `p` sur ces triangles. La clef de mémoire du régime est
+   * NEUVE à chaque écriture : une tuile n'hérite d'aucune hystérésis (ni d'un autre
+   * aplat, ni de l'écran) — le seuil seul décide. */
+  charger(positions: Float32Array, indices: Uint32Array, p: PeintureDegrade): MeshSimple {
+    if (this.mesh === null) {
+      this.mesh = construire(positions, indices, p, 0, {}, 0, 0, true, false)
+      return this.mesh
+    }
+    const m = this.mesh
+    const g = m.geometry as unknown as GeometrieMaison
+    g.getBuffer('aPosition').data = positions
+    g.indexBuffer.data = indices
+    const ancien = ETATS.get(m)!
+    ETATS.set(m, initialiser(ancien.u, p, {}, 0, 0))
+    return m
+  }
+}
+
+/**
+ * ÉCRIT un dégradé dans `cible` (une tuile de `cote` px de côté) : ses triangles
+ * (`positions` en px de dessin relatifs à l'origine, `indices`), posés en
+ * (`px`, `py`) à l'échelle `sc` (px de cible par px de dessin) — le régime (direct,
+ * ou ancré au-delà de 2²⁰ px de cible) décidé sur cette vue. `profondeur` : le z de
+ * clip de son RANG (testé et écrit ; `null` : ni test ni écriture). `opacite` : celle
+ * du calque, sur le prémultiplié, en mélange NORMAL sur le contenu de la cible (spec
+ * § 3.6 : jamais le pré-mélange vers le papier des rubans). `stencil` : l'état de son
+ * lot (écrêtage, Alpha Lock — A44) ; un TRANSLUCIDE dans un régime qui écrit le
+ * stencil le marque d'abord là où son alpha atteint ½ (passe de marquage, opacité
+ * nulle : la cible rendue au bit), comme l'image. Rend vrai : une passe a eu lieu.
+ */
+export function dessinerDegrade(
+  poste: PosteDegrade,
+  positions: Float32Array,
+  indices: Uint32Array,
+  p: PeintureDegrade,
+  cible: RenderTexture | RenderTarget,
+  px: number,
+  py: number,
+  sc: number,
+  cote: number,
+  profondeur: number | null,
+  opacite: number,
+  stencil: StencilDegrade | null,
+): boolean {
+  if (indices.length === 0) return false
+  const m = poste.charger(positions, indices, p)
+  const e = ETATS.get(m)!
+  m.position.set(px, py)
+  m.scale.set(sc, sc)
+  m.rotation = 0
+  poserVueDegrade(m, px, py, sc, 0, cote, cote)
+  e.u.uDepth = profondeur ?? 0
+  m.state.depthTest = profondeur !== null
+  const cu = e.u.uCuisson!
+  poste.racine.addChild(m)
+  try {
+    if (stencil !== null && stencil.marquage) {
+      m.state.depthMask = false
+      cu[0] = 0
+      cu[1] = 0.5
+      stencil.poser(cible, 0)
+      poste.renderer.render({ container: poste.racine, target: cible, clear: false })
+    }
+    m.state.depthMask = profondeur !== null
+    cu[0] = opacite
+    cu[1] = 0
+    stencil?.poser(cible, 1)
+    poste.renderer.render({ container: poste.racine, target: cible, clear: false })
+  } finally {
+    stencil?.lever()
+    // La racine VIDE entre deux passes (leçon n°171), la cuisson rendue au neutre.
+    poste.racine.removeChild(m)
+    cu[0] = 1
+    cu[1] = 0
+  }
+  return true
+}
+
+/** La peinture du préchauffage : deux arrêts, une opacité < 1 (le chemin complet). */
+const PEINTURE_CHAUDE: PeintureDegrade = {
+  genre: 'degrade', forme: 'lineaire', repere: [4, 0, 0, 4, 0, 0], etendue: 'prolonger', espace: 'srgb', role: 'peindre',
+  couleurs: [{ t: 0, hex: '#000000' }, { t: 1, hex: '#ffffff' }], opacites: [{ t: 0, a: 0.5 }],
+} as unknown as PeintureDegrade
+
+/**
+ * LE PRÉCHAUFFAGE DES DEUX PROGRAMMES DU DÉGRADÉ (garde G2a) — mesuré : la PREMIÈRE
+ * écriture d'un dégradé dans une tuile coûtait 94 à 214 ms (première liaison du
+ * programme de cuisson par Pixi : compilation, liaison, synchronisation des
+ * uniformes), une frame longue au premier dézoom, la RÈGLE N°1. Un triangle du
+ * programme de l'ÉCRAN puis un du programme de la CUISSON (par le poste, qui
+ * garde son mesh) dans `cible` (minuscule, gardée par l'appelant : Pixi garde à
+ * vie le framebuffer de toute cible qu'on lui passe, leçon n°170 — une par
+ * contexte). Le mesh de l'écran est détruit ; le programme, partagé, reste lié.
+ */
+export function prechaufferDegrade(poste: PosteDegrade, cible: RenderTexture | RenderTarget): void {
+  const pos = new Float32Array([0, 0, 4, 0, 0, 4])
+  const idx = new Uint32Array([0, 1, 2])
+  const m = construire(pos, idx, PEINTURE_CHAUDE, 0.5, {}, 0, 0, false, false)
+  m.state.depthTest = false
+  m.state.depthMask = false
+  poste.racine.addChild(m)
+  try {
+    poste.renderer.render({ container: poste.racine, target: cible, clear: false })
+  } finally {
+    poste.racine.removeChild(m)
+    const g = m.geometry
+    m.destroy()
+    g.destroy()
+  }
+  dessinerDegrade(poste, pos, idx, PEINTURE_CHAUDE, cible, 0, 0, 1, 4, null, 1, null)
 }

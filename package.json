@@ -36,6 +36,7 @@
     "banc:ruban-vif": "node bancs/banc-ruban-vif.mjs",
     "banc:premiere-image": "node bancs/banc-premiere-image.mjs",
     "banc:degrade-document": "node bancs/banc-degrade-document.mjs",
+    "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
     "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
     "banc:degrade-alpha-lock": "node bancs/banc-degrade-alpha-lock.mjs",
     "banc:degrade-translucide": "node bancs/banc-degrade-translucide.mjs",
