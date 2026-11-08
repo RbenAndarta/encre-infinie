@@ -188,6 +188,7 @@
     "banc:image-export-vectoriel": "node bancs/banc-image-export-vectoriel.mjs",
     "banc:image-export-pdf": "node bancs/banc-image-export-pdf.mjs",
     "banc:image-couleur": "node bancs/banc-image-couleur.mjs",
+    "banc:image-pastille": "node bancs/banc-image-pastille.mjs",
     "banc:image-orientation-forme": "node bancs/banc-image-orientation-forme.mjs",
     "banc:image-lointain": "node bancs/banc-image-lointain.mjs",
     "banc:avertissements-pixi": "node bancs/banc-avertissements-pixi.mjs",

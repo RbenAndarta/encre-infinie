@@ -3360,6 +3360,34 @@
       #pastille-rot:hover {
         background: var(--surface-haute);
       }
+      /* « VERROUILLER LA PHOTO ? » (image-T8c) — la pilule de #pastille-rot, en bas au
+         centre (la barre de sélection, qui y vivait, vient de se fermer). */
+      #pastille-verrou-photo {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--charbon);
+        backdrop-filter: var(--flou);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-pastille);
+        padding: 7px 14px;
+        font: 600 0.75rem/1 system-ui, sans-serif;
+        cursor: pointer;
+        z-index: 40;
+      }
+      #pastille-verrou-photo[hidden] {
+        display: none;
+      }
+      #pastille-verrou-photo:hover {
+        background: var(--surface-haute);
+      }
+      /* Pendant un geste, comme la barre : pâlie, et aucun pointeur. */
+      #pastille-verrou-photo.geste {
+        opacity: 0.35;
+        pointer-events: none;
+      }
       /* REJEU VIDÉO (vague 10, T8) — le mode MODAL, ses deux pièces.
 
          LE VOILE est TRANSPARENT et c'est délibéré : il ne cache rien, il
@@ -7765,6 +7793,9 @@
          clic redresse. `title` et `aria-label` disent le raccourci, pour que la
          sortie soit connaissable sans avoir à cliquer. -->
     <button id="pastille-rot" title="Canevas tourné — cliquer pour redresser (⇧R)" aria-label="Redresser le canevas"></button>
+    <!-- « VERROUILLER LA PHOTO ? » (image-T8c) : 4 s à la sortie de la transformation
+         d'une photo insérée, une fois par photo ; un tap pose son verrou d'objet. -->
+    <button id="pastille-verrou-photo" hidden title="Verrouiller la photo — elle ne se sélectionne plus ni ne se déplace en dessinant ; « Tout déverrouiller » la libère">Verrouiller la photo ?</button>
     <!-- DEUX BARRES, UNE PAR OUTIL (constat n°31 : « le modal de sélection est
          très mal présenté, trop d'options, tout en vrac »). Procreate n'a pas un
          modal : il a deux OUTILS dans la barre haute — S (Sélection) et V

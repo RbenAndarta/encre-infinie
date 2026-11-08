@@ -1646,6 +1646,13 @@ const sabotageImage = {
   papierSansVignette: false,
   /** image-T8a (garde) : la signature d'une photo préparée ignore son réglage de couleur. */
   signatureSansCouleur: false,
+  /** image-T8c : la pastille « Verrouiller la photo ? » revient à chaque sortie de la photo. */
+  pastilleRepete: false,
+  /** image-T8c : la pastille est proposée même pour une photo annulée ou supprimée. */
+  pastilleSurSupprimee: false,
+  /** image-T8c (garde, bloquant) : la bascule de document n'oublie pas la pastille, et
+   * son filet `strokes[id] === p` est éteint. */
+  pastilleSansBascule: false,
   /** T7 : le drain de capture n'attend pas les tuiles PÉRIMÉES (l'ancien niveau capturé). */
   captureSansPerimees: false,
   /** T7 : Échap n'annule PAS la préparation des photos d'un export (l'ancien état sans sortie). */
@@ -1728,6 +1735,18 @@ let changementsOutil = 0
 let dernierOutilVu: string | null = null
 let parInsertion = false
 /**
+ * LA PASTILLE « VERROUILLER LA PHOTO ? » (image-T8c ; spec § 7.1, décision du
+ * 08/11 : une fois par photo, 4 s). `photoAProposer` : la photo qu'une insertion
+ * vient d'ouvrir en transformation — consommée à la PREMIÈRE sortie de sa
+ * sélection (`clearSelection`), quelle qu'elle soit ; la proposition attend une
+ * frame, le temps qu'une annulation ou une suppression ait retiré la photo.
+ * En tête de module : `clearSelection` est appelée par `tools.install` (n°11).
+ */
+let photoAProposer: ImageRec | null = null
+let photoPastille: ImageRec | null = null
+let pastilleVerrouTimer: ReturnType<typeof setTimeout> | null = null
+let pastilleGesteVu = false
+/**
  * LE DOCUMENT EST-IL OUVERT ? (garde T5, passe 2) — faux jusqu'à la FIN du bloc de
  * démarrage, dont trois `await` de haut niveau (Galerie, verrou d'écriture,
  * `persist.init`) laissent passer des événements : un ⌘V ou un dépôt pendant
@@ -1755,6 +1774,8 @@ window.addEventListener('keydown', (e) => {
   // L'EXPORT QUI PRÉPARE SES PHOTOS (T7) : abandonné à son prochain point de
   // contrôle (après chaque décodage, et avant la capture).
   if (preparationsExportEnVol > 0 && !sabotageImage.exportSansAnnulation) preparationsExportAbandonnees++
+  // La pastille « Verrouiller la photo ? » (image-T8c) se ferme à Échap.
+  if (photoPastille !== null) cacherPastilleVerrou()
 }, { capture: true })
 /** Le toast d'O30, quand ⌘V n'a ni sélection ni image à coller. */
 const RIEN_A_COLLER = 'Rien à coller — copie une image (capture d’écran, « Copier l’image »), ou copie une sélection vers un calque (⌘C)'
@@ -20799,6 +20820,14 @@ function clearSelection(): void {
   // était — un état de geste qui survit à sa sortie (leçon n°49). C'est
   // `selectAt` qui repose le mémo, APRÈS son propre appel à cette fonction.
   pileClic = null
+  // LA PASTILLE « Verrouiller la photo ? » (image-T8c) : la sortie de la
+  // transformation ouverte par une insertion — UNE fois par photo (la référence
+  // est consommée ici, par toute sortie : Échap, vide, outil, ⌘Z, Suppr).
+  if (photoAProposer !== null) {
+    const p = photoAProposer
+    if (!sabotageImage.pastilleRepete) photoAProposer = null
+    requestAnimationFrame(() => proposerVerrouPhoto(p))
+  }
   // Le chemin ouvert (T5) meurt avec la sélection, par la MÊME porte que le
   // cycle : Échap, changement d'outil, ⌘Z, clic dans le vide, opération de
   // calque. Une seule sortie à tenir au lieu d'une liste à maintenir (leçon
@@ -28963,6 +28992,76 @@ async function insererImages(fichiers: readonly File[], point: [number, number] 
   selOriginal.clear()
   selOriginal.set(derniere.id, snapshotGeom(derniere))
   syncSelectionBar()
+  // À la sortie de cette transformation, la pastille (image-T8c) — posé APRÈS
+  // l'ouverture, qui vide d'abord la sélection d'avant.
+  photoAProposer = derniere
+}
+
+/**
+ * PROPOSE LE VERROU de la photo `p` (image-T8c) : la pastille 4 s, un tap pose le
+ * verrou d'OBJET (T15) — un pas d'annulation —, rien d'autre ne se passe sinon.
+ * Rien si la photo a été annulée, supprimée ou déjà verrouillée entre-temps.
+ */
+function proposerVerrouPhoto(p: ImageRec): void {
+  if ((p.deleted && !sabotageImage.pastilleSurSupprimee) || p.locked === true || estVerrouille(p)) return
+  // Le DOCUMENT a changé (Galerie : `strokes` remplacé sans marquer `deleted`) —
+  // garde t4, bloquant : jamais la photo d'un autre document.
+  if (strokes[p.id] !== p && !sabotageImage.pastilleSansBascule) return
+  // Une SÉLECTION est ouverte (un autre objet tapé, un lasso, une nouvelle
+  // insertion) : la pastille n'irait pas sur sa barre (garde t4, mineur 1).
+  if (hasSelection()) return
+  const b = document.getElementById('pastille-verrou-photo')
+  if (b === null) return
+  photoPastille = p
+  b.hidden = false
+  if (pastilleVerrouTimer !== null) clearTimeout(pastilleVerrouTimer)
+  pastilleVerrouTimer = setTimeout(cacherPastilleVerrou, 4000)
+}
+
+function cacherPastilleVerrou(): void {
+  if (pastilleVerrouTimer !== null) clearTimeout(pastilleVerrouTimer)
+  pastilleVerrouTimer = null
+  photoPastille = null
+  const b = document.getElementById('pastille-verrou-photo')
+  if (b !== null && !b.hidden) b.hidden = true
+  if (b !== null && pastilleGesteVu) b.classList.remove('geste')
+  pastilleGesteVu = false
+}
+
+/** Le DOCUMENT est remplacé (Galerie, import, relecture — les sites de
+ * `epoqueDocument++`) : rien à proposer, plus rien de proposé (garde t4, bloquant). */
+function oublierPastilleVerrou(): void {
+  if (sabotageImage.pastilleSansBascule) return
+  photoAProposer = null
+  cacherPastilleVerrou()
+}
+
+/** Pendant un GESTE, la pastille ne prend pas les pointeurs (classe `geste`, comme
+ * la barre) — lu une fois par frame dans le ticker, un booléen quand elle est absente. */
+function syncPastilleGeste(): void {
+  if (photoPastille === null) return
+  const g = gestureActive()
+  if (g === pastilleGesteVu) return
+  pastilleGesteVu = g
+  document.getElementById('pastille-verrou-photo')?.classList.toggle('geste', g)
+}
+
+function verrouillerPhotoPastille(): void {
+  // Jamais pendant un geste (garde t4, mineur 2) : la classe `geste` l'écarte déjà.
+  if (gestureActive()) return
+  const p = photoPastille
+  cacherPastilleVerrou()
+  if (p === null || p.deleted || p.locked === true) return
+  if (strokes[p.id] !== p && !sabotageImage.pastilleSansBascule) return
+  appliquerVerrous([p.id], true)
+  history.push({ type: 'lock', ids: [p.id], to: true })
+  toast('Photo verrouillée — « Tout déverrouiller » la libère')
+}
+{
+  const b = document.getElementById('pastille-verrou-photo')
+  // `pointerdown` arrêté : le tap sur la pastille n'est jamais un geste de la toile.
+  b?.addEventListener('pointerdown', (e) => e.stopPropagation())
+  b?.addEventListener('click', verrouillerPhotoPastille)
 }
 
 /**
@@ -30831,6 +30930,7 @@ function appliquerBase(
 ): void {
   // Le document est remplacé : une insertion en vol ne posera rien (garde T5).
   epoqueDocument++
+  oublierPastilleVerrou() // image-T8c : la pastille d'un autre document
   const {
     strokes: saved,
     camera: savedCam,
@@ -33500,6 +33600,7 @@ app.ticker.add(() => {
   // L'anti-vol de la barre (U11) : juste après la boîte, qui vient de poser son
   // emprise à l'écran. Une lecture de booléen quand la barre n'est pas là.
   syncBarreGeste()
+  syncPastilleGeste()
   // Frontière de sélection — jamais pendant le TRACÉ, qui dessine déjà dans le
   // même Graphics et doit gagner (le trait plein montre le geste en cours, les
   // pointillés montrent le résultat au repos).
@@ -35017,6 +35118,7 @@ function documentPourEncre(): EncreSource {
 function viderDocument(): number[] {
   // Une insertion de photo en vol ne posera rien dans le document qui suit (garde T5).
   epoqueDocument++
+  oublierPastilleVerrou() // image-T8c : la pastille d'un autre document
   /**
    * L'AJUSTEMENT EN COURS D'ABORD (9.1), avant même la sélection : sa cible est
    * une liste d'INDEX de `strokes[]` figée à son ouverture. Après remplacement,
@@ -35736,6 +35838,7 @@ async function changerBaseDocument(base: string): Promise<{
   // AVANT les `await` (garde T5) : une insertion qui relit l'époque après eux
   // refuse sa pose, la bascule aboutisse ou non.
   epoqueDocument++
+  oublierPastilleVerrou() // image-T8c : la pastille d'un autre document
   // La caméra fait partie du document : sans cette marque, la pose courante ne
   // serait enregistrée que si elle avait bougé depuis moins de 800 ms.
   persist.markCamera(poseCameraEnregistrable())

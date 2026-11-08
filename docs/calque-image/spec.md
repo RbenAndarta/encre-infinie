@@ -600,8 +600,9 @@ interne d'une sélection garde sa priorité s'il y a une sélection copiée plus
 
 - **Opacité du calque** : LE réglage du calque (Procreate) ; un curseur rapide dans la rangée du calque photo (P6
   calques : opacité dépliée dans la liste).
-- **Verrouiller** le calque : existe (`locked`, T15) ; l'insertion le PROPOSE à la validation de la transformation
-  (« Verrouiller la photo ? » en pastille, un tap) — l'accident n° 1 du calque est de déplacer sa photo en dessinant.
+- **Verrouiller la photo** (verrou d'OBJET, `locked`, T15 — décision du 08/11, image-T8c : pas le verrou du calque,
+  qui reste dessinable) : l'insertion le PROPOSE à la sortie de la transformation (« Verrouiller la photo ? » en
+  pastille, un tap) — l'accident n° 1 du calque est de déplacer sa photo en dessinant.
 - **Désaturer** et **Atténuer** (éclaircir vers le papier de 60 %, la « photo pâle » du calque de mise en place), au
   menu de l'image : une matrice de couleur par image, non destructive, un pas d'annulation, exportée telle quelle en
   PNG (et en SVG/PDF par un filtre `feColorMatrix` / une image pré-calculée — T7).
@@ -801,7 +802,10 @@ T4 n'attend pas D3′, et D3′ réutilise `dessinerImage`.
 3. **Ajustements EXACTS** sur les photos : les fonctions de `ajust.ts` dans le shader, oracle sur 512 couleurs
    OBLIGATOIRE (n°66 : deux écritures d'une formule) ; Courbes et Carte de dégradé ACCEPTÉES (§ 1.4 mis à jour).
 4. **Plafond de 8 opérations** empilées par photo, puis refus nommé et « Pixelliser ».
-5. **Pastille « Verrouiller la photo ? »** (Q14) : une fois par photo, 4 s.
+5. **Pastille « Verrouiller la photo ? »** (Q14) : une fois par photo, 4 s, à la PREMIÈRE sortie de la transformation
+   ouverte par l'insertion (Échap, vide, outil — pas une annulation ni une suppression), en mémoire seulement ; un tap
+   pose le verrou d'OBJET de la photo (T15), pas celui du calque : l'accident visé est de DÉPLACER la photo, son calque
+   reste dessinable ; sortie « Tout déverrouiller » (image-T8c).
 6. **Fenêtre de référence** comme Procreate (ouverte en haut à droite, ¼ de l'écran, pipette au maintien dedans,
    position et taille par document, jamais exportée).
 7. **Retrait de `reference.ts`** sans migration (Q8).
