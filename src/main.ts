@@ -402,6 +402,9 @@ import {
   basculerDegrade,
   degradeAbandonnerSaisie,
   degradeAnnulerTout,
+  degradeNoterRetouche,
+  defaireDegrade,
+  reinitialiserDegrade,
   degradeFrame,
   degradeSaisir,
   degradeTerminerImplicite,
@@ -9222,6 +9225,43 @@ let sabotageDegradeCibleVue = false
 let formeDegrade: FormeDegrade = 'lineaire'
 let etendueDegrade: EtendueDegrade = 'prolonger'
 let inverseDegrade = false
+/**
+ * LA CROIX D'ACTIONS (G3c-2, spec § 5.3 étape 9) — ouverte par un TAP hors des poignées
+ * pendant la séance : Terminé · Défaire · Aperçu maintenu · Annuler · Réinitialiser.
+ * DOM, posée au tap (gardée dans la fenêtre). Fermée par chacun de ses boutons (sauf
+ * l'aperçu maintenu, qu'on tient), par Échap, par tout posé sur la toile et par toute
+ * transition du mode (`barre`) — jamais un état sans sortie (leçon n°49).
+ */
+let croixDegradeOuverte = false
+/** L'aperçu caché tant qu'on appuie sur « Aperçu maintenu » — un appariement exact du
+ * compteur de captures (jamais deux « rendre » pour un « cacher »). */
+let maintenuDegrade = false
+/** Contre-preuve de G3c-2 : chaque retouche de la pile pousse un pas VIDE dans l'historique. */
+let sabotageDegradePileHistorique = false
+function ouvrirCroixDegrade(x: number, y: number): void {
+  const c = document.getElementById('degrade-croix')
+  if (c === null) return
+  c.hidden = false
+  const r = c.getBoundingClientRect()
+  c.style.left = `${Math.max(8, Math.min(window.innerWidth - r.width - 8, x - r.width / 2))}px`
+  c.style.top = `${Math.max(8, Math.min(window.innerHeight - r.height - 8, y - r.height / 2))}px`
+  croixDegradeOuverte = true
+}
+/** Ferme la croix (et rend l'aperçu s'il était maintenu caché) ; vrai si elle était ouverte. */
+function fermerCroixDegrade(): boolean {
+  relacherMaintenuDegrade()
+  if (!croixDegradeOuverte) return false
+  croixDegradeOuverte = false
+  const c = document.getElementById('degrade-croix')
+  if (c !== null) c.hidden = true
+  return true
+}
+function relacherMaintenuDegrade(): void {
+  if (!maintenuDegrade) return
+  maintenuDegrade = false
+  apercuDegradeCapture?.(false)
+}
+
 /** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
  * barre de sélection n'est plus cachée en mode ; `sansBlur` — le focus reste sur le bouton. */
 const sabotagePanneau = { sansClasse: false, sansBlur: false }
@@ -9457,6 +9497,23 @@ installerGesteDegrade({
   camera,
   ouvrirCible: ouvrirCibleDegrade,
   forme: () => formeDegrade,
+  reglages: () => ({ forme: formeDegrade, etendue: etendueDegrade, inverse: inverseDegrade }),
+  restaurerReglages: (r) => {
+    const v = r as { forme: FormeDegrade; etendue: EtendueDegrade; inverse: boolean }
+    formeDegrade = v.forme
+    etendueDegrade = v.etendue
+    inverseDegrade = v.inverse
+    majPanneauDegrade()
+    camera.dirty = true
+  },
+  croix: (x, y) => ouvrirCroixDegrade(x, y),
+  fermerCroix: () => {
+    fermerCroixDegrade()
+  },
+  retoucheEmpilee: () => {
+    // CONTRE-PREUVE de G3c-2 seulement : la pile qui ÉCRIRAIT dans l'historique.
+    if (sabotageDegradePileHistorique) history.push({ type: 'batch', ops: [] })
+  },
   overlay: degradeGfx,
   apercu: (s) => {
     /**
@@ -9514,11 +9571,25 @@ installerGesteDegrade({
     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
     camera.dirty = true
   },
-  poser: (s) => {
+  poser: (s, implicite) => {
+    // HORS DE PORTÉE DE LA VUE (garde de G3c-2) : le nœud de la séance n'est plus
+    // joignable (bascule d'étage, de branche) — on ne pose rien, et on le DIT ; la séance
+    // reste ouverte (« Terminé » refusé), sauf au Terminé imposé, que le mode ne survit pas.
+    if (!camera.poserVue(s.nd)) {
+      toast(implicite ? 'Le dégradé hors de portée de la vue n’a pas été posé' : 'Le dégradé est hors de portée de la vue — rapprochez-vous ou Annuler')
+      return false
+    }
     let layerId = stack.activeId
     if (stack.isLocked(layerId)) {
       toast(`« ${stack.active.name} » est verrouillé — le cadenas de sa rangée le libère`)
-      return
+      // Un Terminé EXPLICITE garde la séance : le cadenas est atteignable DANS le mode
+      // (panneau Calques), on déverrouille puis on termine (décision du lead, garde de
+      // G3c-2). Le Terminé imposé finit — le mode ne survit pas. « Aplat plus
+      // modifiable » et « plus de place pour un calque » finissent, eux : leur sortie
+      // (« Tout déverrouiller » de la barre de sélection, cachée en mode ; supprimer un
+      // calque) n'est pas un geste du mode. (`poser` rend FAUX pour garder la séance :
+      // explicite → faux ; imposé → vrai, la séance finit.)
+      return implicite
     }
     const z = cibleSeanceDegrade
     if (z.cible === 'aplat') {
@@ -9527,20 +9598,20 @@ installerGesteDegrade({
       const a = z.aplat
       if (a === null || a.deleted || a.locked === true || stack.isLocked(a.layerId)) {
         toast('L’aplat visé n’est plus modifiable — rien n’a été posé')
-        return
+        return true
       }
       const pa = peintureSeanceDegrade(s, a.originX, a.originY, a.drawZoom)
-      if (pa === null) return
+      if (pa === null) return true
       const op = { type: 'peinture' as const, id: a.id, avant: a.peinture, apres: pa, couleurAvant: a.color, couleurApres: pa.couleurs[0]!.hex }
       appliquerPeinture(a.id, pa, pa.couleurs[0]!.hex)
       history.push(op)
       camera.dirty = true
-      return
+      return true
     }
     const ox = z.zone === null ? s.ax : z.ox
     const oy = z.zone === null ? s.ay : z.oy
     const p = peintureSeanceDegrade(s, ox, oy, s.drawZoom)
-    if (p === null) return
+    if (p === null) return true
     let anneaux: Float32Array
     let debuts: Uint32Array
     if (z.zone !== null) {
@@ -9549,7 +9620,10 @@ installerGesteDegrade({
     } else {
       anneaux = new Float32Array(8)
       debuts = Uint32Array.of(0, 4)
-      if (!zoneVueDegrade(s, anneaux)) return
+      if (!zoneVueDegrade(s, anneaux)) {
+        toast(implicite ? 'Le dégradé hors de portée de la vue n’a pas été posé' : 'Le dégradé est hors de portée de la vue — rapprochez-vous ou Annuler')
+        return false
+      }
     }
     // CALQUE ÉCRÊTÉ : un calque NEUF au-dessus de l'actif, écrêté sur lui — le calque,
     // l'écrêtage et l'aplat font UN pas (un lot : ⌘Z retire tout).
@@ -9558,7 +9632,7 @@ installerGesteDegrade({
       const rec = stack.addLayer()
       if (rec === null) {
         toast('Plus de place pour un calque — le dégradé n’a pas été posé')
-        return
+        return true
       }
       const g = groupAtPosition(rec.id)
       if (g !== undefined) stack.setLayerGroup(rec.id, g)
@@ -9583,6 +9657,7 @@ installerGesteDegrade({
     persist.preparerGenres()
     stack.touch(layerId)
     camera.dirty = true
+    return true
   },
   refusOuverture: () =>
     gestureActive()
@@ -9604,6 +9679,8 @@ installerGesteDegrade({
     if (b !== null) b.hidden = mode === 'ferme'
     const c3 = document.getElementById('degrade-panneau')
     if (c3 !== null) c3.hidden = mode === 'ferme'
+    // Toute transition du mode (séance née, Terminé, Annuler, fermeture) referme la croix.
+    fermerCroixDegrade()
     // Le mode ouvert cache la barre de sélection et sa pastille (CSS `body.degrade-ouvert`).
     document.body.classList.toggle('degrade-ouvert', mode !== 'ferme' && !sabotagePanneau.sansClasse)
     if (mode !== 'ferme') majPanneauDegrade()
@@ -9657,6 +9734,7 @@ installerGesteDegrade({
   // la frame suivante (`degradeFrame` repeint quand la vue est « sale »).
   for (const f of FORMES_DEGRADE) {
     document.getElementById(`degrade-${f}`)?.addEventListener('click', (ev) => {
+      if (formeDegrade !== f) degradeNoterRetouche()
       formeDegrade = f
       majPanneauDegrade()
       camera.dirty = true
@@ -9666,13 +9744,42 @@ installerGesteDegrade({
   }
   for (const e of ETENDUES_DEGRADE) {
     document.getElementById(`degrade-${e}`)?.addEventListener('click', (ev) => {
+      if (etendueDegrade !== e) degradeNoterRetouche()
       etendueDegrade = e
       majPanneauDegrade()
       camera.dirty = true
       ;if (!sabotagePanneau.sansBlur) (ev.currentTarget as HTMLElement).blur()
     })
   }
+  // LA CROIX : chaque bouton agit puis la ferme ; l'aperçu maintenu se tient.
+  document.getElementById('degrade-croix-termine')?.addEventListener('click', () => {
+    fermerCroixDegrade()
+    terminerDegrade()
+  })
+  document.getElementById('degrade-croix-defaire')?.addEventListener('click', () => {
+    fermerCroixDegrade()
+    defaireDegrade()
+  })
+  document.getElementById('degrade-croix-annuler')?.addEventListener('click', () => {
+    fermerCroixDegrade()
+    annulerSeanceDegrade()
+  })
+  document.getElementById('degrade-croix-reinitialiser')?.addEventListener('click', () => {
+    fermerCroixDegrade()
+    reinitialiserDegrade()
+  })
+  {
+    const m = document.getElementById('degrade-croix-maintenu')
+    m?.addEventListener('pointerdown', () => {
+      if (maintenuDegrade || modeDegrade() !== 'seance') return
+      maintenuDegrade = true
+      apercuDegradeCapture?.(true)
+    })
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave'] as const) m?.addEventListener(t, relacherMaintenuDegrade)
+    window.addEventListener('blur', relacherMaintenuDegrade)
+  }
   document.getElementById('degrade-inverser')?.addEventListener('click', (ev) => {
+    degradeNoterRetouche()
     inverseDegrade = !inverseDegrade
     majPanneauDegrade()
     camera.dirty = true
@@ -11044,8 +11151,9 @@ const shellHooks: ShellHooks = {
     // sélection au doigt, second doigt sur « Annuler » → le pas de découpe
     // était dépilé sous le geste, qui continuait sur des morceaux supprimés.
     onUndo: () => {
-      // ⌘Z PENDANT une séance de dégradé = Annuler la séance (G3a) — rien du document.
-      if (annulerSeanceDegrade()) return true
+      // ⌘Z PENDANT une séance de dégradé = DÉFAIRE la dernière retouche de sa pile
+      // locale, et la séance quand la pile est vide (G3c-2) — rien du document.
+      if (defaireDegrade()) return true
       if (ajustGele()) return false
       if (gestureActive()) {
         toast('Terminez le trait pour annuler')
@@ -40091,6 +40199,11 @@ window.addEventListener('keydown', (e) => {
    * ferme le mode, ⏎ termine (pose l'aplat, UN pas). Hors d'une saisie.
    */
   if (modeDegrade() !== 'ferme' && !dansUnChamp(e)) {
+    // Échap ferme la CROIX d'abord (G3c-2), puis la séance, puis le mode.
+    if (e.key === 'Escape' && fermerCroixDegrade()) {
+      e.preventDefault()
+      return
+    }
     if (e.key === 'Escape' && echapDegrade()) {
       e.preventDefault()
       return
@@ -40206,9 +40319,10 @@ window.addEventListener('keydown', (e) => {
       toast(e.shiftKey ? 'Terminez le réglage d’opacité pour rétablir' : 'Terminez le réglage d’opacité pour annuler')
       return
     }
-    // Une séance de dégradé (G3a) : ⌘Z l'ANNULE, ⇧⌘Z ne fait rien sous elle.
+    // Une séance de dégradé : ⌘Z défait sa dernière retouche (pile locale, G3c-2), puis
+    // l'annule ; ⇧⌘Z ne fait rien sous elle.
     if (modeDegrade() === 'seance') {
-      if (!e.shiftKey) annulerSeanceDegrade()
+      if (!e.shiftKey) defaireDegrade()
       return
     }
     // Même garde qu'à la porte 1 : pile vide ⇒ rien à dépiler ⇒ rien à abandonner.
@@ -43710,6 +43824,19 @@ app.ticker.add(
     }
     g.destroy()
     return { trace, instructions, nonFinis, maxAbs, boite: trace ? { ...boiteCercle } : null, pose: Number.isFinite(pose.x0) ? pose : null }
+  },
+  /** Contre-preuve de la garde de G3c-2 (v4) : `poser` rend toujours vrai (la séance
+   * finit même hors de portée). */
+  sabotageDegradePoserToujoursVrai: (on: boolean) => {
+    sabotageGeste.poserToujoursVrai = on
+  },
+  /** Contre-preuve de la garde de G3c-2 : `pointercancel` traité comme un relâché. */
+  sabotageDegradeCancelCommeLacher: (on: boolean) => {
+    sabotageGeste.cancelCommeLacher = on
+  },
+  /** Contre-preuve de G3c-2 : la pile locale pousse un pas vide dans l'historique. */
+  sabotageDegradePileHistorique: (on: boolean) => {
+    sabotageDegradePileHistorique = on
   },
   /** Contre-preuves de la garde de G3c-1 : `cercleCosinus` (ancienne loi du cercle),
    * `sansClasse` (barre de sélection non cachée), `sansBlur` (focus gardé). */

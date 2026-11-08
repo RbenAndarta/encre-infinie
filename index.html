@@ -5384,6 +5384,29 @@
       body.degrade-ouvert #sel-pastille {
         display: none !important;
       }
+      /* LA CROIX D'ACTIONS (G3c-2, spec § 5.3 étape 9) : posée au tap, gardée dans la
+         fenêtre par main.ts ; un bouton par action, EN LIGNE serrée. */
+      #degrade-croix {
+        position: fixed;
+        z-index: 57;
+        display: flex;
+        gap: 4px;
+        padding: 6px;
+        background: var(--charbon);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        color: var(--texte);
+        font-size: 0.75rem;
+        white-space: nowrap;
+        box-shadow: 0 2px 10px var(--ombre-35);
+      }
+      #degrade-croix[hidden] {
+        display: none;
+      }
+      #degrade-croix button {
+        height: 30px;
+        padding: 0 10px;
+      }
       #degrade-panneau #degrade-inverser[aria-pressed='true'] {
         background: var(--accent-appui);
         color: var(--sur-accent);
@@ -7512,6 +7535,15 @@
       <span id="degrade-etat" class="ui-lecture"></span>
       <button id="degrade-annuler" class="sobre">Annuler</button>
       <button id="degrade-termine" class="sobre pastille" disabled>Terminé</button>
+    </div>
+    <!-- LA CROIX D'ACTIONS DU DÉGRADÉ (G3c-2) : ouverte par un tap hors des poignées
+         pendant la séance. « Aperçu maintenu » se TIENT (l'aperçu caché tant qu'on appuie). -->
+    <div id="degrade-croix" role="menu" aria-label="Actions du dégradé" hidden>
+      <button id="degrade-croix-termine" class="sobre pastille" role="menuitem">Terminé</button>
+      <button id="degrade-croix-defaire" class="sobre" role="menuitem" title="Défaire la dernière retouche (⌘Z)">Défaire</button>
+      <button id="degrade-croix-maintenu" class="sobre" role="menuitem" title="Maintenir pour voir sans le dégradé">Aperçu maintenu</button>
+      <button id="degrade-croix-reinitialiser" class="sobre" role="menuitem" title="Revenir au premier tracé de la séance">Réinitialiser</button>
+      <button id="degrade-croix-annuler" class="sobre" role="menuitem">Annuler</button>
     </div>
     <!-- LE PANNEAU C3 DU DÉGRADÉ (G3c-1, spec § 5.2) : la forme, l'étendue, Inverser —
          un tap pendant la séance repeint l'aperçu ; les choix tiennent la session. -->

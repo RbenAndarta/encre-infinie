@@ -55,11 +55,22 @@ export interface HoteGesteDegrade {
   ouvrirCible(x: number, y: number, retrace: boolean): number | null
   /** La forme du panneau C3 (G3c-1) : le radial et l'angulaire tracent leur cercle. */
   forme(): FormeDegrade
+  /** Les RÉGLAGES du panneau (forme, étendue, inversion), opaques pour ce module : la
+   * pile locale (G3c-2) les capture avec A et B, et les rend à ⌘Z. */
+  reglages(): unknown
+  restaurerReglages(r: unknown): void
+  /** La CROIX d'actions (G3c-2, spec § 5.3 étape 9), ouverte au tap (px d'écran) ; et sa fermeture. */
+  croix(x: number, y: number): void
+  fermerCroix(): void
+  /** Une retouche vient d'entrer dans la pile locale (contre-preuve du banc seulement). */
+  retoucheEmpilee(): void
   /** L'aperçu VIVANT de la séance (ou `null` : retiré). Appelé par la frame quand
    * A, B ou la vue ont changé. */
   apercu(s: SeanceDegrade | null): void
-  /** Terminé : l'aplat entre au document, UN pas d'historique. */
-  poser(s: SeanceDegrade): void
+  /** Terminé : l'aplat entre au document, UN pas d'historique. Rend FAUX si la séance
+   * doit RESTER OUVERTE (refus réparable, DIT par l'hôte : hors de portée de la vue) ;
+   * `implicite` : un Terminé imposé (changer d'outil…), que le mode ne survivra pas. */
+  poser(s: SeanceDegrade, implicite: boolean): boolean
   /** R7 : l'ouverture du dégradé termine les autres modes qui tiennent le posé. */
   fermerAutresModes(): void
   /** Un refus d'ouvrir, DIT (geste en cours, bloc de texte en saisie), ou `null`. */
@@ -88,13 +99,32 @@ const emprise = { x0: 0, y0: 0, x1: 0, y1: 0, vide: true }
 /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
-export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false }
+export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false }
 /**
  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
  * la séance revient telle qu'elle était, ou disparaît (`degradeAbandonnerSaisie`).
  */
 let avantSaisie: SeanceDegrade | null = null
+/**
+ * LA PILE LOCALE DE SÉANCE (G3c-2, spec § 5.3 « ⌘Z pendant la séance ») : chaque
+ * retouche — glisser une poignée, retracer, régler le panneau, réinitialiser — y
+ * empile l'état D'AVANT (A, B, nœud, échelle, réglages) ; ⌘Z le rend ; pile vide, ⌘Z
+ * ANNULE la séance. Elle n'écrit JAMAIS dans l'historique du document (décision du
+ * lead) : seul Terminé y pousse un pas. Vidée à toute fin de séance (`finirSeance`) et
+ * quand la cible change (`reciblerDegrade` : les états d'avant parlent d'un autre nœud).
+ */
+interface InstantaneDegrade {
+  s: SeanceDegrade
+  r: unknown
+}
+const pile: InstantaneDegrade[] = []
+/** L'état du PREMIER tracé de la séance — ce que « Réinitialiser » rend. */
+let premier: InstantaneDegrade | null = null
+/** Un posé HORS des poignées en séance, pas encore décidé : TAP (relâché à moins de
+ * `TAP_PX`, la croix) ou RETRACE (au-delà, décidée à la frame — jamais dans `pointermove`). */
+let attente: { x: number; y: number } | null = null
+const TAP_PX = 8
 /** L'appui de A en px d'écran (lu par le sabotage `ecran` seulement). */
 let aEcranX = 0
 let aEcranY = 0
@@ -136,13 +166,15 @@ export function basculerDegrade(): void {
   else terminerDegrade()
 }
 
-/** Terminé : la séance entre au document ; le mode reste OUVERT (étape 10). */
-export function terminerDegrade(): void {
+/** Terminé : la séance entre au document ; le mode reste OUVERT (étape 10). Un refus
+ * réparable de l'hôte (hors de portée de la vue) GARDE la séance ouverte — jamais une
+ * séance qui finit en silence (garde de G3c-2). */
+export function terminerDegrade(implicite = false): void {
   if (hote === null || mode !== 'seance' || seance === null) return
   appliquerPointeur()
-  const s = seance
+  // CONTRE-PREUVE `poserToujoursVrai` : l'ancien câblage, la séance finie quoi qu'il arrive.
+  if (!hote.poser(seance, implicite) && !sabotageGeste.poserToujoursVrai) return
   finirSeance()
-  hote.poser(s)
   mode = 'ouvert'
   hote.barre(mode)
 }
@@ -177,7 +209,7 @@ export function fermerDegrade(): void {
 
 /** Changer d'outil, ouvrir un autre mode : Terminé implicite, puis le mode se ferme. */
 export function degradeTerminerImplicite(): void {
-  if (mode === 'seance') terminerDegrade()
+  if (mode === 'seance') terminerDegrade(true)
   fermerDegrade()
 }
 
@@ -191,6 +223,9 @@ function finirSeance(): void {
   saisie = null
   pointeur = -1
   avantSaisie = null
+  attente = null
+  pile.length = 0
+  premier = null
   detacher()
   hote?.apercu(null)
   if (hote !== null) {
@@ -207,7 +242,8 @@ function finirSeance(): void {
 export function degradeSaisir(e: PointerEvent): boolean {
   if (mode === 'ferme') return false
   if (hote === null || e.button !== 0) return true
-  const cam = hote.camera
+  // Un posé sur la toile referme la croix (elle n'est jamais un état sans sortie).
+  hote.fermerCroix()
   // Ce que la saisie pourrait avoir à rendre (un pincement l'abandonne).
   avantSaisie = seance === null ? null : { ...seance }
   if (seance !== null) {
@@ -217,25 +253,83 @@ export function degradeSaisir(e: PointerEvent): boolean {
       attacher(e)
       return true
     }
-  }
-  // Une séance neuve (ou une retrace, Q4) : A = l'appui, dans le nœud de la CIBLE (ou
-  // de la RACINE, sabotage).
-  const c = hote.ouvrirCible(e.offsetX, e.offsetY, seance !== null)
-  if (c === null) {
-    // Refusée (dit par l'hôte) : une retrace refusée laisse la séance telle qu'elle était.
+    // HORS des poignées en séance : tap (la croix) ou retrace (Q4) — décidé plus tard.
+    attente = { x: e.offsetX, y: e.offsetY }
+    saisie = null
+    attacher(e)
     return true
   }
+  ouvrirSeanceA(e.offsetX, e.offsetY, false)
+  if (seance !== null) attacher(e)
+  return true
+}
+
+/** Une séance neuve (ou une retrace, Q4) : A = (x, y), dans le nœud de la CIBLE (ou de
+ * la RACINE, sabotage) ; faux si refusée (dit par l'hôte) — une retrace refusée laisse
+ * la séance telle qu'elle était. */
+function ouvrirSeanceA(x: number, y: number, retrace: boolean): boolean {
+  if (hote === null) return false
+  const cam = hote.camera
+  const c = hote.ouvrirCible(x, y, retrace)
+  if (c === null) return false
   const nd = sabotageGeste.racine ? 0 : c
-  if (!cam.ecranVersNoeud(e.offsetX, e.offsetY, nd)) return true
-  if (!cam.poserVue(nd)) return true
+  if (!cam.ecranVersNoeud(x, y, nd)) return false
+  if (!cam.poserVue(nd)) return false
   seance = { nd, ax: cam.ptX, ay: cam.ptY, bx: cam.ptX, by: cam.ptY, drawZoom: cam.vueZoom }
-  aEcranX = e.offsetX
-  aEcranY = e.offsetY
+  aEcranX = x
+  aEcranY = y
   mode = 'seance'
   saisie = 'B'
+  sale = true
   hote.barre(mode)
-  attacher(e)
   return true
+}
+
+/** L'état présent, copié (séance et réglages), pour la pile. */
+function instantane(): InstantaneDegrade | null {
+  if (hote === null || seance === null) return null
+  return { s: { ...seance }, r: hote.reglages() }
+}
+function empiler(i: InstantaneDegrade | null): void {
+  if (i === null) return
+  pile.push(i)
+  hote?.retoucheEmpilee()
+}
+
+/** Le panneau va changer un réglage (G3c-2) : l'état d'avant entre dans la pile. Hors
+ * séance : rien (le réglage vaudra pour la prochaine). */
+export function degradeNoterRetouche(): void {
+  if (mode !== 'seance' || pointeur !== -1) return
+  empiler(instantane())
+}
+
+/**
+ * DÉFAIRE (⌘Z, deux doigts, « Défaire » de la croix) pendant la séance : la dernière
+ * retouche est rendue ; pile vide, la séance est ANNULÉE. Une saisie en cours est
+ * d'abord abandonnée (la poignée revient). Rend vrai si la touche a servi au dégradé.
+ */
+export function defaireDegrade(): boolean {
+  if (mode !== 'seance' || hote === null) return false
+  hote.fermerCroix()
+  if (pointeur !== -1) {
+    degradeAbandonnerSaisie()
+    return true
+  }
+  const i = pile.pop()
+  if (i === undefined) return annulerSeanceDegrade()
+  seance = { ...i.s }
+  hote.restaurerReglages(i.r)
+  sale = true
+  return true
+}
+
+/** RÉINITIALISER (croix) : l'état du premier tracé ; une retouche comme une autre — ⌘Z la reprend. */
+export function reinitialiserDegrade(): void {
+  if (mode !== 'seance' || hote === null || premier === null || pointeur !== -1) return
+  empiler(instantane())
+  seance = { ...premier.s }
+  hote.restaurerReglages(premier.r)
+  sale = true
 }
 
 /**
@@ -247,6 +341,14 @@ export function degradeSaisir(e: PointerEvent): boolean {
  */
 export function degradeAbandonnerSaisie(): void {
   if (pointeur === -1 || mode !== 'seance') return
+  // Un posé encore indécis (tap ou retrace) : rien n'a changé, il s'oublie.
+  if (attente !== null) {
+    attente = null
+    avantSaisie = null
+    pointeur = -1
+    detacher()
+    return
+  }
   if (avantSaisie === null) {
     annulerSeanceDegrade()
     return
@@ -300,6 +402,10 @@ export function reciblerDegrade(): void {
   seance.drawZoom = cam.vueZoom
   aEcranX = ax
   aEcranY = ay
+  // Les états d'avant parlent de l'ANCIENNE cible (un autre nœud, une autre zone) :
+  // la pile repart d'ici, et le premier tracé devient celui-ci.
+  pile.length = 0
+  premier = instantane()
   sale = true
 }
 
@@ -327,12 +433,12 @@ function attacher(e: PointerEvent): void {
   noter(e)
   window.addEventListener('pointermove', bouger)
   window.addEventListener('pointerup', lacher)
-  window.addEventListener('pointercancel', lacher)
+  window.addEventListener('pointercancel', annulerPointeur)
 }
 function detacher(): void {
   window.removeEventListener('pointermove', bouger)
   window.removeEventListener('pointerup', lacher)
-  window.removeEventListener('pointercancel', lacher)
+  window.removeEventListener('pointercancel', annulerPointeur)
 }
 function noter(e: PointerEvent): void {
   px = e.clientX - coinX
@@ -353,12 +459,65 @@ function bouger(e: PointerEvent): void {
 function lacher(e: PointerEvent): void {
   if (e.pointerId !== pointeur) return
   noter(e)
+  if (attente !== null) {
+    // Relâché sans avoir franchi `TAP_PX` (sinon la frame aurait commencé la retrace) :
+    // s'il a bougé au-delà entre deux frames, la retrace se fait ici ; sinon, un TAP.
+    if (Math.hypot(px - attente.x, py - attente.y) > TAP_PX) commencerRetrace()
+    else {
+      const t = attente
+      attente = null
+      avantSaisie = null
+      pointeur = -1
+      detacher()
+      hote?.croix(t.x, t.y)
+      return
+    }
+  }
   // Le relâché s'applique TOUT DE SUITE (B exact sous la pointe, pas à la frame d'après).
   appliquerPointeur()
+  // La saisie a CHANGÉ la séance : son état d'avant entre dans la pile ; elle l'a CRÉÉE :
+  // c'est le premier tracé (« Réinitialiser » y revient).
+  if (avantSaisie !== null && seance !== null) {
+    const a = avantSaisie
+    if (a.ax !== seance.ax || a.ay !== seance.ay || a.bx !== seance.bx || a.by !== seance.by || a.nd !== seance.nd) {
+      empiler(hote === null ? null : { s: a, r: hote.reglages() })
+    }
+  } else if (seance !== null && premier === null) premier = instantane()
   saisie = null
   pointeur = -1
   avantSaisie = null
   detacher()
+}
+
+/**
+ * LE POINTEUR ANNULÉ (`pointercancel` — le système reprend le contact : geste du
+ * système, paume, perte de capture) n'est PAS un relâché (garde de G3c-2) : il n'ouvre
+ * jamais la croix et n'applique jamais une poignée. Un posé indécis est oublié ; une
+ * poignée tirée (ou une retrace) REVIENT à sa place ; une séance née de ce posé est
+ * annulée — le chemin du pincement (`degradeAbandonnerSaisie`), rien d'empilé. Le
+ * relâché PERDU (`buttons === 0` dans `bouger`), lui, reste un vrai relâché.
+ * `sabotageGeste.cancelCommeLacher` : l'ancien câblage (contre-preuve du banc).
+ */
+function annulerPointeur(e: PointerEvent): void {
+  if (e.pointerId !== pointeur) return
+  if (sabotageGeste.cancelCommeLacher) {
+    lacher(e)
+    return
+  }
+  degradeAbandonnerSaisie()
+}
+
+/** Le posé indécis a franchi `TAP_PX` : c'est une RETRACE (Q4) — A au posé, B suit. */
+function commencerRetrace(): void {
+  const t = attente
+  attente = null
+  if (t === null) return
+  if (!ouvrirSeanceA(t.x, t.y, true)) {
+    // Refusée : la séance reste, la saisie s'arrête.
+    avantSaisie = null
+    pointeur = -1
+    detacher()
+  }
 }
 
 /** Écrit la poignée saisie depuis la dernière position du pointeur (vue COURANTE). */
@@ -400,6 +559,9 @@ function appliquerPointeur(): void {
  */
 export function degradeFrame(vueBougee: boolean): void {
   if (mode !== 'seance' || hote === null || seance === null) return
+  // Un posé indécis qui a franchi `TAP_PX` devient une retrace — ici, à la frame, et
+  // pas dans `pointermove` (rien de plus qu'une note par événement, spec § 5.7).
+  if (attente !== null && Math.hypot(px - attente.x, py - attente.y) > TAP_PX) commencerRetrace()
   if (!sale && !vueBougee) return
   if (saisie !== null) appliquerPointeur()
   sale = false
@@ -541,12 +703,14 @@ export function sondeGesteDegrade(): {
   mode: ModeDegrade
   seance: SeanceDegrade | null
   saisie: 'A' | 'B' | null
+  pile: number
   overlay: { x0: number; y0: number; x1: number; y1: number } | null
 } {
   return {
     mode,
     seance: seance === null ? null : { ...seance },
     saisie,
+    pile: pile.length,
     overlay: emprise.vide ? null : { x0: emprise.x0, y0: emprise.y0, x1: emprise.x1, y1: emprise.y1 },
   }
 }
