@@ -10,7 +10,7 @@
  * ═══ LES CAS ═══
  *  B. La bande : les cinq boutons `#degrade-cible-*` ; une cible indisponible est
  *     GRISÉE avec sa raison (`title`) — sans sélection, Sélection grisée ; sélection
- *     d'OBJETS (sans frontière) : Sélection grisée « Entoure la zone » (Q8).
+ *     d'OBJETS (sans frontière) : Sélection grisée « Entourez la zone » (Q8).
  *  S. Sélection à frontière (lasso) : la zone de l'aplat = la frontière (±1 px), au
  *     nœud de la sélection ; la sélection SURVIT à l'entrée, au Terminé, à la sortie.
  *  S20. Même chose à ×10²⁰ loin de l'origine : zone ±1 px, A et B ±0,5 px, nœud ≠ racine.
@@ -213,6 +213,8 @@ await jouer('BANC DES CIBLES DU DÉGRADÉ (G3b)', async (j) => {
       const sel = b.find((x) => x.c === 'selection')
       j.cas('B · la bande porte les cinq cibles ; sans sélection, « Sélection » est grisée avec sa raison',
         '5 boutons · Sélection grisée, titre non vide', b, b.every((x) => x.existe) && sel.actif === false && sel.titre.length > 0)
+      // Le VOUVOIEMENT de l'interface (G3c-3) : la raison grisée parle comme le reste.
+      j.cas('B · la raison grisée vouvoie (« entourez »), comme le reste de l’interface', '/entourez/', sel.titre, /entourez/.test(sel.titre))
     } finally {
       await o.fermer()
     }

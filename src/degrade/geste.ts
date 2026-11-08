@@ -99,7 +99,7 @@ const emprise = { x0: 0, y0: 0, x1: 0, y1: 0, vide: true }
 /** CONTRE-PREUVES : `racine` (`sabotageDegradeGesteRacine`) — poignées en unités de
  * RACINE ; `ecran` (`sabotageDegradeGesteEcran`) — A collée à son px d'ÉCRAN (reconvertie
  * à chaque frame) : une molette pendant le glisser la fait glisser sur le dessin. */
-export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false, sansTranslation: false }
+export const sabotageGeste = { racine: false, ecran: false, cercleCosinus: false, cancelCommeLacher: false, poserToujoursVrai: false, sansTranslation: false, chevronSurPoignee: false, blurSansAbandon: false }
 /**
  * LA SÉANCE D'AVANT LA SAISIE (garde G3a, défaut 1) : copiée à chaque saisie, `null`
  * si la saisie a CRÉÉ la séance. Un second doigt (pincement) abandonne la saisie :
@@ -226,6 +226,8 @@ function finirSeance(): void {
   attente = null
   pile.length = 0
   premier = null
+  chevA.actif = false
+  chevB.actif = false
   detacher()
   hote?.apercu(null)
   if (hote !== null) {
@@ -244,9 +246,27 @@ export function degradeSaisir(e: PointerEvent): boolean {
   if (hote === null || e.button !== 0) return true
   // Un posé sur la toile referme la croix (elle n'est jamais un état sans sortie).
   hote.fermerCroix()
+  // Une saisie d'un AUTRE pointeur est en cours (garde de G3c-3) : ce posé ne lui prend
+  // rien — ni chevron, ni poignée, ni retrace —, et AVANT de toucher à `avantSaisie`,
+  // qui est à elle (la pile empilerait sinon un état d'avant faux). Mais la garde n'est
+  // jamais CAPTANTE : un posé du MÊME pointeur, ou de la souris quand la saisie est à la
+  // souris (un seul pointeur souris), dit que le relâché de l'ancienne a été PERDU —
+  // elle est abandonnée (sa poignée revient), et ce posé-ci est pris normalement. (Le
+  // `blur` de la fenêtre l'abandonne aussi, côté hôte.)
+  if (pointeur !== -1) {
+    if (e.pointerId !== pointeur && !(e.pointerType === 'mouse' && pointeurType === 'mouse')) return true
+    degradeAbandonnerSaisie()
+  }
   // Ce que la saisie pourrait avoir à rendre (un pincement l'abandonne).
   avantSaisie = seance === null ? null : { ...seance }
   if (seance !== null) {
+    // Un CHEVRON (G3c-3) : le tap cadre A et B — il ne saisit rien.
+    if ((chevA.actif && Math.hypot(chevA.x - e.offsetX, chevA.y - e.offsetY) <= PRISE_PX) ||
+      (chevB.actif && Math.hypot(chevB.x - e.offsetX, chevB.y - e.offsetY) <= PRISE_PX)) {
+      avantSaisie = null
+      cadrerDegrade()
+      return true
+    }
     const p = poigneeSous(e.offsetX, e.offsetY)
     if (p !== null) {
       saisie = p
@@ -454,10 +474,13 @@ function poigneeSous(x: number, y: number): 'A' | 'B' | null {
 
 /** Le coin du canvas, lu UNE fois à l'appui (aucune lecture de mise en page par
  * `pointermove`). */
+/** Le type du pointeur de la saisie (`mouse`, `pen`, `touch`) — lu par la garde du second posé. */
+let pointeurType = ''
 let coinX = 0
 let coinY = 0
 function attacher(e: PointerEvent): void {
   pointeur = e.pointerId
+  pointeurType = e.pointerType
   const r = (e.target as HTMLElement).getBoundingClientRect()
   coinX = r.left
   coinY = r.top
@@ -606,6 +629,8 @@ function dessinerOverlay(): void {
   const cam = hote.camera
   g.clear()
   emprise.vide = true
+  chevA.actif = false
+  chevB.actif = false
   const okA = cam.noeudVersEcran(seance.ax, seance.ay, seance.nd)
   const ax = cam.ecrX
   const ay = cam.ecrY
@@ -629,6 +654,84 @@ function dessinerOverlay(): void {
   // Deux appels et pas une boucle sur un tableau : rien d'alloué par frame de séance.
   tracerPoignee(g, ax, ay, W, H)
   tracerPoignee(g, bx, by, W, H)
+  // LES CHEVRONS (G3c-3, spec § 5.6) : une poignée HORS de la vue se signale au bord,
+  // dans sa direction ; un tap dessus cadre A et B (`cadrerDegrade`).
+  tracerChevron(g, chevA, ax, ay, W, H)
+  tracerChevron(g, chevB, bx, by, W, H)
+}
+
+/**
+ * LES CHEVRONS : leur position ÉCRAN à la dernière frame tracée, lue par le posé
+ * (`degradeSaisir`). `actif` est remis à faux à chaque tracé et à la fin de séance :
+ * un chevron qu'on ne voit plus ne capte rien.
+ */
+interface Chevron {
+  actif: boolean
+  x: number
+  y: number
+}
+const chevA: Chevron = { actif: false, x: 0, y: 0 }
+const chevB: Chevron = { actif: false, x: 0, y: 0 }
+/** Retrait du chevron depuis le bord de la vue (px), sa taille (px). */
+const CHEVRON_RETRAIT = 28
+const CHEVRON_TAILLE = 10
+/**
+ * Un chevron pour la poignée (x, y) si elle est HORS de la vue : posé sur le bord
+ * (rentré de `CHEVRON_RETRAIT`), sur la demi-droite du centre de la vue vers elle,
+ * pointé vers elle. Rien d'alloué ; borné par construction (sur le bord de la vue)
+ * quelle que soit la distance de la poignée — y compris au-delà de la garde du tracé.
+ */
+function tracerChevron(g: Graphics, c: Chevron, x: number, y: number, W: number, H: number): void {
+  if (x >= 0 && x <= W && y >= 0 && y <= H) return
+  const cx = W / 2
+  const cy = H / 2
+  const dx = x - cx
+  const dy = y - cy
+  const L = Math.hypot(dx, dy)
+  if (!(L > 0) || !Number.isFinite(L)) return
+  const ux = dx / L
+  const uy = dy / L
+  // Le pas jusqu'au bord rentré, le long de (ux, uy) : le plus petit des deux axes.
+  const tx = ux > 0 ? (W - CHEVRON_RETRAIT - cx) / ux : ux < 0 ? (CHEVRON_RETRAIT - cx) / ux : Infinity
+  const ty = uy > 0 ? (H - CHEVRON_RETRAIT - cy) / uy : uy < 0 ? (CHEVRON_RETRAIT - cy) / uy : Infinity
+  const t = Math.min(tx, ty)
+  if (!Number.isFinite(t)) return
+  // CONTRE-PREUVE `chevronSurPoignee` : le chevron posé SUR la poignée (non borné).
+  const px = sabotageGeste.chevronSurPoignee ? x : cx + ux * t
+  const py = sabotageGeste.chevronSurPoignee ? y : cy + uy * t
+  const k = CHEVRON_TAILLE
+  g.moveTo(px + ux * k, py + uy * k)
+    .lineTo(px - ux * k * 0.6 - uy * k, py - uy * k * 0.6 + ux * k)
+    .lineTo(px - ux * k * 0.6 + uy * k, py - uy * k * 0.6 - ux * k)
+    .closePath()
+    .fill({ color: 0x2f7cf6 })
+    .stroke({ width: 2, color: 0xffffff })
+  etendre(px - 2 * k, py - 2 * k)
+  etendre(px + 2 * k, py + 2 * k)
+  c.actif = true
+  c.x = px
+  c.y = py
+}
+
+/**
+ * CADRER A ET B (le tap sur un chevron, spec § 5.6) : un VOL de la caméra (le vol entre
+ * repères, A36 — animé, jamais un saut) vers le milieu de A et B, dans le NŒUD de la
+ * séance, au zoom qui met |AB| à la moitié du plus petit côté de la vue (la rotation
+ * du canevas ne peut pas le faire déborder). La séance continue ; refus DIT.
+ */
+export function cadrerDegrade(): boolean {
+  if (hote === null || seance === null) return false
+  const cam = hote.camera
+  const d = Math.hypot(seance.bx - seance.ax, seance.by - seance.ay)
+  let zoom: number
+  if (d > 0 && Number.isFinite(d)) zoom = (0.5 * Math.min(cam.viewW, cam.viewH)) / d
+  else if (cam.poserVue(seance.nd)) zoom = cam.vueZoom
+  else zoom = NaN
+  if (!cam.lancerVol(seance.nd, (seance.ax + seance.bx) / 2, (seance.ay + seance.by) / 2, zoom)) {
+    hote.toast('Le dégradé ne peut pas être cadré d’ici — rapprochez-vous ou Annuler')
+    return false
+  }
+  return true
 }
 /**
  * UN CERCLE D'OVERLAY SOUS LA GARDE DU TRACÉ (leçons n°179, n°182) : son coût ne croît
@@ -735,6 +838,8 @@ export function sondeGesteDegrade(): {
   seance: SeanceDegrade | null
   saisie: 'A' | 'B' | null
   pile: number
+  chevrons: ([number, number] | null)[]
+  pointeur: number
   overlay: { x0: number; y0: number; x1: number; y1: number } | null
 } {
   return {
@@ -742,6 +847,8 @@ export function sondeGesteDegrade(): {
     seance: seance === null ? null : { ...seance },
     saisie,
     pile: pile.length,
+    chevrons: [chevA.actif ? [chevA.x, chevA.y] : null, chevB.actif ? [chevB.x, chevB.y] : null],
+    pointeur,
     overlay: emprise.vide ? null : { x0: emprise.x0, y0: emprise.y0, x1: emprise.x1, y1: emprise.y1 },
   }
 }

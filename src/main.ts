@@ -9560,6 +9560,8 @@ function relacherMaintenuDegrade(): void {
   apercuDegradeCapture?.(false)
 }
 
+/** Contre-preuve de G3c-3 (banc dense) : l'aperçu marque la vue sale à chaque frame. */
+let sabotageDegradeApercuSalit = false
 /** Contre-preuves de la garde de G3c-1 (banc `degrade-panneau`) : `sansClasse` — la
  * barre de sélection n'est plus cachée en mode ; `sansBlur` — le focus reste sur le bouton. */
 const sabotagePanneau = { sansClasse: false, sansBlur: false }
@@ -9626,9 +9628,9 @@ function raisonsCiblesDegrade(): Record<CibleDegrade, string | null> {
   const encre = stack.inkOf(stack.activeId) > 0 ? null : 'Le calque actif n’a pas d’encre'
   return {
     selection: !hasSelection()
-      ? 'Aucune sélection — entoure une zone au lasso'
+      ? 'Aucune sélection — entourez une zone au lasso'
       : selLassoWorld === null
-        ? 'Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre'
+        ? 'Sélection d’objets sans frontière — entourez la zone, ou choisissez Sur l’encre'
         : frontiereDecalee()
           ? REFUS_FRONTIERE_DECALEE
           : null,
@@ -9697,7 +9699,7 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
         toast(REFUS_FRONTIERE_DECALEE)
         return null
       } else if (hasSelection()) {
-        toast('Sélection d’objets sans frontière — entoure la zone, ou choisis Sur l’encre')
+        toast('Sélection d’objets sans frontière — entourez la zone, ou choisissez Sur l’encre')
         return null
       } else {
         // L'aplat UNI le plus haut (« colorier une forme en dégradé », après ColorDrop).
@@ -9728,7 +9730,7 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
   const z = cibleSeanceDegrade
   const nd = c === 'selection' ? selLassoNd : c === 'aplat' ? (aplat!.nd ?? 0) : ndNaissance()
   if (!camera.ecranVersNoeud(x, y, nd) || !camera.poserVue(nd)) {
-    toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapproche-toi')
+    toast('Cette zone est trop loin dans le zoom pour y poser un dégradé — rapprochez-vous')
     return null
   }
   // LA RETRACE GARDE LA ZONE DÉJÀ TENUE (décision du lead, correctif du rite) : même
@@ -9766,7 +9768,7 @@ function ouvrirCibleDegrade(x: number, y: number, retrace: boolean): number | nu
     const raison = raisonAnneauxInvalides(zone, debuts)
     indices = raison === null ? trianglesAplat(zone, debuts) : INDICES_QUAD
     if (raison !== null || indices.length === 0) {
-      toast(c === 'selection' ? 'Cette frontière ne se remplit pas (elle se croise) — retrace la sélection' : 'Cet aplat ne se remplit pas — sa zone est illisible')
+      toast(c === 'selection' ? 'Cette frontière ne se remplit pas (elle se croise) — retracez la sélection' : 'Cet aplat ne se remplit pas — sa zone est illisible')
       return null
     }
   }
@@ -9901,7 +9903,15 @@ installerGesteDegrade({
     if (m.parent !== hoteMeshes) hoteMeshes.addChild(m)
     placerMeshTrait(m, ox, oy, dzz, s.nd)
     poserVueDegrade(m, m.position.x, m.position.y, m.scale.x, m.rotation, camera.viewW, camera.viewH)
-    camera.dirty = true
+    /**
+     * PAS DE `camera.dirty` ICI (G3c-3, banc dense) : glisser une poignée ne bouge pas
+     * la VUE. Le marquer sale relançait à chaque frame de séance tout le bloc « vue
+     * sale » du ticker — `refreshVisible`, les layouts, l'enregistrement de la pose —
+     * sur une planche dense. Le mesh d'aperçu, lui, est rendu à chaque frame comme toute
+     * la scène (le composite et le chemin direct ne sautent aucune frame), à la pose
+     * qu'on vient d'écrire. `sabotageDegradeApercuSalit` : l'ancien câblage.
+     */
+    if (sabotageDegradeApercuSalit) camera.dirty = true
   },
   poser: (s, implicite) => {
     // HORS DE PORTÉE DE LA VUE (garde de G3c-2) : le nœud de la séance n'est plus
@@ -9994,9 +10004,9 @@ installerGesteDegrade({
   },
   refusOuverture: () =>
     gestureActive()
-      ? 'Termine le geste avant d’ouvrir le dégradé'
+      ? 'Terminez le geste avant d’ouvrir le dégradé'
       : texteActif()
-        ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir le dégradé'
+        ? 'Terminez votre bloc de texte (Terminé ou Échap) avant d’ouvrir le dégradé'
         : null,
   toast: (m) => toast(m),
   fermerAutresModes: () => {
@@ -10021,7 +10031,7 @@ installerGesteDegrade({
     if (mode === 'ferme') choixCibleDegrade = 'auto'
     else majCiblesDegrade(mode === 'seance')
     const etat = document.getElementById('degrade-etat')
-    if (etat !== null) etat.textContent = mode === 'seance' ? 'Glisse A ou B · ⏎ Terminé' : 'Glisse sur la toile, de A vers B'
+    if (etat !== null) etat.textContent = mode === 'seance' ? 'Glissez A ou B · ⏎ Terminé' : 'Glissez sur la toile, de A vers B'
     const fin = document.getElementById('degrade-termine') as HTMLButtonElement | null
     if (fin !== null) fin.disabled = mode !== 'seance'
     camera.dirty = true
@@ -31947,6 +31957,10 @@ window.addEventListener('blur', () => {
   // troisième sortie, avec Échap et le relâché de la touche (leçon n°49 : les
   // sorties se listent, elles ne se devinent pas).
   finLoupe()
+  // La SAISIE du dégradé (garde de G3c-3) : l'onglet quitté ne rendra jamais son
+  // relâché — sans cette ligne, la garde du second pointeur (`degradeSaisir`) refuserait
+  // tout posé pour la session. Le chemin du pincement : la poignée revient à sa place.
+  if (!sabotageGeste.blurSansAbandon) degradeAbandonnerSaisie()
   if (gestureActive()) abortGestures()
 })
 window.addEventListener('pointerup', (e) => {
@@ -44333,6 +44347,18 @@ app.ticker.add(
    * finit même hors de portée). */
   sabotageDegradePoserToujoursVrai: (on: boolean) => {
     sabotageGeste.poserToujoursVrai = on
+  },
+  /** Contre-preuve de la garde de G3c-3 : le `blur` de la fenêtre n'abandonne pas la saisie. */
+  sabotageDegradeBlurSansAbandon: (on: boolean) => {
+    sabotageGeste.blurSansAbandon = on
+  },
+  /** Contre-preuve de G3c-3 : le chevron posé sur la poignée, hors de la vue. */
+  sabotageDegradeChevronSurPoignee: (on: boolean) => {
+    sabotageGeste.chevronSurPoignee = on
+  },
+  /** Contre-preuve de G3c-3 : l'aperçu marque la vue sale à chaque frame (G3a). */
+  sabotageDegradeApercuSalit: (on: boolean) => {
+    sabotageDegradeApercuSalit = on
   },
   /** Contre-preuve de la garde de G3c-2 : `pointercancel` traité comme un relâché. */
   sabotageDegradeCancelCommeLacher: (on: boolean) => {

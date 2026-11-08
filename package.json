@@ -41,6 +41,8 @@
     "banc:degrade-cibles": "node bancs/banc-degrade-cibles.mjs",
     "banc:degrade-panneau": "node bancs/banc-degrade-panneau.mjs",
     "banc:degrade-pile": "node bancs/banc-degrade-pile.mjs",
+    "banc:degrade-dense": "node bancs/banc-degrade-dense.mjs",
+    "banc:degrade-chevrons": "node bancs/banc-degrade-chevrons.mjs",
     "banc:degrade-lointain": "node bancs/banc-degrade-lointain.mjs",
     "banc:degrade-rendu": "node bancs/banc-degrade-rendu.mjs",
     "banc:degrade-alpha-lock": "node bancs/banc-degrade-alpha-lock.mjs",
