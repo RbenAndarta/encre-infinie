@@ -209,6 +209,14 @@
 3. « Continuer à remplir » après un SwatchDrop remplit de la couleur de la NUANCE déposée (pas de la couleur active) ;
    toute couleur choisie ensuite (palette, nuance tapée, pipette) la remplace.
 
+## ColorDrop T9 (zone plus grande que l'écran) — 2 décisions prises pour Reda (08/11)
+1. Une zone qui touche encore le bord après la seconde passe (quatre écrans) est refusée avec : « Zone ouverte, ou
+   plus grande que quatre écrans — dézoomez » — une vraie fuite et une zone géante sont indiscernables à un cadre
+   fini, la phrase le dit au lieu d'affirmer « non fermée ».
+2. L'APERÇU au maintien n'est PAS étendu (il reste la zone de l'écran, trop coûteux à recalculer pendant le
+   glisser) — et c'est dit : le relâché peut remplir plus loin que l'aperçu ne le montrait.
+- À jouer par Reda : un grand cercle qui déborde de l'écran, goutte dedans ; puis un contour ouvert.
+
 ## ColorDrop T7 (calque de référence) — 3 points de goût
 1. GOUTTE SUR UNE LIGNE DE LA RÉFÉRENCE : refusée et dite (« Goutte sur une ligne du calque de référence — posez-la
    dans une zone »). Procreate, lui, REMPLIT les pixels de la ligne dans le calque courant (une tache de la forme du

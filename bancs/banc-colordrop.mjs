@@ -100,6 +100,12 @@
  *     référence masquée compte (Q6) ; un pas d'annulation ; relu au rechargement ;
  *     cas 3 (cible au-dessus) — l'aplat au bord, un message ; une ligne de la
  *     référence n'est ni recolorée ni remplie.
+ *  V. (T9b) PROFONDEUR ET ÉTAGES : V1 un contour À CHEVAL sur deux étages (une
+ *     moitié à la racine, l'autre dans l'étage) — l'aplat les borde toutes deux, à
+ *     ×1 et ×100, sous les deux ; contre-preuve sans médiane. V2 né à la racine à
+ *     ×2·10⁹, jugé à ×2·10¹¹ dans l'étage. V3 né dans l'étage près de son plancher,
+ *     puis la remontée à la racine : rouge connu A97 (le contour lui-même y
+ *     disparaît — nœuds descendants inactifs, hors ColorDrop).
  *  Z. `earcut` est déclaré au `package.json`, à la plage de `pixi.js` (Node).
  *
  * ROUGE sur le témoin (base sans T4) : aucun aplat. Headless OBLIGATOIRE ;
@@ -1536,6 +1542,142 @@ await jouer('BANC DU GESTE DU POT DE PEINTURE (ColorDrop, T4)', async (j) => {
     } catch (e) {
       // une session qui casse ne tait pas les suivantes (le témoin rouge doit
       // rougir partout, pas à la première exception)
+      j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ═════ SESSION V — PROFONDEUR ET ÉTAGES (ColorDrop T9b, banc d'exploration) ═════ */
+  if (joue('V')) {
+    const { page, cdp, erreurs, fermer } = await ouvrir({ base: URL_TESTE, w: W, h: H, init: instrumenterFrames })
+    try {
+      await cacherToast(page)
+      await frame(page, 6)
+      await reglerTaille(page, 10)
+      const arc = (cx, cy, R, a0, a1, n = 60) => {
+        const pts = []
+        for (let i = 0; i <= n; i++) {
+          const a = a0 + ((a1 - a0) * i) / n
+          pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a), 0.5])
+        }
+        return pts
+      }
+      const ecranVersNoeud = (x, y, nd) => page.evaluate(([a, b, n]) => {
+        const c = window.__encre.camera
+        c.ecranVersNoeud(a, b, n)
+        return [c.ptX, c.ptY]
+      }, [x, y, nd])
+      const poseCourante = () => page.evaluate(() => {
+        const c = window.__encre.camera
+        c.poserVue(c.node)
+        return { nd: c.node, x: c.vueX, y: c.vueY, zoom: c.vueZoom }
+      })
+
+      // V1 — UN CONTOUR À CHEVAL SUR DEUX ÉTAGES : une moitié tracée à la racine
+      // (×2·10⁹), l'autre après la plongée dans l'étage (×2,5 au centre) — le lot
+      // multi-nœuds doit voir les deux, l'aplat les border toutes deux
+      await choisirCouleur(page, ENCRE)
+      await viser(page, 0, 4321.123, -876.5, 2e9)
+      const centreRacine = await ecranVersNoeud(640, 430, 0)
+      await geste(cdp, arc(640, 430, 60, -0.15, Math.PI + 0.15), { type: 'mouse' })
+      await frame(page, 4)
+      const idBas = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 430, 2.5))
+      await frame(page, 8)
+      await page.waitForTimeout(350)
+      await geste(cdp, arc(640, 430, 150, Math.PI - 0.15, 2 * Math.PI + 0.15), { type: 'mouse' })
+      await frame(page, 4)
+      const idHaut = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      const nds = await page.evaluate(([a, b]) => [window.__encre.strokes[a].nd ?? 0, window.__encre.strokes[b].nd ?? 0], [idBas, idHaut])
+      j.cas('V1 · prémisse : le contour est fait de DEUX traits de deux étages (racine, puis l’étage du regard)', 'nœuds 0 et ≠ 0',
+        JSON.stringify(nds), nds[0] === 0 && nds[1] !== 0)
+      await choisirCouleur(page, FILL)
+      // le contour de l'oracle : le cercle entier, centre et rayon lus en racine
+      const g0 = await contourDe(page, idBas)
+      const geoV1 = { ...g0, cx: centreRacine[0], cy: centreRacine[1], rmin: 60 / 2e9, rmoy: 60 / 2e9 }
+      const poseV1 = await poseCourante()
+      const rV1 = await sequenceOracle(j, page, cdp, 'V1 (à cheval sur deux étages)', geoV1, [640, 430], [1, 100], poseV1)
+      const oHaut = await page.evaluate((i) => window.__encre.strokes[i].order, idHaut)
+      j.cas('V1 · l’aplat passe SOUS les deux moitiés (order < celui de chacune)', 'order < les deux',
+        `aplat ${rV1.aplat?.order} · moitiés ${g0.order} / ${oHaut}`, rV1.aplat !== null && rV1.aplat.order < oHaut)
+      // CONTRE-PREUVE : la frontière au BORD de l'encre (sabotage `sansMediane`) —
+      // l'oracle de T4, joué à cheval sur les deux étages, DOIT trouver du papier
+      await touche(page, 'Meta+z')
+      const sabV1 = await page.evaluate(() => (typeof window.__encre.colorDropSabotage === 'function' ? window.__encre.colorDropSabotage({ sansMediane: true }) : null))
+      if (sabV1 !== null) {
+        try {
+          await viser(page, poseV1.nd, poseV1.x, poseV1.y, poseV1.zoom)
+          await deposer(page, cdp, 640, 430)
+          await attendrePose(page)
+        } finally {
+          await page.evaluate(() => window.__encre.colorDropSabotage({}))
+        }
+        await jugerVues(j, page, 'V1 · frontière au BORD (sans médiane), à cheval sur deux étages', geoV1, rV1.cols, rV1.vues, { contrePreuve: true })
+        await touche(page, 'Meta+z')
+      } else j.nonJoue('contre-preuve de V1', 'sabotage `sansMediane` absent')
+
+      // V2 — NÉ À LA RACINE juste sous le seuil d'étage (×2·10⁹), JUGÉ au-delà
+      // (×2·10¹¹, la caméra a plongé) : les oracles de T4 de part et d'autre
+      await choisirCouleur(page, ENCRE)
+      await viser(page, 0, -2222.25, 3333.5, 2e9)
+      await geste(cdp, cercle(640, 430, 80), { type: 'mouse' })
+      await frame(page, 4)
+      const idV2 = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      await choisirCouleur(page, FILL)
+      const geoV2 = await contourDe(page, idV2)
+      const poseV2 = await poseCourante()
+      const rV2 = await sequenceOracle(j, page, cdp, 'V2 (né à la racine ×2·10⁹, vu dans l’étage)', geoV2, [640, 430], [1, 100], poseV2)
+      await viser(page, poseV2.nd, poseV2.x, poseV2.y, poseV2.zoom * 100)
+      const ndV2 = await page.evaluate(() => window.__encre.camera.node)
+      j.cas('V2 · prémisse : la vue ×100 est DANS l’étage (la caméra a plongé), l’aplat dans la racine', 'caméra ≠ 0 · aplat 0',
+        `caméra ${ndV2} · aplat ${rV2.aplat?.nd}`, ndV2 !== 0 && rV2.aplat?.nd === 0)
+
+      // V3 — NÉ DANS L'ÉTAGE, VU APRÈS LA REMONTÉE : contour et aplat posés dans
+      // l'étage tout près de son plancher (hystérésis : ×3·10⁸ après ×5·10⁹), puis
+      // un dézoom ×0,8 fait remonter la caméra à la racine — l'oracle y est rejoué
+      await viser(page, 0, 7777.5, 1111.25, 2e9)
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 430, 2.5))
+      await frame(page, 8)
+      await page.waitForTimeout(350)
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 430, 3e8 / window.__encre.camera.zoom))
+      await frame(page, 8)
+      await page.waitForTimeout(350)
+      const camV3 = await page.evaluate(() => window.__encre.etageCam())
+      await choisirCouleur(page, ENCRE)
+      await geste(cdp, cercle(640, 430, 110), { type: 'mouse' })
+      await frame(page, 4)
+      const idV3 = (await page.evaluate(() => window.__encre.strokes.length)) - 1
+      await choisirCouleur(page, FILL)
+      const geoV3 = await contourDe(page, idV3)
+      const poseV3 = await poseCourante()
+      // la vue d'APRÈS la remontée, prise AVANT le dépôt (même pose, même capture)
+      await page.evaluate(() => window.__encre.camera.zoomAtDirect(640, 430, 0.8))
+      await frame(page, 8)
+      await page.waitForTimeout(350)
+      const poseRemontee = await poseCourante()
+      const papier = await papierDe(page)
+      const colsV3 = { P: rgb(papier), F: rgb(FILL), K: rgb(geoV3.couleur) }
+      const vuesRemontee = await vuesAvant(page, geoV3, colsV3, [1], poseRemontee)
+      await viser(page, poseV3.nd, poseV3.x, poseV3.y, poseV3.zoom)
+      const rV3 = await sequenceOracle(j, page, cdp, 'V3 (né dans l’étage)', geoV3, [640, 430], [1, 100], poseV3)
+      j.cas('V3 · prémisse : contour et aplat nés dans l’ÉTAGE, la vue d’après dézoom est remontée à la RACINE', 'contour ≠ 0 · aplat ≠ 0 · vue 0',
+        `étage ${camV3.node} · contour ${geoV3.nd} · aplat ${rV3.aplat?.nd} · vue ${poseRemontee.nd}`,
+        camV3.node !== 0 && geoV3.nd !== 0 && rV3.aplat?.nd === geoV3.nd && poseRemontee.nd === 0)
+      // LA REMONTÉE (constat A97, préexistant, hors ColorDrop) : à la racine, les
+      // nœuds DESCENDANTS ne sont pas actifs (`noeudsActifs` = la caméra et ses
+      // ancêtres) — le CONTOUR lui-même, né dans l'étage, disparaît au dézoom qui
+      // fait remonter (88 px à l'écran une frame avant). Le cas asserte la
+      // réparation (rouge connu) ; l'oracle de l'aplat n'est joué que si le
+      // contour se voit, sans quoi il ne mesurerait rien.
+      const v0 = vuesRemontee[0]
+      const cRem = comparer(v0.av, v0.av, v0.vue, geoV3, colsV3, v0.vue)
+      j.cas('V3 · le CONTOUR né dans l’étage se voit encore après le dézoom qui fait remonter la caméra à la racine', `encre > 1 % des px vus`,
+        `${cRem.encreAv} px d’encre sur ${cRem.vus}`, cRem.encreAv > 0.01 * cRem.vus, { dette: 'A97' })
+      if (cRem.encreAv > 0.01 * cRem.vus) await jugerVues(j, page, 'V3 (vu de la racine après la remontée)', geoV3, colsV3, vuesRemontee)
+      else j.note('V3 · oracle de l’aplat vu de la racine NON JOUÉ : son contour n’y est pas rendu (A97)')
+      j.cas('V · aucune erreur de page', '0', String(erreurs.length ? erreurs.join(' | ').slice(0, 300) : 0), erreurs.length === 0)
+    } catch (e) {
       j.cas('exception de session', 'aucune', String(e && e.message ? e.message : e).split('\n')[0], false)
     } finally {
       await fermer()
