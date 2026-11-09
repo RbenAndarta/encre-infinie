@@ -548,32 +548,71 @@ export async function bougerPointe(cdp, x, y, o = {}) {
 }
 
 /**
- * ALLUME OU ÉTEINT LE MAGNÉTISME, et VÉRIFIE que ça a pris.
+ * RÈGLE L'ACCROCHAGE DE LA BOÎTE PAR SES RÉGLAGES (étude UI 4 § 3.1), et VÉRIFIE
+ * que ça a pris.
  *
- * Le bouton `btn-sel-magnet` écoute `pointerdown`, pas `click` (`main.ts`, la
- * rangée de la barre de sélection) : un `.click()` ne déclencherait rien et le
- * banc croirait avoir allumé. Il est présent dans le DOM même sans sélection —
- * c'est la BARRE qui se masque, pas le bouton.
+ * Depuis la barre Transformation à deux étages, `btn-sel-magnet` OUVRE le popover
+ * « Réglages » (`#sel-accrochage`) : deux interrupteurs — `magnetisme` (crans de
+ * 15° à la rotation) et `accrochage` (guides bleus et jaunes du glissement) — et
+ * la `distance` (px écran). On passe par LEUR chemin : le `pointerdown` que la
+ * table des boutons écoute ouvre le popover, un `click` sur l'interrupteur
+ * déclenche son `change` (le curseur, son `input` puis son `change`, celui qui
+ * persiste), et le popover est refermé
+ * s'il a été ouvert ici. Pointe posée, l'ouverture comme la bascule sont
+ * REFUSÉES par l'app : l'état rendu est alors l'état d'avant, et `ok` est faux.
  *
- * ⚠️ `setMagnetisme` ÉCRIT dans `localStorage` : ce réglage survit au
- * rechargement et se partage entre bancs du même port. Tout banc qui l'allume
- * doit l'éteindre dans son `finally` (leçon n°102).
+ * ⚠️ Les réglages s'ÉCRIVENT dans `localStorage` : ils survivent au rechargement
+ * et se partagent entre bancs du même port. Tout banc qui les allume doit les
+ * éteindre dans son `finally` (leçon n°102).
  *
- * Rend `{ ok, etat }` lu par `__encre.accrochage()` — l'appelant peut donc en
- * faire une prémisse au lieu d'un espoir.
+ * Rend `{ ok, etat }`, `etat` lu par `__encre.accrochage()`.
+ */
+export async function reglerAccrochage(page, vise) {
+  return page.evaluate((v) => {
+    const E = window.__encre
+    const btn = document.getElementById('btn-sel-magnet')
+    const pop = document.getElementById('sel-accrochage')
+    if (btn === null || pop === null) return { ok: false, etat: null }
+    const lire = () => {
+      const a = E.accrochage()
+      return { magnetisme: a.magnetisme, accrochage: a.accrochageBoite, distance: a.seuilBoitePx }
+    }
+    const ouvertAvant = pop.classList.contains('ouvert')
+    if (!ouvertAvant) btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    const basculer = (id, veut) => {
+      const el = document.getElementById(id)
+      if (el !== null && el.checked !== veut) el.click()
+    }
+    if (v.magnetisme !== undefined) basculer('sel-acc-magnet', v.magnetisme)
+    if (v.accrochage !== undefined) basculer('sel-acc-snap', v.accrochage)
+    if (v.distance !== undefined) {
+      const d = document.getElementById('sel-acc-dist')
+      if (d !== null) {
+        d.value = String(v.distance)
+        d.dispatchEvent(new Event('input', { bubbles: true }))
+        // …puis le `change` du lâcher, qui seul l'écrit au disque.
+        d.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    }
+    if (!ouvertAvant && pop.classList.contains('ouvert')) btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    const etat = lire()
+    const ok = (v.magnetisme === undefined || etat.magnetisme === v.magnetisme) &&
+      (v.accrochage === undefined || etat.accrochage === v.accrochage) &&
+      (v.distance === undefined || etat.distance === v.distance)
+    return { ok, etat }
+  }, vise)
+}
+
+/**
+ * L'ANCIEN AIMANT UNIQUE (vague 6, T19) : allumer ou éteindre « le magnétisme »
+ * voulait dire, avant la scission, la rotation par crans ET l'accrochage de la
+ * boîte. Ce raccourci règle LES DEUX, par les réglages (`reglerAccrochage`), et
+ * rend `etat` = l'accrochage de la boîte (ce que les bancs de glissement
+ * mesurent) ; `ok` exige les deux.
  */
 export async function reglerMagnetisme(page, on) {
-  return page.evaluate((vise) => {
-    const el = document.getElementById('btn-sel-magnet')
-    if (el === null) return { ok: false, etat: null }
-    // Deux tentatives au plus : le bouton BASCULE, il ne pose pas. Une seule
-    // suffit si l'état diffère ; zéro si le réglage est déjà le bon.
-    for (let i = 0; i < 2 && window.__encre.accrochage().magnetisme !== vise; i++) {
-      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-    }
-    const etat = window.__encre.accrochage().magnetisme
-    return { ok: etat === vise, etat }
-  }, on)
+  const r = await reglerAccrochage(page, { magnetisme: on, accrochage: on })
+  return { ok: r.ok, etat: r.etat === null ? null : r.etat.accrochage }
 }
 
 /* ───────────────────────── panneau Couleurs ───────────────────────── */

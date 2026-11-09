@@ -4382,9 +4382,12 @@
         gap: 5px;
       }
       /* « Classique » (la préférence) : les conteneurs de mise en page neufs
-         s'effacent, la barre reste à plat comme avant. `.sel-segment` et
-         `.sel-etage2` sont des CLASSES partagées par les deux barres de
-         `#selection-bar` (Sélection et Transformation) : une seule écriture. */
+         s'effacent, la barre reste à plat comme avant. `.sel-segment` est une
+         CLASSE portée par les deux barres de `#selection-bar` (les modes de
+         Sélection, ceux de Transformation) : une seule écriture. L'étage 2 de
+         Transformation n'a PAS de conteneur `.sel-etage2` — ses boutons viennent
+         de `#sel-transform` ET de `#sel-commun`, rangés par `order` — et reçoit
+         le même gabarit par la liste de sélecteurs de `.sel-etage2 button`. */
       .sel-etage2,
       .sel-segment {
         display: contents;
@@ -4428,7 +4431,12 @@
         align-items: stretch;
         gap: 4px;
       }
-      #selection-bar[data-barres='deux'] .sel-etage2 button {
+      /* …et l'étage 2 de la barre Transformation (plus bas), rangé par `order`
+         dans la barre : même gabarit, une seule écriture. */
+      #selection-bar[data-barres='deux'] .sel-etage2 button,
+      #selection-bar[data-barres='deux'][data-vue='transform'] #sel-transform > button,
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45,
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-reset {
         flex-direction: column;
         justify-content: center;
         gap: 2px;
@@ -4464,6 +4472,97 @@
       #selection-bar[data-barres='deux'] #btn-ciseaux,
       #selection-bar[data-barres='deux'] #btn-cutter {
         padding: 6px 7px;
+      }
+      /* LA BARRE TRANSFORMATION À DEUX ÉTAGES (étude UI 4 § 3.1) — sous V, en
+         « deux ». Ses conteneurs (`#sel-transform`, `#sel-commun`) sont
+         `display: contents` : leurs enfants sont des items de la barre, rangés
+         par `order` — ÉTAGE 1 : angle · segmenté · Annuler · Valider ; un SAUT
+         de ligne ; ÉTAGE 2 : les actions, icône au-dessus du libellé (le gabarit
+         de `.sel-etage2`, la jumelle). `order` seul déplace « Pivoter 45° » et
+         « Réinitialiser » (`#sel-commun`) dans l'étage 2, sans toucher au DOM. */
+      .sel-saut {
+        display: none;
+      }
+      /* `hidden` gagne sur l'habillage à glyphe (`button:has(> svg.g)` pose un
+         `display` plus spécifique que la feuille du navigateur) : les quatre
+         actions PHOTO se montrent par `hidden`, avec une photo seulement. */
+      #selection-bar button[hidden]:has(> svg.g) {
+        display: none;
+      }
+      /* ↻ 45° et Réinitialiser vivent dans le COMMUN, donc aussi sous S et en
+         « classique » : là, ils gardent leur rendu d'avant au pixel (un libellé
+         court, sans glyphe) — le glyphe et « Pivoter 45° » coûtaient une
+         rangée de plus sur un téléphone (320 px : 208 → 247 px de barre). */
+      #btn-sel-rot45 > svg.g,
+      #btn-sel-rot45 > .lib,
+      #btn-sel-reset > svg.g {
+        display: none;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45 > svg.g,
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45 > .lib,
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-reset > svg.g {
+        display: block;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45 > .lib-court {
+        display: none;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] .sel-saut {
+        display: block;
+        flex-basis: 100%;
+        height: 0;
+        order: 5;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #sel-angle-lab {
+        order: 1;
+        margin-right: auto;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #sel-transform .sel-segment {
+        order: 2;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-annuler {
+        order: 3;
+        margin-left: auto;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-valider {
+        order: 4;
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #sel-commun .sel-sep {
+        display: none;
+      }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-magnet { order: 6; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-fliph { order: 7; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-flipv { order: 8; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45 { order: 9; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-ajuster { order: 10; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-reset { order: 11; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-recentrer { order: 12; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-taille-reelle { order: 13; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-interpolation { order: 14; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-desaturer { order: 15; }
+      #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-attenuer { order: 16; }
+      /* Sur un TÉLÉPHONE, les deux étages en colonnes prenaient la moitié de
+         l'écran (320 × 568 : 289 px de barre, contre 206 à plat) : le segmenté
+         perd ses glyphes et l'étage 2 ne garde que les siens — le nom reste
+         dans `title` (nom accessible, bulle) ; seule l'Interpolation garde son
+         libellé, qui DIT l'état courant. */
+      @media (max-width: 599.98px) {
+        #selection-bar[data-barres='deux'][data-vue='transform'] .sel-segment svg.g {
+          display: none;
+        }
+        #selection-bar[data-barres='deux'][data-vue='transform'] #sel-transform > button,
+        #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45,
+        #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-reset {
+          flex-direction: row;
+          min-width: 0;
+          padding: 6px 8px;
+        }
+        #selection-bar[data-barres='deux'][data-vue='transform'] #sel-transform > button:not(#btn-sel-interpolation) > .lib,
+        #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-rot45 > .lib,
+        #selection-bar[data-barres='deux'][data-vue='transform'] #btn-sel-reset > .lib {
+          display: none;
+        }
       }
       /* Le COMMUN est un instrument compact — un champ et son cran — et il prend
          donc le retrait serré des onglets de mode plutôt que celui des actions.
@@ -7133,6 +7232,29 @@
 
       </div>
     </div>
+    <!-- ACCROCHAGE (étude UI 4 § 3.1, le « Settings » de la transformation de
+         Procreate) : ancré au-dessus de son bouton (`btn-sel-magnet`). Deux
+         réglages indépendants et la distance — ils gouvernent la BOÎTE, donc ce
+         popover ne vit qu'avec elle : il se ferme avec la sélection et sous S. -->
+    <div id="sel-accrochage" class="popover">
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Réglages</h3></div>
+      <div class="panneau-corps">
+        <label class="ui-rangee sel-rgl" title="Magnétisme — la rotation colle aux multiples de 15°, et « Ajuster » garde les proportions">
+          <span class="ui-libelle">Magnétisme</span>
+          <input class="ui-interrupteur" id="sel-acc-magnet" type="checkbox" role="switch" />
+        </label>
+        <p class="sel-rgl-note">Rotation par crans de 15°</p>
+        <label class="ui-rangee sel-rgl" title="Accrochage — la boîte s’aligne aux traits voisins (guides bleus) et aux axes de la vue (guides jaunes) ; ⌥ maintenu pendant le glissement le suspend">
+          <span class="ui-libelle">Accrochage</span>
+          <input class="ui-interrupteur" id="sel-acc-snap" type="checkbox" role="switch" />
+        </label>
+        <p class="sel-rgl-note">Guides bleus et jaunes</p>
+        <label class="ui-rangee sel-rgl" title="Distance d’accrochage, en pixels de l’écran">
+          <span class="ui-libelle">Distance</span><b class="ui-valeur" id="sel-acc-dist-val">6 px</b>
+          <input id="sel-acc-dist" type="range" min="1" max="50" step="1" value="6" />
+        </label>
+      </div>
+    </div>
     <!-- SIMPLIFIER (vague 6, T16b) : réduire le nombre de points d'un tracé
          sélectionné. Le curseur est BORNÉ à la zone mesurée au banc (0 à 1,0 px
          de dessin) et la lecture NOMME ce que la tolérance coûte — un réglage
@@ -8233,53 +8355,72 @@
            Sous l'outil V, et seulement avec une sélection vivante : la boîte
            n'existe pas sans elle. -->
       <div class="sel-barre" id="sel-transform" data-barre="transform">
-        <!-- MODES DE TRANSFORMATION (vague 6, T17) : Procreate les pose en
-             onglets sous la boîte. « Uniforme » est le comportement de la 3E que
-             Reda a validé — c'est le défaut, et ⇧ bascule TEMPORAIREMENT vers
-             l'autre mode dans les deux sens. -->
-        <button id="btn-xform-uniform" title="Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes">
-          Uniforme
+        <!-- LA BARRE À DEUX ÉTAGES (habillage Procreate, étude UI 4 § 3.1 — la
+             jumelle de la barre Sélection : `.sel-segment`, `svg.g`, `.lib`).
+             ÉTAGE 1 : le champ d'angle (commun), le SEGMENTÉ des modes dans
+             l'ordre de Procreate, puis Annuler · Valider (commun) ; ÉTAGE 2 : les
+             actions, icône au-dessus du libellé. Les deux étages se rangent par
+             `order` dans la barre (ses conteneurs sont `display: contents`), ce
+             qui y fait entrer « Pivoter 45° » et « Réinitialiser », qui vivent
+             dans `#sel-commun`, sans déplacer un nœud. AUCUN id n'a bougé.
+             « Uniforme » reste le défaut (le geste de la 3E validé par Reda). -->
+        <div class="sel-segment" role="group" aria-label="Mode de transformation">
+          <button id="btn-xform-freeform" title="Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions">
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="6.5" width="10" height="10" rx="1"/><path d="M11 9 16.5 3.5M12.2 3.5h4.3v4.3"/></svg><span class="lib">Libre</span>
+          </button>
+          <button id="btn-xform-uniform" title="Uniforme — les coins gardent les proportions ; ⇧ pendant le glissement libère les deux axes">
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="3.5" width="13" height="13" rx="1"/><path d="M7 13 13 7M9.3 7H13v3.7"/></svg><span class="lib">Uniforme</span>
+          </button>
+          <!-- DISTORSION (vague 6, T18) : les 4 coins deviennent indépendants
+               (perspective), les arêtes cisaillent. Pendant le geste c'est le
+               CADRE qui se déforme — l'encre suit au lâcher : une homographie ne
+               se pose pas sur un mesh, et l'affine tangente dérive jusqu'à 308 px
+               sur un trait qui remplit la boîte (mesuré). -->
+          <button
+            id="btn-xform-distort"
+            title="Distorsion — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
+          >
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6.5 15 3.5l1.5 13L3 15z"/></svg><span class="lib">Distorsion</span>
+          </button>
+        </div>
+        <!-- Le passage à l'étage 2 (« deux » sous V seulement). -->
+        <span class="sel-saut" aria-hidden="true"></span>
+        <!-- ACCROCHAGE (vague 6, T19 ; étude UI 4 § 3.1) : le bouton OUVRE ses
+             réglages (`#sel-accrochage`) — Magnétisme (crans de 15°), Accrochage
+             (guides bleus et jaunes) et sa Distance. Il est ALLUMÉ (`.actif`)
+             tant que l'un des deux agit : un réglage armé a son indicateur sur
+             la barre, pas seulement dans un popover fermé. -->
+        <button id="btn-sel-magnet" title="Accrochage — réglages : Magnétisme (crans de 15° à la rotation), Accrochage (guides bleus et jaunes) et sa distance. ⌥ maintenu pendant le glissement suspend l'accrochage." aria-pressed="false">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v6.5a5 5 0 0 0 10 0V3.5"/><path d="M5 7h3.2M11.8 7H15"/></svg><span class="lib">Accrochage</span>
         </button>
-        <button id="btn-xform-freeform" title="Libre — les coins étirent les deux axes indépendamment ; ⇧ pendant le glissement garde les proportions">
-          Libre
+        <button id="btn-sel-fliph" title="Retourner horizontalement">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14" stroke-dasharray="2 2"/><path d="M7.5 6 3.5 14h4zM12.5 6l4 8h-4z"/></svg><span class="lib">Miroir H</span>
         </button>
-        <!-- DISTORT (vague 6, T18) : les 4 coins deviennent indépendants
-             (perspective), les arêtes cisaillent. Pendant le geste c'est le
-             CADRE qui se déforme — l'encre suit au lâcher : une homographie ne
-             se pose pas sur un mesh, et l'affine tangente dérive jusqu'à 308 px
-             sur un trait qui remplit la boîte (mesuré). -->
-        <button
-          id="btn-xform-distort"
-          title="Déformer — les 4 coins bougent librement (perspective), les arêtes cisaillent. Le cadre se déforme pendant le geste, l'encre au lâcher. La LARGEUR du trait ne suit pas la perspective."
-        >
-          Déformer
+        <button id="btn-sel-flipv" title="Retourner verticalement">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14" stroke-dasharray="2 2"/><path d="M6 7.5l8-4v4zM6 12.5l8 4v-4z"/></svg><span class="lib">Miroir V</span>
         </button>
-        <!-- MAGNÉTISME (vague 6, T19) : l'accrochage de la BOÎTE — alignement
-             aux bbox des autres traits du calque actif (guides BLEUS) et aux
-             axes du canvas / au centre de la vue (guides JAUNES), plus le
-             collage doux de la rotation aux multiples de 15°. Ici, avec les
-             modes de transformation, parce qu'il gouverne exactement les gestes
-             de la boîte — et la boîte n'existe qu'avec une sélection vivante.
-             ÉTEINT par défaut : le geste de la 3E est le neutre. -->
-        <span class="sel-sep"></span>
-        <button id="btn-sel-magnet" title="Magnétisme — la boîte s'aligne aux traits voisins (guides bleus) et aux axes du canvas (guides jaunes) ; la rotation colle aux multiples de 15°. ⌥ maintenu pendant le glissement le suspend." aria-pressed="false">
-          Magnétisme
-        </button>
-        <span class="sel-sep"></span>
-        <button id="btn-sel-fliph" title="Retourner horizontalement">Retourner H</button>
-        <button id="btn-sel-flipv" title="Retourner verticalement">Retourner V</button>
         <!-- AJUSTER / TAILLE RÉELLE / INTERPOLATION (calque-image T6) : les trois
              commandes de la barre de Procreate qui manquaient. Les deux dernières
              ne se montrent qu'avec une photo dans la sélection (main.ts). -->
-        <button id="btn-sel-ajuster" title="Ajuster à l’écran — la sélection remplit la vue ; Magnétisme allumé : proportions gardées, éteint : étirée aux quatre bords">Ajuster à l’écran</button>
-        <button id="btn-sel-taille-reelle" hidden title="Taille réelle — un texel de la photo = un pixel de l’écran">Taille réelle</button>
-        <button id="btn-sel-interpolation" hidden title="Interpolation de la photo — Lisse (bilinéaire), Net (plus proche voisin), Bicubique ; non destructive, chaque tap passe à la suivante">Interpolation : Lisse</button>
+        <button id="btn-sel-ajuster" title="Ajuster à l’écran — la sélection remplit la vue ; Magnétisme allumé : proportions gardées, éteint : étirée aux quatre bords">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/><rect x="7" y="7" width="6" height="6" rx=".8"/></svg><span class="lib">Ajuster</span>
+        </button>
+        <button id="btn-sel-recentrer" title="Recentrer la vue sur la sélection">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3"/></svg><span class="lib">Recentrer</span>
+        </button>
+        <button id="btn-sel-taille-reelle" hidden title="Taille réelle — un texel de la photo = un pixel de l’écran">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="11" rx="1.5"/><path d="M6.8 8.2 8 7.5v5M12 8.2l1.2-.7v5M10 9.2v.1M10 11.3v.1"/></svg><span class="lib">Taille réelle</span>
+        </button>
+        <button id="btn-sel-interpolation" hidden title="Interpolation de la photo — Lisse (bilinéaire), Net (plus proche voisin), Bicubique ; non destructive, chaque tap passe à la suivante">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 3.5h5v5h-5zM11.5 11.5h5v5h-5z"/><path d="M8.5 11.5c3 0 3-3 3-3"/></svg><span class="lib">Interpolation : Lisse</span>
+        </button>
         <!-- DÉSATURER / ATTÉNUER (image-T8a) : deux entrées cochables, non
              destructives, pour la photo pâle du calque de mise en place. -->
-        <button id="btn-sel-desaturer" hidden aria-pressed="false" title="Désaturer la photo — en niveaux de gris (luminance), non destructif ; un second tap rend la couleur">Désaturer</button>
-        <button id="btn-sel-attenuer" hidden aria-pressed="false" title="Atténuer la photo — pâlie de 60 % vers le papier, pour décalquer dessus ; non destructif ; un second tap la rend">Atténuer</button>
-        <button id="btn-sel-recentrer" title="Recentrer la vue sur la sélection">
-          Recentrer
+        <button id="btn-sel-desaturer" hidden aria-pressed="false" title="Désaturer la photo — en niveaux de gris (luminance), non destructif ; un second tap rend la couleur">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5c3 3.7 4.8 6.3 4.8 8.6a4.8 4.8 0 0 1-9.6 0c0-2.3 1.8-4.9 4.8-8.6z"/><path d="M10 7v9.5"/></svg><span class="lib">Désaturer</span>
+        </button>
+        <button id="btn-sel-attenuer" hidden aria-pressed="false" title="Atténuer la photo — pâlie de 60 % vers le papier, pour décalquer dessus ; non destructif ; un second tap la rend">
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 3v1.5M10 15.5V17M3 10h1.5M15.5 10H17M5.1 5.1l1 1M13.9 13.9l1 1M5.1 14.9l1-1M13.9 6.1l1-1" opacity=".55"/></svg><span class="lib">Atténuer</span>
         </button>
       </div>
       <!-- CONTENEUR COMMUN (arbitrage du constat n°31, après la remarque sur le
@@ -8317,10 +8458,10 @@
           <span>°</span>
         </label>
         <button id="btn-sel-rot45" title="Tourner la sélection de 45° (huit fois = un tour complet)">
-          ↻ 45°
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 2.8v3.8h-3.8"/></svg><span class="lib">Pivoter 45°</span><span class="lib-court">↻ 45°</span>
         </button>
         <button id="btn-sel-reset" title="Réinitialiser la sélection (annuler les transformations)">
-          Réinitialiser
+          <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 0 1.6-3.9"/><path d="M5.5 2.8v3.8h3.8"/></svg><span class="lib">Réinitialiser</span>
         </button>
         <!-- LES DEUX SORTIES, ÉCRITES (constat n°31, règle UX de Reda : jamais
              d'état sans indicateur ni sortie). Elles n'ont aucune logique
@@ -8332,11 +8473,14 @@
              la transformation en vol). Sans ce routage, une saisie « 45 » était
              perdue par le bouton censé la valider. -->
         <span class="sel-sep"></span>
-        <button id="btn-sel-valider" title="Valider les modifications, désélectionner et revenir à la pointe (⏎). Une saisie d'angle en cours est appliquée d'abord.">
-          Valider ⏎
-        </button>
+        <!-- Annuler AVANT Valider : l'ordre du DOM est celui du Tab (WCAG 2.4.3),
+             et c'est l'ordre affiché de la barre Transformation (étude UI 4
+             § 3.1) — sous S et en « classique » aussi, une seule séquence. -->
         <button id="btn-sel-annuler" title="Annuler la transformation en cours — la sélection reste (Échap). Une saisie d'angle en cours est abandonnée d'abord.">
           Annuler Échap
+        </button>
+        <button id="btn-sel-valider" title="Valider les modifications, désélectionner et revenir à la pointe (⏎). Une saisie d'angle en cours est appliquée d'abord.">
+          Valider ⏎
         </button>
       </div>
       <!-- LE MENU « Plus ⋯ » — un popover ancré AU-DESSUS de la barre (même

@@ -33,7 +33,7 @@
  * Usage : ENCRE_URL=http://127.0.0.1:PORT/ [ENCRE_URL_TEMOIN=…] node bancs/banc-image-transform.mjs
  */
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
-import { choisirOutil, cliquerBarreSelection, contour, obstacle } from './pilote.mjs'
+import { choisirOutil, cliquerBarreSelection, contour, obstacle, reglerAccrochage } from './pilote.mjs'
 import { png } from './images-synthetiques.mjs'
 
 const URL_TESTE = process.env.ENCRE_URL
@@ -337,9 +337,11 @@ async function phaseA(j, page, tag) {
     // Magnétisme ALLUMÉ : proportions gardées, centrée, deux bords.
     await page.keyboard.press('Meta+z')
     await frame(page, 2)
-    await bouton(page, 'btn-sel-magnet')
-    const okB = await bouton(page, 'btn-sel-ajuster')
-    await bouton(page, 'btn-sel-magnet')
+    // Le Magnétisme se règle dans les réglages d'accrochage (étude UI 4 § 3.1) :
+    // `btn-sel-magnet` ouvre le popover, l'interrupteur porte le réglage.
+    const magOn = await reglerAccrochage(page, { magnetisme: true })
+    const okB = magOn.ok && (await bouton(page, 'btn-sel-ajuster'))
+    await reglerAccrochage(page, { magnetisme: false })
     const c2 = await coinsEcran(page, id)
     const lw = c2[1][0] - c2[0][0]
     const lh = c2[3][1] - c2[0][1]

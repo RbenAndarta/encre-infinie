@@ -138,7 +138,7 @@ export type SelBarre = 'selection' | 'transform'
 
 export type SelMode = 'lasso' | 'polygonal' | 'rect' | 'ellipse' | 'auto'
 export const SEL_MODES: Array<{ id: SelMode; libelle: string }> = [
-  { id: 'lasso', libelle: 'Lasso' },
+  { id: 'lasso', libelle: 'Main levée' },
   { id: 'polygonal', libelle: 'Polygone' },
   { id: 'rect', libelle: 'Rectangle' },
   { id: 'ellipse', libelle: 'Ellipse' },
@@ -1142,6 +1142,10 @@ const POPOVERS = [
   // d'une carte de la pellicule, qui n'est pas un popover de la famille.
   'brosses', 'palette', 'calques', 'sel-reglages', 'sel-simplify', 'sel-plus', 'actions', 'guides', 'texte', 'ajust',
   'pellicule',
+  // `sel-accrochage` (étude UI 4 § 3.1) : les réglages d'accrochage de la boîte
+  // de transformation, ancrés à leur bouton — la famille lui donne l'exclusion
+  // mutuelle, Échap et la fermeture au premier geste sur la toile.
+  'sel-accrochage',
 ] as const
 
 /**
@@ -1300,6 +1304,7 @@ const BOUTON_DE_POPOVER: Partial<Record<(typeof POPOVERS)[number], string>> = {
   palette: 'btn-couleur',
   calques: 'btn-calques',
   'sel-plus': 'btn-sel-plus',
+  'sel-accrochage': 'btn-sel-magnet',
   actions: 'btn-actions',
   // TP1 : l'icône Repères porte la PELLICULE (TP2 : la gestion est dans le
   // menu d'une carte, qui n'a pas de pastille à porter).
@@ -1394,6 +1399,7 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     'sel-reglages': { ancre: parId('btn-sel-reglages'), cote: 'haut' },
     'sel-simplify': { ancre: () => rendu('btn-sel-simplifier') ?? document.getElementById('btn-sel-plus'), cote: 'haut' },
     'sel-plus': { ancre: parId('btn-sel-plus'), cote: 'haut' },
+    'sel-accrochage': { ancre: parId('btn-sel-magnet'), cote: 'haut' },
     actions: { ancre: parId('btn-actions'), cote: 'bas' },
     pellicule: null,
     // TB : ouverts depuis Actions (Toile, Ajouter), ils pointent sa clé.

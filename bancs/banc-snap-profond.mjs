@@ -66,7 +66,8 @@ import { choisirModeSelection, choisirOutil, etat, obstacle, reglerMagnetisme, r
 const W = 1280
 const H = 800
 
-/** `SNAP_BOITE_PX` de `main.ts` — le seuil d'accrochage de la boîte, px écran. */
+/** `SNAP_BOITE_PX_DEFAUT` de `main.ts` — le seuil d'accrochage de la boîte, px
+ * écran, à la Distance d'usine (contexte neuf : aucune Distance réglée). */
 const TOL_PX = 6
 /** Écart visé entre le bord de S et la ligne qu'il doit attraper, px écran. */
 const ECART_X = 2.5
@@ -630,7 +631,10 @@ async function jouerBascule(page, cdp, j, nom, ids) {
       const b = document.getElementById('btn-sel-magnet')
       const r = b?.getBoundingClientRect()
       return {
-        effectif: window.__encre.accrochage().magnetisme,
+        // l'ACCROCHAGE de la boîte (depuis la scission de l'aimant, étude UI 4
+        // § 3.1) : c'est lui qui aligne le glissement ; le bouton est allumé
+        // tant que l'un des deux réglages l'est, et `reglerMagnetisme` règle les deux.
+        effectif: window.__encre.accrochage().accrochageBoite,
         montre: b !== null && b.classList.contains('actif') && b.getAttribute('aria-pressed') === 'true',
         visible: r !== undefined && r.width > 0 && r.height > 0,
       }

@@ -5727,9 +5727,31 @@ const DRAG_EPS_PX = 6
  */
 let magnetisme = false
 let accrocheTraits = false
+/**
+ * ÉTUDE UI 4 § 3.1 — l'ancien `magnetisme` SCINDÉ en deux, comme les « Magnetics »
+ * et « Snapping » de Procreate : `magnetisme` garde la ROTATION par crans de 15°
+ * (et « Ajuster » qui garde les proportions) ; `accrochageBoite` prend
+ * l'alignement du glissement aux guides bleus (traits voisins) et jaunes (axes de
+ * la vue). Éteint par défaut, comme l'était l'aimant unique — et une ancienne
+ * préférence ALLUMÉE allume les deux (`chargerAccrochage`).
+ */
+let accrochageBoite = false
 /** Seuil d'accrochage de la BOÎTE, en px ÉCRAN — comparé à une distance monde
- * × `camera.zoom`, jamais à une distance monde nue (leçon n°50). */
-const SNAP_BOITE_PX = 6
+ * × `camera.zoom`, jamais à une distance monde nue (leçon n°50). Réglable (la
+ * « Distance » des réglages d'accrochage), borné à [1, 50] px ; 6 = l'ancienne
+ * valeur figée, le défaut. */
+const SNAP_BOITE_PX_DEFAUT = 6
+const SNAP_BOITE_PX_MIN = 1
+const SNAP_BOITE_PX_MAX = 50
+let snapBoitePx = SNAP_BOITE_PX_DEFAUT
+/** CONTRE-PREUVE de banc (`banc:accrochage-reglages`, `__encre.accrochageDistanceSabotage`) : le seuil reste figé à 6 px
+ * quelle que soit la Distance réglée (l'accrochage d'avant). */
+const sabotageAccrochage = { distanceFigee: false }
+/** Le seuil appliqué, en px ÉCRAN. Accrochage ÉTEINT, seul le retour à la place
+ * d'origine agit encore (C5) : il garde le seuil d'usine — l'interrupteur dit
+ * « éteint », la Distance réglée ne doit pas le gouverner pour autant. */
+const seuilBoitePx = (): number =>
+  sabotageAccrochage.distanceFigee || !accrochageBoite ? SNAP_BOITE_PX_DEFAUT : snapBoitePx
 /** K des « top-K par distance » : nombre de lignes candidates BLEUES gardées
  * par axe. Les JAUNES (axes du canvas, centre de la vue) vivent à part et ne
  * peuvent pas être évincées — elles sont deux, et ce sont des repères absolus
@@ -6323,7 +6345,7 @@ interface XformState {
 const XFORM_MODES = [
   { id: 'uniform', libelle: 'Uniforme' },
   { id: 'freeform', libelle: 'Libre' },
-  { id: 'distort', libelle: 'Déformer' },
+  { id: 'distort', libelle: 'Distorsion' },
 ] as const
 type XformMode = (typeof XFORM_MODES)[number]['id']
 let xforming = false
@@ -10684,6 +10706,8 @@ const btnBarreXform = document.getElementById('btn-transform') as HTMLButtonElem
  * silence). Ce qu'on lit ici, c'est sa classe ; ce qu'on écrit, jamais.
  */
 const selPlus = document.getElementById('sel-plus') as HTMLDivElement
+/** Les réglages d'accrochage (étude UI 4 § 3.1), fermés avec leur bouton. */
+const selAccrochage = document.getElementById('sel-accrochage')
 /** Recoller (T11) : la seule action de la barre qui ne s'affiche pas avec la
  * sélection mais avec sa JOIGNABILITÉ. Déclaré ici, au-dessus de
  * `tools.install` : `syncSelectionBar` passe par `clearSelection` dès
@@ -10949,6 +10973,9 @@ let selDegrouperShown = true
 /** Mémos des trois écritures du constat n°31 — même règle que leurs voisines :
  * le DOM n'est touché que sur CHANGEMENT. `''` = « on n'a encore rien écrit ». */
 let selBarresVu = ''
+/** Mémo de `data-vue` (étude UI 4 § 3.1) : la feuille range la barre
+ * Transformation en deux étages sur ce jeton — écrit une fois par transition. */
+let selVueVu = ''
 let selSelShown = true
 let selXformShown = true
 let selCommunShown = true
@@ -11076,6 +11103,11 @@ function syncSelectionBar(): void {
     selBarresVu = barres
     selBar.dataset.barres = barres
   }
+  const vue = vueXform ? 'transform' : 'selection'
+  if (vue !== selVueVu) {
+    selVueVu = vue
+    selBar.dataset.vue = vue
+  }
   /**
    * `contents` ET PAS `flex`, et c'est une mesure et non un goût : un conteneur
    * `flex` est un ITEM de la barre, donc il prend sa ou ses lignes À LUI, et le
@@ -11152,6 +11184,10 @@ function syncSelectionBar(): void {
   // `voirActions` et non `sel` (ruling B) : sous « zones seules » le bouton est
   // toujours là, donc son menu n'est pas orphelin et n'a pas à se fermer.
   if ((!voirActions || !deux || vueXform) && selPlus.classList.contains('ouvert')) togglePopover(null)
+  // LES RÉGLAGES D'ACCROCHAGE suivent leur bouton, qui vit dans la barre
+  // Transformation : la sélection qui meurt, ou la bascule sous S, les ferment
+  // — même règle que « Plus ⋯ » (jamais d'état sans sortie).
+  if (!voirXform && selAccrochage?.classList.contains('ouvert') === true) togglePopover(null)
   if (want !== selBarShown) {
     selBarShown = want
     selBar.style.display = want ? 'flex' : 'none'
@@ -22824,7 +22860,7 @@ function ouvrirSnapBoite(seulementOrigine = false): void {
     snapOrigineCX = l.ancre.originX + (l.boite[0] + l.boite[2]) / 2
     snapOrigineCY = l.ancre.originY + (l.boite[1] + l.boite[3]) / 2
     // Même seuil que `corrigerSnapBoite`, dans les unités du nœud (`selZ`).
-    const tol = SNAP_BOITE_PX / selZ
+    const tol = seuilBoitePx() / selZ
     const ox = (b[0] + b[2]) / 2 - snapOrigineCX
     const oy = (b[1] + b[3]) / 2 - snapOrigineCY
     snapOrigineArmee = ox * ox + oy * oy > 9 * tol * tol
@@ -23000,7 +23036,7 @@ function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
     // `poserVue` : `camera.zoom` est celui de la RACINE, 2³² fois trop grand par
     // étage — le seuil tombait sous le milliardième de pixel et plus rien
     // n'accrochait en profondeur. À la racine, c'est le même champ : au bit.
-    const tol = SNAP_BOITE_PX / camera.vueZoom
+    const tol = seuilBoitePx() / camera.vueZoom
     // Armement de la place d'origine (C5) : la boîte est à plus de trois seuils
     // de sa place. Deux soustractions et une comparaison de carrés par
     // `pointermove`, et plus rien une fois armée.
@@ -23008,7 +23044,7 @@ function corrigerSnapBoite(dx: number, dy: number, alt: boolean): void {
       const ox = (moveBaseX0 + moveBaseX1) / 2 + moveFreeX - snapOrigineCX
       const oy = (moveBaseY0 + moveBaseY1) / 2 + moveFreeY - snapOrigineCY
       if (ox * ox + oy * oy > 9 * tol * tol) snapOrigineArmee = true
-      else if (!magnetisme) {
+      else if (!accrochageBoite) {
         // Aimant éteint et origine pas encore armée : le delta BRUT, au bit de
         // HEAD (`fl(fl(M + dx) − M)` dériverait d'un ulp par mouvement).
         snapGuideXv = NaN
@@ -23654,28 +23690,60 @@ function syncXformMode(): void {
 // ————————————————— les deux interrupteurs d'accrochage (T19) —————————————————
 
 const LS_MAGNET = 'encre-magnetisme-v1'
+/** Les trois clefs d'après la scission (étude UI 4 § 3.1). L'ancienne n'est plus
+ * écrite ; elle n'est LUE qu'en l'absence des nouvelles (migration). */
+const LS_MAGNET_CRANS = 'encre-magnetisme-v2'
+const LS_ACCROCHAGE_BOITE = 'encre-accrochage-boite-v1'
+const LS_ACCROCHAGE_DIST = 'encre-accrochage-distance-v1'
 const LS_ACCROCHE = 'encre-accroche-traits-v1'
 
-/** SEUL écrivain du magnétisme de boîte. Écriture disque immédiate : une
- * bascule se tape, elle ne se glisse pas (même raison que `setSelMode`).
- *
- * ⚠️ JAMAIS PENDANT UN GESTE, et le glissé en dépend : son seul appelant, le
- * bouton de la barre, passe par la table verrouillée par `gestureActive()`
- * (mesuré au banc `snap-profond`, décor 4 : la bascule tentée pointe posée est
- * refusée). C'est ce qui permet à `ouvrirSnapBoite` de ne s'ouvrir qu'au
- * franchissement du seuil : un magnétisme ALLUMÉ en plein glissé ferait tourner
- * `corrigerSnapBoite` sans base ni candidats (`snapDX = libre − appliqué`, la
- * boîte reculerait de tout le chemin fait), ÉTEINT il laisserait le dernier
- * guide allumé jusqu'au relâché. Un nouvel écrivain doit tenir ce verrou, ou
- * ouvrir et fermer la boîte lui-même (garde d'A9). */
-function setMagnetisme(on: boolean): void {
-  if (on === magnetisme) return
-  magnetisme = on
+function ecrirePref(clef: string, v: string): void {
   try {
-    localStorage.setItem(LS_MAGNET, on ? '1' : '0')
+    localStorage.setItem(clef, v)
   } catch {
     // navigation privée, quota : le réglage vit le temps de la session
   }
+}
+
+/** SEUL écrivain du magnétisme (crans de 15°). Écriture disque immédiate : une
+ * bascule se tape, elle ne se glisse pas (même raison que `setSelMode`).
+ *
+ * ⚠️ JAMAIS PENDANT UN GESTE, et le glissé en dépend. Ses écrivains — les
+ * interrupteurs du popover Accrochage — sont REFUSÉS pointe posée
+ * (`gestureActive()`, ci-dessous) : la bascule tentée laisse l'état effectif
+ * (et son indicateur) tel quel, le contrat que mesure le décor 4 de
+ * `banc:snap-profond`. Un nouvel écrivain doit tenir ce verrou, ou ouvrir et
+ * fermer la boîte lui-même (garde d'A9). */
+function setMagnetisme(on: boolean): void {
+  if (on === magnetisme) return
+  magnetisme = on
+  ecrirePref(LS_MAGNET_CRANS, on ? '1' : '0')
+  syncAccrochage()
+}
+
+/** SEUL écrivain de l'accrochage de la BOÎTE (guides bleus et jaunes). Même
+ * verrou : un accrochage ALLUMÉ en plein glissé ferait tourner
+ * `corrigerSnapBoite` sans base ni candidats (`snapDX = libre − appliqué`, la
+ * boîte reculerait de tout le chemin fait), ÉTEINT il laisserait le dernier
+ * guide allumé jusqu'au relâché. */
+function setAccrochageBoite(on: boolean): void {
+  if (on === accrochageBoite) return
+  accrochageBoite = on
+  ecrirePref(LS_ACCROCHAGE_BOITE, on ? '1' : '0')
+  syncAccrochage()
+}
+
+/** SEUL écrivain de la distance d'accrochage (px écran), bornée et entière. Le
+ * curseur la règle à chaque `input` (lecture vivante) mais ne l'ÉCRIT au disque
+ * qu'à son `change` (`persister`) : pas un `setItem` par pas de glissé. */
+function setSnapBoitePx(px: number, persister: boolean): void {
+  const v = Math.min(SNAP_BOITE_PX_MAX, Math.max(SNAP_BOITE_PX_MIN, Math.round(px)))
+  if (!Number.isFinite(v)) {
+    syncAccrochage()
+    return
+  }
+  snapBoitePx = v
+  if (persister) ecrirePref(LS_ACCROCHAGE_DIST, String(v))
   syncAccrochage()
 }
 
@@ -23683,55 +23751,119 @@ function setMagnetisme(on: boolean): void {
 function setAccrocheTraits(on: boolean): void {
   if (on === accrocheTraits) return
   accrocheTraits = on
-  try {
-    localStorage.setItem(LS_ACCROCHE, on ? '1' : '0')
-  } catch {
-    // idem
-  }
+  ecrirePref(LS_ACCROCHE, on ? '1' : '0')
   syncAccrochage()
 }
 
 /**
- * Relecture DÉFENSIVE des deux, champ par champ (leçon n°80). Rien, une valeur
- * d'une version future, une chaîne trafiquée ⇒ ÉTEINT, et le refus se NOMME.
+ * Relecture DÉFENSIVE, champ par champ (leçon n°80). Rien, une valeur d'une
+ * version future, une chaîne trafiquée ⇒ ÉTEINT (ou la distance d'usine), et le
+ * refus se NOMME.
  *
  * Le doute retombe du côté qui ne change RIEN au geste : un stockage illisible
  * ne doit pas se mettre à déplacer le premier point d'un tracé sous la main de
  * quelqu'un qui n'a rien demandé (leçon n°80 prise à l'endroit).
+ *
+ * MIGRATION de l'aimant unique (`encre-magnetisme-v1`) : tant qu'AUCUNE des deux
+ * nouvelles clefs n'existe, l'ancienne décide des DEUX (« 1 » les allume, « 0 »
+ * ou son absence les laisse éteints). Dès qu'une nouvelle clef est écrite, elle
+ * seule fait foi.
  */
 function chargerAccrochage(): void {
-  for (const [clef, nom, poser] of [
-    [LS_MAGNET, 'magnétisme', (v: boolean) => (magnetisme = v)],
-    [LS_ACCROCHE, 'accroche des traits', (v: boolean) => (accrocheTraits = v)],
-  ] as Array<[string, string, (v: boolean) => void]>) {
-    let brut: string | null = null
+  const lire = (clef: string): string | null | undefined => {
     try {
-      brut = localStorage.getItem(clef)
+      return localStorage.getItem(clef)
     } catch {
-      return // stockage inaccessible : les deux gardent leur défaut
+      return undefined // stockage inaccessible : défauts
     }
-    if (brut === null) continue
+  }
+  const booleen = (clef: string, nom: string, poser: (v: boolean) => void): boolean => {
+    const brut = lire(clef)
+    if (brut === undefined || brut === null) return false
     if (brut === '1') poser(true)
-    else if (brut !== '0') console.warn(`[encre] ${nom} inconnu au stockage : « ${brut} » — éteint`)
+    else if (brut !== '0') console.warn(`[encre] ${nom} inconnu au stockage : « ${brut.slice(0, 40)} » — éteint`)
+    return true
+  }
+  const vuCrans = booleen(LS_MAGNET_CRANS, 'magnétisme', (v) => (magnetisme = v))
+  const vuBoite = booleen(LS_ACCROCHAGE_BOITE, 'accrochage de la boîte', (v) => (accrochageBoite = v))
+  if (!vuCrans && !vuBoite) {
+    const vuAncien = booleen(LS_MAGNET, 'magnétisme (ancien)', (v) => {
+      magnetisme = v
+      accrochageBoite = v
+    })
+    // La migration s'ÉCRIT, et les DEUX clefs ensemble : sinon la première
+    // bascule n'écrit que la sienne, et au rechargement suivant l'autre clef
+    // existe seule — l'ancienne n'est plus lue, l'autre réglage retombe éteint
+    // sans qu'on y ait touché.
+    if (vuAncien) {
+      ecrirePref(LS_MAGNET_CRANS, magnetisme ? '1' : '0')
+      ecrirePref(LS_ACCROCHAGE_BOITE, accrochageBoite ? '1' : '0')
+    }
+  }
+  booleen(LS_ACCROCHE, 'accroche des traits', (v) => (accrocheTraits = v))
+  const d = lire(LS_ACCROCHAGE_DIST)
+  if (d !== undefined && d !== null) {
+    const n = Number(d)
+    if (Number.isInteger(n) && n >= SNAP_BOITE_PX_MIN && n <= SNAP_BOITE_PX_MAX) snapBoitePx = n
+    else console.warn(`[encre] distance d’accrochage inconnue au stockage : « ${d.slice(0, 40)} » — ${SNAP_BOITE_PX_DEFAUT} px`)
   }
 }
 
-/** Reflet AU RENDU des deux interrupteurs (leçon n°83 : la couleur calculée,
- * jamais la seule classe — les feuilles portent `#sel-actions button.actif` et
- * `#sidebar button.actif`). Un bouton MANQUANT est signalé : muet, il laisserait
- * un réglage sans indicateur ni sortie. */
+/** Reflet AU RENDU (leçon n°83 : la couleur calculée, jamais la seule classe —
+ * les feuilles portent `#sel-actions button.actif` et `#sidebar button.actif`).
+ * Le bouton Accrochage de la barre est ALLUMÉ tant que l'un des deux agit ; les
+ * interrupteurs et la distance du popover disent chacun le leur. Un élément
+ * MANQUANT est signalé : muet, il laisserait un réglage sans indicateur. */
 function syncAccrochage(): void {
   for (const [id, on] of [
-    ['btn-sel-magnet', magnetisme],
+    ['btn-sel-magnet', magnetisme || accrochageBoite],
     ['btn-accroche', accrocheTraits],
   ] as Array<[string, boolean]>) {
     const b = document.getElementById(id)
     if (b === null) console.warn(`[encre] accrochage : bouton « ${id} » absent du DOM`)
     else {
-      b.classList.toggle('actif', on)
-      b.setAttribute('aria-pressed', on ? 'true' : 'false')
+      if (b.classList.contains('actif') !== on) b.classList.toggle('actif', on)
+      if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', on ? 'true' : 'false')
     }
   }
+  const m = document.getElementById('sel-acc-magnet') as HTMLInputElement | null
+  const s = document.getElementById('sel-acc-snap') as HTMLInputElement | null
+  const d = document.getElementById('sel-acc-dist') as HTMLInputElement | null
+  const dv = document.getElementById('sel-acc-dist-val')
+  if (m === null || s === null || d === null || dv === null) {
+    console.warn('[encre] accrochage : réglages absents du DOM')
+    return
+  }
+  if (m.checked !== magnetisme) m.checked = magnetisme
+  if (s.checked !== accrochageBoite) s.checked = accrochageBoite
+  if (d.value !== String(snapBoitePx)) d.value = String(snapBoitePx)
+  const txt = `${snapBoitePx} px`
+  if (dv.textContent !== txt) dv.textContent = txt
+}
+
+/** Les écouteurs des réglages d'accrochage — posés une fois. Pointe posée, la
+ * bascule est REFUSÉE et l'indicateur rendu à l'état effectif (voir
+ * `setMagnetisme`). Les interrupteurs gardent leur Espace natif. */
+function installerReglagesAccrochage(): void {
+  const lier = (id: string, appliquer: (el: HTMLInputElement) => void, evt: 'change' | 'input'): void => {
+    const el = document.getElementById(id) as HTMLInputElement | null
+    if (el === null) return
+    if (el.type === 'checkbox')
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === ' ') ev.stopPropagation()
+      })
+    el.addEventListener(evt, () => {
+      if (gestureActive()) {
+        syncAccrochage()
+        return
+      }
+      appliquer(el)
+    })
+  }
+  lier('sel-acc-magnet', (el) => setMagnetisme(el.checked), 'change')
+  lier('sel-acc-snap', (el) => setAccrochageBoite(el.checked), 'change')
+  lier('sel-acc-dist', (el) => setSnapBoitePx(Number(el.value), false), 'input')
+  lier('sel-acc-dist', (el) => setSnapBoitePx(Number(el.value), true), 'change')
 }
 
 /** SEUL écrivain de l'angle de boîte (T17). Normalisé dans (−180°, 180°] pour
@@ -25666,7 +25798,9 @@ function majBoutonsImage(): void {
     if (premiere !== null) {
       const f = premiere.filtre
       const t = `Interpolation : ${f === 'net' ? 'Net' : f === 'bicubique' ? 'Bicubique' : 'Lisse'}`
-      if (it.textContent !== t) it.textContent = t
+      // Le LIBELLÉ seul (`.lib`) : écrire le bouton entier effacerait son glyphe.
+      const lib = it.querySelector('.lib') ?? it
+      if (lib.textContent !== t) lib.textContent = t
     }
   }
   // DÉSATURER / ATTÉNUER (image-T8a) : cochés selon la PREMIÈRE photo.
@@ -29924,7 +30058,7 @@ surface.addEventListener('pointermove', (e) => {
       // T19 : les candidats d'alignement se construisent ICI — une requête
       // d'index par GESTE, après la matérialisation (la boîte à aligner est
       // celle des morceaux). Éteint, pas une ligne ne s'exécute.
-      if (magnetisme) ouvrirSnapBoite()
+      if (accrochageBoite) ouvrirSnapBoite()
       else if (ligneeSelection !== null) ouvrirSnapBoite(true) // la place d'origine seule
     }
     // Même règle que la poussée au clavier : le delta est dans les unités du
@@ -29948,7 +30082,7 @@ surface.addEventListener('pointermove', (e) => {
     // ACCROCHAGE (T19) — court-circuit : éteint, `dx`/`dy` sont EXACTEMENT les
     // deux valeurs d'avant la tranche et tout ce qui suit est le chemin de la
     // 3E, au bit. Allumé, la pose visée saute à l'alignement.
-    if (magnetisme || snapOrigineActive) {
+    if (accrochageBoite || snapOrigineActive) {
       corrigerSnapBoite(dx, dy, e.altKey)
       dx = snapDX
       dy = snapDY
@@ -35036,7 +35170,7 @@ for (const [bid, fn] of [
   // MAGNÉTISME (T19) : il vit avec les modes de transformation parce qu'il
   // gouverne les gestes de la BOÎTE. Le verrou de geste du bas s'applique — on
   // ne change pas les règles d'un glissement en cours ; ⌥ est là pour ça.
-  ['btn-sel-magnet', () => setMagnetisme(!magnetisme)],
+  ['btn-sel-magnet', () => togglePopover('sel-accrochage')],
 ] as Array<[string, () => void]>) {
   document.getElementById(bid)!.addEventListener('pointerdown', (e) => {
     e.stopPropagation()
@@ -35176,6 +35310,7 @@ syncSimplify()
 // transformation, et une seconde copie serait une seconde vérité.
 chargerAccrochage()
 syncAccrochage()
+installerReglagesAccrochage()
 {
   const b = document.getElementById('btn-accroche')
   b?.addEventListener('pointerdown', (ev) => {
@@ -43890,10 +44025,14 @@ app.ticker.add(
    * READ-ONLY : elle ne touche ni aux réglages ni aux candidats du glissement
    * en cours.
    */
+  /** CONTRE-PREUVE de la Distance d'accrochage (étude UI 4 § 3.1). */
+  accrochageDistanceSabotage: sabotageAccrochage,
   accrochage: () => ({
     magnetisme,
     traits: accrocheTraits,
-    seuilBoitePx: SNAP_BOITE_PX,
+    seuilBoitePx: snapBoitePx,
+    accrochageBoite,
+    seuilApplique: seuilBoitePx(),
     seuilTraitPx: ACCROCHE_TRAIT_PX,
     lignesMax: SNAP_LIGNES_MAX,
     scanMax: SNAP_SCAN_MAX,
