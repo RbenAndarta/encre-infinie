@@ -37,12 +37,17 @@
  *     fond, sur de l'encre), Produit (sur le fond, sur de l'encre), écrêtage
  *     (dans la base, hors de la base), Alpha Lock (dans l'encre, hors de l'encre),
  *     groupe masqué, Solo, Flou. Ce que la tuile ne sait pas faire (elle cuit à
- *     plat, sans cible par calque) est déclaré en DETTE (rouge connu, `A32-c…`) :
- *     le banc crie le jour où une tuile cesse de mentir sur l'un d'eux. L'écrêtage
- *     hors base et l'Alpha Lock hors encre en étaient (197/255 et 219/255 d'écart
- *     sur 13f0dec) : soldés par A44 (stencil de la cible à profondeur), ils sont
- *     des cas ordinaires ; restent l'opacité et le Produit sur de l'encre, et les
- *     effets.
+ *     plat, sans cible par calque) est déclaré en DETTE (rouge connu, `A32-c…`,
+ *     `A44-…`) : le banc crie le jour où une tuile cesse de mentir sur l'un d'eux.
+ *     L'écrêtage hors base et l'Alpha Lock hors encre en étaient (197/255 et
+ *     219/255 d'écart sur 13f0dec) : soldés par A44 (stencil de la cible à
+ *     profondeur). L'opacité et le Produit sur de l'encre aussi (108 et 133 sur
+ *     ddad433) : soldés par A44 2e moitié (l'opacité en ALPHA, la fusion native en
+ *     état de blend). Avec eux, un RUBAN translucide à joints (un trait de dix
+ *     points, seul de sa tuile à demander la profondeur) : de loin, il ne doit pas
+ *     se mélanger deux fois à ses joints. Restent en dette les effets, et DEUX
+ *     traits du même calque à 40 % qui se croisent (`A44-chevauchement` : de près
+ *     le calque est aplati avant son opacité, la tuile mélange chacun).
  * (e) A44 — L'ÉCRÊTAGE ET L'ALPHA LOCK DANS LA TUILE, les cas qui les combinent :
  *     un écrêté sur une base qui porte une GOMME (sous la bande, la base n'a plus
  *     d'encre : l'écrêté n'y montre rien) ; DEUX écrêtés empilés sur la même base
@@ -63,6 +68,14 @@
  *     sans qu'un trait bouge, seule l'époque des chaînes recuit les tuiles — puis
  *     ⌘Z, LOIN = PRÈS à chaque temps (contre-preuve : l'époque figée dans la page,
  *     la vue lointaine reste périmée).
+ * (f) A44 2e moitié — LA FUSION CHOISIE AU PANNEAU, par sa vraie séquence : l'aperçu
+ *     au survol (`onBlendLive`) ÉCRIT déjà le mode, puis le clic l'engage (`onBlend`)
+ *     à valeur égale. Produit → Écran survolé (le champ lointain reste couvert : pas
+ *     de clignotement) puis cliqué : LOIN = PRÈS sur l'encre ; puis Ajout survolé,
+ *     une cuisson faite PENDANT le survol, et le survol ABANDONNÉ (retour à Écran) :
+ *     LOIN = PRÈS. Contre-preuves : la recuisson seulement « si la fusion change »
+ *     (le premier jet de ce correctif) — la vue lointaine reste au Produit ; les
+ *     tuiles qui lisent le mode survolé — elle reste à Ajout.
  * (d) LA PROFONDEUR REPART VIERGE — la tuile (0, 0), qui porte les deux bandes,
  *     recuite après un draw à `depthMask = false` (état Pixi, comme un chunk
  *     alpha-locked) : identique à sa première cuisson. Sans la garde
@@ -78,7 +91,11 @@
  *
  * Contre-preuves : le relevé distingue deux aplats de couleurs différentes ; (d)
  * rejoué avec le masque faux posé SOUS le cache de Pixi (la garde ne peut pas le
- * voir) doit montrer la tuile abîmée ; et, avec un témoin (`ENCRE_URL_TEMOIN`, le
+ * voir — le cache est d'abord AMENÉ à « vrai », sans quoi le premier `set` le
+ * corrigerait) doit montrer la tuile abîmée ; l'ancien PRÉ-MÉLANGE rétabli
+ * (`a44Sabotage({ premelange })`) : l'opacité et le Produit sur l'encre doivent
+ * tomber ; le ruban cuit SANS profondeur (`a44Sabotage({ rubanSansProfondeur })`) :
+ * ses joints doivent tomber ; et, avec un témoin (`ENCRE_URL_TEMOIN`, le
  * build SANS le correctif), la même scène doit y TOMBER sur (a), (b), (e) ou
  * l'écrêtage / l'Alpha Lock de (c) — sinon le banc ne verrait pas le défaut qu'il
  * épingle (d'avant A32 : (a)/(b) ; d'avant A44 : le reste). Sans témoin : déclarée
@@ -122,8 +139,8 @@ const LOT = 64
 /** 1000 unités de cadre = 1000 px monde : le cadre EST le monde, ici. */
 const CADRE = { type: 'boite', x: 0, y: 0, w: 1000, h: 1000 }
 /** Écart de canal toléré là où tuile et chunks DOIVENT coïncider : la tuile
- * pré-mélange l'opacité vers le fond au CPU (arrondi au 1/20 puis à l'octet), les
- * chunks la mélangent au GPU — ±2 couvrent les deux arrondis. */
+ * mélange l'opacité au GPU depuis un sommet prémultiplié à l'octet, les chunks
+ * depuis le calque aplati — ±2 couvrent les deux arrondis. */
 const TOL = 2
 
 const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -206,6 +223,13 @@ const aplat = (x0, x1, y, taille, couleur) => ({ d: `M ${x0} ${y} L ${x1} ${y}`,
 /** La pluie : quinze filets verticaux, x = 70, 90, … 350. */
 const PLUIE = Array.from({ length: 15 }, (_, k) => ({ d: `M ${70 + 20 * k} 400 L ${70 + 20 * k} 520`, brosse: 'tech', taille: 4, couleur: C.pluie, opacite: 1 }))
 
+/** (c) A44 : un RUBAN de dix points en zigzag (joints à chaque point), seul dans la
+ * tuile (−1, 0) du niveau 0 — aucune gomme, aucun écrêtage, aucun verrou n'y
+ * passe, seule sa translucidité y demande la profondeur — et une CROIX du même
+ * calque qui le traverse en x = −30. Écran à ×1 : x 49…131, hors barre latérale. */
+const RUBAN = { d: 'M ' + Array.from({ length: 10 }, (_, k) => `${-85 + 8 * k} ${k % 2 === 0 ? 328 : 332}`).join(' L '), brosse: 'tech', taille: 12, couleur: C.bleu, opacite: 1 }
+const CROIX = { d: 'M -30 312 L -30 348', brosse: 'tech', taille: 12, couleur: C.bleu, opacite: 1 }
+
 /** Les calques, du BAS vers le HAUT (au-dessus du calque de remplissage). */
 const CALQUES = [
   // (b) — le cas c80
@@ -219,7 +243,7 @@ const CALQUES = [
   // (c) — opacité, fusion, écrêtage
   { cle: 'dessous', nom: 'Dessous', traits: [aplat(260, 480, 660, 80, C.rouge)] }, // x 220..520, y 620..700
   { cle: 'produit', nom: 'Produit', traits: [aplat(100, 330, 660, 80, C.jaune)] }, // x 60..370
-  { cle: 'quarante', nom: 'Quarante', traits: [aplat(420, 600, 660, 80, C.bleu)] }, // x 380..640
+  { cle: 'quarante', nom: 'Quarante', traits: [aplat(420, 600, 660, 80, C.bleu), RUBAN, CROIX] }, // x 380..640
   { cle: 'base', nom: 'Base écrêtage', traits: [aplat(700, 760, 660, 80, C.vert)] }, // x 660..800
   { cle: 'ecrete', nom: 'Écrêté', clip: true, traits: [aplat(720, 880, 660, 40, C.orange)] }, // x 700..900, y 640..680
   // (c) — Alpha Lock, groupe, effet
@@ -415,6 +439,8 @@ async function poserScene(page, cdp) {
       masquesE: { ecreteM: rec(I.ecreteM).visible === false, baseCachee: rec(I.baseCachee).visible === false },
       enseigneMasquee: rec(I.enseigne).visible === false,
       enseigneFx: S.fxActifs(I.enseigne).map((f) => f.passe),
+      ruban: E.strokes.filter((s) => !s.deleted && s.layerId === I.quarante && s.wx1 < 0)
+        .map((s) => ({ points: s.points.length / 3, x0: +s.wx0.toFixed(1), x1: +s.wx1.toFixed(1), y0: +s.wy0.toFixed(1), y1: +s.wy1.toFixed(1) })),
       produit: rec(I.produit).blend,
       quarante: rec(I.quarante).opacity,
       ecreteClip: S.isClipped(I.ecrete),
@@ -447,10 +473,13 @@ const POINTS = [
   { cle: 'b-t-peinture', groupe: 'b', nom: '(b) témoin hors bande : Peinture', x: 200, y: 415, attendu: C.violet },
   { cle: 'b-masque', groupe: 'b', nom: '(b) encre du seul calque MASQUÉ (aplat + Lueur) : le fond', x: 410, y: 460, attendu: 'fond' },
   // (c)
-  { cle: 'c-produit-fond', groupe: 'c', nom: '(c) Produit sur le fond', x: 140, y: 660, attendu: null, dette: 'A32-c-fusion' },
-  { cle: 'c-produit-encre', groupe: 'c', nom: '(c) Produit sur de l’encre', x: 300, y: 660, attendu: null, dette: 'A32-c-fusion' },
-  { cle: 'c-40-encre', groupe: 'c', nom: '(c) calque à 40 % sur de l’encre', x: 460, y: 660, attendu: null, dette: 'A32-c-opacite' },
+  // Soldés par A44 2e moitié (dettes « A32-c-fusion » et « A32-c-opacite » : 133 et 108 d'écart sur ddad433).
+  { cle: 'c-produit-fond', groupe: 'c', nom: '(c) Produit sur le fond', x: 140, y: 660, attendu: null },
+  { cle: 'c-produit-encre', groupe: 'c', nom: '(c) Produit sur de l’encre', x: 300, y: 660, attendu: null },
+  { cle: 'c-40-encre', groupe: 'c', nom: '(c) calque à 40 % sur de l’encre', x: 460, y: 660, attendu: null },
   { cle: 'c-40-fond', groupe: 'c', nom: '(c) calque à 40 % sur le fond', x: 580, y: 660, attendu: null },
+  { cle: 'c-40-ruban', groupe: 'c', nom: '(c) calque à 40 % : un ruban à joints, seul de sa tuile à profondeur', x: -61, y: 330, attendu: null },
+  { cle: 'c-40-chevauche', groupe: 'c', nom: '(c) calque à 40 % : deux traits du calque qui se croisent', x: -30, y: 330, attendu: null, dette: 'A44-chevauchement' },
   { cle: 'c-ecrete-dans', groupe: 'c', nom: '(c) écrêté, dans sa base', x: 740, y: 660, attendu: C.orange },
   // Soldés par A44 (dettes « A32-c-ecretage » et « A32-c-alpha-lock » : 197 et 219 d'écart sur 13f0dec).
   { cle: 'c-ecrete-hors', groupe: 'c', nom: '(c) écrêté, HORS de sa base', x: 860, y: 660, attendu: 'fond' },
@@ -545,13 +574,21 @@ async function recuireSousMasqueFaux(page, mode, points) {
       return k
     }
     cuire()
-    T.invalidate(250, 250, 251, 251) // (0, 0) seule au niveau 0
+    T.invalidate(0, 250, 250, 251, 251) // (0, 0) seule au niveau 0, à la racine (A99 a1 : `nd` d'abord)
     const normale = cuire()
     const faux = new R.state.defaultState.constructor()
     faux.depthMask = false
     if (m === 'pixi') R.state.set(faux)
-    else R.gl.depthMask(false)
-    T.invalidate(250, 250, 251, 251)
+    else {
+      // SOUS le cache : le cache d'abord AMENÉ à « masque vrai » (un `State` par
+      // défaut), puis le masque coupé en direct — sinon, un cache resté à « faux »
+      // du dernier draw ferait rallumer le masque par le premier `set` d'un état
+      // par défaut (le runner `prerender` de main.ts ou la garde), et la
+      // contre-preuve ne pourrait pas tomber.
+      R.state.set(new R.state.defaultState.constructor())
+      R.gl.depthMask(false)
+    }
+    T.invalidate(0, 250, 250, 251, 251)
     const sabotee = cuire()
     return { normale, sabotee, tuile: T.tiles.has('0:0:0') }
   }, mode)
@@ -604,6 +641,22 @@ async function recuireSabote(page, sabotage, points) {
   const loin = new Map()
   for (const p of points) loin.set(p.cle, await couleurEn(page, p.x, p.y))
   await page.evaluate(() => window.__rendreCuisson())
+  return loin
+}
+
+/**
+ * A44 (2e moitié) SABOTÉE dans la page (contre-preuves du build testé) :
+ *  - `premelange` : l'ancien pré-mélange vers le papier, traits opaques, toute
+ *    fusion en Normal — `c-40-encre` et `c-produit-encre` doivent tomber ;
+ *  - `rubanSansProfondeur` : un translucide seul ne fait plus cuire sa tuile à
+ *    profondeur — `c-40-ruban` doit tomber (ses joints mélangés deux fois).
+ * Les tuiles sont recuites sabotées et relevées LOIN, puis la cuisson est rendue.
+ */
+async function recuireA44(page, sabotage, points) {
+  if (!(await page.evaluate(() => typeof window.__encre.a44Sabotage === 'function'))) return null
+  await page.evaluate((sab) => window.__encre.a44Sabotage({ [sab]: true }), sabotage)
+  const loin = await releverLoin(page, points)
+  await page.evaluate(() => window.__encre.a44Sabotage({}))
   return loin
 }
 
@@ -674,6 +727,68 @@ async function insererEntreBaseEtEcrete(page, ids, figer = false) {
   return { avant, nouveau, docInsere, insere, docAnnule, annule }
 }
 
+/**
+ * (f) LA FUSION PAR LE PANNEAU — aperçu au survol puis clic, puis un survol
+ * abandonné (cf. l'en-tête). Le calque Produit est rendu au Produit à la fin (les
+ * contre-preuves suivantes mesurent `c-produit-encre` contre le premier relevé).
+ * `sabote` (contre-preuves, imitées dans la page) :
+ *  - 'engagement' : la recuisson seulement « si la fusion change » (le premier jet
+ *    de ce correctif) — l'aperçu a déjà écrit le mode, le clic ne recuit rien ;
+ *  - 'apercu'     : les tuiles lisent le mode SURVOLÉ (`blendOf` = `rec.blend`) —
+ *    une cuisson faite pendant le survol le garde après l'abandon.
+ */
+async function fusionParLePanneau(page, ids, sabote = null) {
+  const pts = POINTS.filter((q) => q.cle === 'c-produit-encre')
+  const H = (nom, ...a) => page.evaluate(([n, id, x]) => window.__encre.layerHooks[n](id, ...x), [nom, ids.produit, a])
+  const fusion = () => page.evaluate((id) => window.__encre.stack.blendOf(id), ids.produit)
+  // Les tuiles d'abord CUITES au mode de départ : sinon la cuisson à venir lirait le
+  // mode final quoi qu'il arrive, et les contre-preuves ne pourraient pas tomber.
+  if (sabote === 'apercu') await H('onBlend', 'multiply', 'screen')
+  await releverLoin(page, pts)
+  if (sabote !== null) {
+    await page.evaluate((sab) => {
+      const S = window.__encre.stack
+      if (sab === 'engagement') {
+        const f = S.surFusionChangee
+        const oB = S.setBlend
+        S.setBlend = function (id, b) {
+          if (this.layers().find((l) => l.id === id)?.blend === b) this.surFusionChangee = null
+          try { oB.call(this, id, b) } finally { this.surFusionChangee = f }
+        }
+      } else {
+        S.blendOf = function (id) { return this.layers().find((l) => l.id === id)?.blend ?? 'normal' }
+      }
+      window.__rendreFusion = () => {
+        delete S.setBlend
+        delete S.blendOf
+      }
+    }, sabote)
+  }
+  const r = { engage: null, docEngage: null, couvApercu: null, abandon: null, docAbandon: null }
+  if (sabote !== 'apercu') {
+    // Écran survolé (l'aperçu ÉCRIT le mode) puis cliqué (engagé à valeur égale)
+    await H('onBlendLive', 'screen')
+    r.couvApercu = await page.evaluate(() => ({ couv: window.__encre.tiles.coverageComplete, n: window.__encre.tiles.tiles.size }))
+    await H('onBlend', 'multiply', 'screen')
+    r.engage = sabote === null ? await relever(page, pts) : { loin: await releverLoin(page, pts) }
+    r.docEngage = await fusion()
+  }
+  if (sabote !== 'engagement') {
+    // Ajout survolé ; une cuisson PENDANT le survol (n'importe quelle invalidation y
+    // mène — ici toutes les tuiles) ; puis le survol abandonné, retour à Écran
+    await H('onBlendLive', 'add')
+    r.docApercu = await fusion()
+    await page.evaluate(() => window.__encre.tiles.clear())
+    await releverLoin(page, pts)
+    await H('onBlendLive', 'screen')
+    r.abandon = sabote === null ? await relever(page, pts) : { loin: await releverLoin(page, pts) }
+    r.docAbandon = await fusion()
+  }
+  if (sabote !== null) await page.evaluate(() => window.__rendreFusion())
+  await H('onBlend', 'screen', 'multiply')
+  return r
+}
+
 /** Points de (a) et (b) dans la tuile (0, 0) du niveau 0 (monde [0, 512[²). */
 const POINTS_00 = () => POINTS.filter((q) => (q.groupe === 'a' || q.groupe === 'b') && q.x < 512 && q.y < 512)
 
@@ -706,10 +821,18 @@ async function jouerScene(base, j, etiquette, profondeur = false) {
     const insertion = await insererEntreBaseEtEcrete(page, sc.ids)
     const aEpoque = await page.evaluate(() => typeof window.__encre.tiles.layerInfo.chaines === 'function')
     const insertionFigee = profondeur && aEpoque ? await insererEntreBaseEtEcrete(page, sc.ids, true) : null
+    // (f) : la fusion par le panneau — sur le build testé (le témoin ne cuit pas la fusion)
+    const aFusion = await page.evaluate(() => typeof window.__encre.stack.blendOf === 'function')
+    const fusionPanneau = profondeur && aFusion ? await fusionParLePanneau(page, sc.ids) : null
+    const fusionPanneauSabote = profondeur && aFusion
+      ? { engagement: await fusionParLePanneau(page, sc.ids, 'engagement'), apercu: await fusionParLePanneau(page, sc.ids, 'apercu') }
+      : null
     const sabotages = profondeur
       ? {
           raz: await recuireSabote(page, 'raz', POINTS.filter((q) => q.cle.startsWith('e-raz-'))),
           ordre: await recuireSabote(page, 'ordre', POINTS.filter((q) => q.cle === 'e-v-recouvre')),
+          premelange: await recuireA44(page, 'premelange', POINTS.filter((q) => q.cle === 'c-40-encre' || q.cle === 'c-produit-encre')),
+          ruban: await recuireA44(page, 'rubanSansProfondeur', POINTS.filter((q) => q.cle === 'c-40-ruban')),
         }
       : null
     // En DERNIER : le sabotage 'gl' laisse le cache d'état de Pixi faux.
@@ -717,7 +840,7 @@ async function jouerScene(base, j, etiquette, profondeur = false) {
       ? { pixi: await recuireSousMasqueFaux(page, 'pixi', POINTS_00()), gl: await recuireSousMasqueFaux(page, 'gl', POINTS_00()) }
       : null
     if (s.erreurs.length > 0) j.note(`${etiquette} : erreurs de page ${s.erreurs.slice(0, 3).join(' | ')}`)
-    return { ...sc, ...r, solo, soloEcrete, insertion, insertionFigee, sabotages, masqueFaux, erreurs: s.erreurs.length }
+    return { ...sc, ...r, solo, soloEcrete, insertion, insertionFigee, fusionPanneau, fusionPanneauSabote, sabotages, masqueFaux, erreurs: s.erreurs.length }
   } finally {
     await Promise.race([s.fermer().catch(() => {}), dodo(15000)])
   }
@@ -752,6 +875,13 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
   j.cas('prémisse · propriétés de calque lues sur le document', 'Enseigne masquée + Lueur · Produit multiply · Quarante 0,4 · Écrêté écrêté · Verrou alpha · groupe masqué · Flou',
     JSON.stringify({ m: d.enseigneMasquee, fx: d.enseigneFx, p: d.produit, q: d.quarante, e: d.ecreteClip, v: d.verrouCalque, g: d.groupeMasque, f: d.flouFx }),
     d.enseigneMasquee && d.enseigneFx.includes('bloom') && d.produit === 'multiply' && d.quarante === 0.4 && d.ecreteClip && d.verrouCalque && d.groupeMasque && d.flouFx.includes('flou'))
+  const ru = d.ruban
+  j.cas('prémisse · (c) dans Quarante, hors de x ≥ 0 : le RUBAN (≥ 8 points, à joints) et la CROIX (verticale), qui couvrent y = 330', '2 traits : le ruban (≥ 8 points, > 60 u de large), la croix (verticale), x1 < 0, y0 < 324, y1 > 336',
+    JSON.stringify(ru), ru.length === 2 && ru.some((r) => r.points >= 8 && r.x1 - r.x0 > 60) && ru.some((r) => r.x1 - r.x0 < 30 && r.y1 - r.y0 > 40) && ru.every((r) => r.x1 < 0 && r.y0 < 324 && r.y1 > 336))
+  j.cas('prémisse · (c) de près, le ruban à 40 % a la couleur de l’aplat à 40 % sur le fond (les chunks ne mélangent pas deux fois ses joints)', txt(t.pres.get('c-40-fond')),
+    txt(t.pres.get('c-40-ruban')), ecartMax(t.pres.get('c-40-ruban'), t.pres.get('c-40-fond')) <= TOL)
+  j.cas('prémisse · (c) de près, la croix sur le ruban dans le même calque à 40 % : la même couleur (le calque est aplati avant son opacité)', txt(t.pres.get('c-40-fond')),
+    txt(t.pres.get('c-40-chevauche')), ecartMax(t.pres.get('c-40-chevauche'), t.pres.get('c-40-fond')) <= TOL)
   // (e) — A44
   const bg = d.bandesBaseG
   j.cas('prémisse · (e) UNE bande dans Base gommée, qui couvre (590, 432), ni x = 540 ni x = 650, et s’arrête dans l’aplat (morsure partielle) ; l’aplat reste UN trait', '1 bande, x0 ∈ ]543, 587[, x1 ∈ ]593, 647[, y0 < 429, y1 ∈ ]435, 470[ · 1 trait d’encre',
@@ -839,8 +969,12 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
     j.nonJoue('(a)(b) · tuile à gomme recuite après un draw à depthMask faux', 'build sans cuisson à profondeur (témoin d’avant A32) : rien à garder')
   } else {
     const fp = ecartsMasque(mp)
-    j.cas('prémisse · tuile (0, 0) recuite deux fois, pilotée, sans autre draw entre le masque faux et son clear', 'tuile présente, cuissons finies',
-      JSON.stringify(mp.n), mp.n.tuile && mp.n.normale < 5000 && mp.n.sabotee < 5000)
+    // `> 0` : la tuile a VRAIMENT été recuite. Avant A44 2e moitié, l'appel à
+    // `invalidate` n'avait pas suivi sa signature (A99 a1 : `nd` d'abord) — rien
+    // n'était invalidé, les deux « cuissons » finissaient en 0 tour, et la
+    // contre-preuve 'gl' passait sans rien mesurer.
+    j.cas('prémisse · tuile (0, 0) recuite deux fois, pilotée, sans autre draw entre le masque faux et son clear', 'tuile présente, cuissons faites (> 0 tour) et finies',
+      JSON.stringify({ pixi: mp.n, gl: mg.n }), [mp.n, mg.n].every((n) => n.tuile && n.normale > 0 && n.normale < 5000 && n.sabotee > 0 && n.sabotee < 5000))
     j.cas('(a)(b) · tuile à gomme recuite après un draw à depthMask faux (état Pixi) : identique à la première cuisson', `0 écart sur ${POINTS_00().length} points`,
       fp.length === 0 ? `${POINTS_00().length}/${POINTS_00().length}` : fp.map((p) => `${p.cle} ${txt(mp.loin.get(p.cle))} ≠ ${txt(t.loin.get(p.cle))}`).join(' ; '), fp.length === 0)
     const fg = ecartsMasque(mg)
@@ -881,6 +1015,34 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
       ecartMax(lo, pr) <= TOL, { contrePreuve: true })
   }
 
+  // ─── A44 2e moitié : (f) LA FUSION PAR LE PANNEAU ───
+  if (t.fusionPanneau === null) {
+    j.nonJoue('(f) fusion par le panneau (aperçu puis clic, puis survol abandonné)', 'build sans fusion cuite (d’avant A44 2e moitié)')
+  } else {
+    const fp = t.fusionPanneau
+    const prE = fp.engage.pres.get('c-produit-encre')
+    j.cas('prémisse · (f) Écran engagé au document ; de près il diffère du Produit (sinon le cas ne prouverait rien)', `screen · ≠ ${txt(t.pres.get('c-produit-encre'))}`,
+      `${fp.docEngage} · ${txt(prE)} · far ${fp.engage.etatFar.far} · près en chunks ${fp.engage.farPres === 0}`,
+      fp.docEngage === 'screen' && ecartMax(prE, t.pres.get('c-produit-encre')) > 20 && fp.engage.okFar && fp.engage.farPres === 0)
+    j.cas('(f) l’aperçu au survol ne vide pas le champ lointain (pas de clignotement en papier)', 'couverture gardée, tuiles en place',
+      JSON.stringify(fp.couvApercu), fp.couvApercu.couv === true && fp.couvApercu.n > 0)
+    j.cas('(f) Écran survolé puis cliqué au panneau — sur de l’encre : LOIN = PRÈS', `tuiles ${txt(prE)} (±${TOL})`,
+      `tuiles ${txt(fp.engage.loin.get('c-produit-encre'))} · chunks ${txt(prE)}`, ecartMax(fp.engage.loin.get('c-produit-encre'), prE) <= TOL)
+    const prA = fp.abandon.pres.get('c-produit-encre')
+    j.cas('prémisse · (f) pendant le survol d’Ajout, les tuiles lisent le mode ENGAGÉ ; abandonné, le document est revenu à Écran', 'survol screen · abandon screen',
+      `survol ${fp.docApercu} · abandon ${fp.docAbandon} · far ${fp.abandon.etatFar.far}`, fp.docApercu === 'screen' && fp.docAbandon === 'screen' && fp.abandon.okFar && fp.abandon.farPres === 0)
+    j.cas('(f) Ajout survolé (une cuisson faite pendant le survol) puis abandonné — sur de l’encre : LOIN = PRÈS', `tuiles ${txt(prA)} (±${TOL})`,
+      `tuiles ${txt(fp.abandon.loin.get('c-produit-encre'))} · chunks ${txt(prA)}`, ecartMax(fp.abandon.loin.get('c-produit-encre'), prA) <= TOL)
+    const se = t.fusionPanneauSabote.engagement
+    j.cas('contre-preuve · recuisson seulement « si la fusion change » : la vue lointaine suit quand même le clic sur Écran', `tuiles ${txt(prE)} (±${TOL})`,
+      `tuiles ${txt(se.engage.loin.get('c-produit-encre'))} · vérité ${txt(prE)} · document ${se.docEngage}`,
+      ecartMax(se.engage.loin.get('c-produit-encre'), prE) <= TOL, { contrePreuve: true })
+    const sa = t.fusionPanneauSabote.apercu
+    j.cas('contre-preuve · tuiles qui lisent le mode SURVOLÉ : après l’abandon, la vue lointaine est quand même à Écran', `tuiles ${txt(prA)} (±${TOL})`,
+      `tuiles ${txt(sa.abandon.loin.get('c-produit-encre'))} · vérité ${txt(prA)} · document ${sa.docAbandon}`,
+      ecartMax(sa.abandon.loin.get('c-produit-encre'), prA) <= TOL, { contrePreuve: true })
+  }
+
   // ─── A44 : chaque mécanisme saboté doit se voir ───
   if (t.sabotages === null || t.sabotages.raz === null) {
     j.nonJoue('contre-preuve · A44 sabotée (remise à zéro, ordre des verrouillés)', 'build sans stencil de tuile (d’avant A44) : rien à saboter')
@@ -893,24 +1055,37 @@ await jouer(`banc:tuiles-calques — ${BASE}${QUERY}${TEMOIN ? ` (témoin ${TEMO
     j.cas('contre-preuve · traits verrouillés AU PLUS PROCHE : l’encre plus récente de leur calque reste dessus', '0 écart',
       `${fo.length} écart(s) : ${fo.map((c) => `${c} ${txt(t.sabotages.ordre.get(c))}`).join(' ; ')}`, fo.length === 0, { contrePreuve: true })
   }
+  if (t.sabotages === null || t.sabotages.premelange === null) {
+    j.nonJoue('contre-preuve · A44 2e moitié sabotée (pré-mélange, ruban sans profondeur)', 'build sans `a44Sabotage` (d’avant A44 2e moitié) : rien à saboter')
+  } else {
+    const faux = (loin, cles) => cles.filter((c) => ecartMax(loin.get(c), t.pres.get(c)) > TOL)
+    // TOUTES deux doivent tomber : le pré-mélange effaçait l'encre sous l'opacité ET sous le Produit.
+    const fp = faux(t.sabotages.premelange, ['c-40-encre', 'c-produit-encre'])
+    j.cas('contre-preuve · l’ancien PRÉ-MÉLANGE vers le papier : l’opacité et le Produit sur de l’encre restent justes', '2 écarts sur 2 attendus pour qu’elle tombe',
+      `${fp.length} écart(s) : ${fp.map((c) => `${c} ${txt(t.sabotages.premelange.get(c))} ≠ ${txt(t.pres.get(c))}`).join(' ; ')}`, fp.length < 2, { contrePreuve: true })
+    const fu = faux(t.sabotages.ruban, ['c-40-ruban'])
+    j.cas('contre-preuve · le ruban translucide cuit SANS profondeur : ses joints restent justes', '0 écart',
+      `${fu.length} écart(s) : ${fu.map((c) => `${c} ${txt(t.sabotages.ruban.get(c))} ≠ ${txt(t.pres.get(c))}`).join(' ; ')}`, fu.length === 0, { contrePreuve: true })
+  }
 
   // ─── CONTRE-PREUVES ───
   const r1 = t.loin.get('a-t-bas')
   const r2 = t.loin.get('a-t-milieu')
   j.cas('contre-preuve · le relevé confond l’aplat rouge et l’aplat bleu', `${txt(r1)} ≡ ${txt(r2)}`, `${txt(r1)} vs ${txt(r2)}`, ecartMax(r1, r2) <= TOL, { contrePreuve: true })
   if (TEMOIN === null) {
-    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', 'ENCRE_URL_TEMOIN absent — servir le build SANS le correctif et passer son URL')
+    j.nonJoue('contre-preuve · le témoin (build sans le correctif) passe tout ce qui n’est pas en dette', 'ENCRE_URL_TEMOIN absent — servir le build SANS le correctif et passer son URL')
   } else {
     const w = await jouerScene(TEMOIN, j, 'témoin')
-    // Tout ce que le build testé doit tenir hors dette : (a), (b), (e) et les deux cas de
-    // (c) soldés par A44. Un témoin d'avant A32 tombe sur (a)/(b), un témoin d'avant A44
-    // (13f0dec) sur (e) et les cas soldés. Sous legacy=1, les points SOUS une bande n'ont
+    // Tout ce que le build testé doit tenir hors dette. Un témoin d'avant A32 tombe sur
+    // (a)/(b), un témoin d'avant A44 (13f0dec) sur (e) et l'écrêtage / l'Alpha Lock de
+    // (c), un témoin d'avant A44 2e moitié (ddad433) sur l'opacité et le Produit sur de
+    // l'encre. Sous legacy=1, les points SOUS une bande n'ont
     // pas de référence de près (cf. `LEGACY`) : le témoin se juge sur les autres.
-    const faux = POINTS.filter((q) => q.groupe !== 'c' || q.cle === 'c-ecrete-hors' || q.cle === 'c-verrou-hors')
+    const faux = POINTS.filter((q) => !q.dette)
       .filter((q) => !(LEGACY && q.sousBande))
       .filter((p) => ecartMax(w.loin.get(p.cle), w.pres.get(p.cle)) > TOL)
     j.note(`témoin : ${faux.map((p) => `${p.cle} tuiles ${txt(w.loin.get(p.cle))} ≠ chunks ${txt(w.pres.get(p.cle))}`).join(' ; ') || 'aucun écart'}`)
-    j.cas('contre-preuve · le témoin (build sans le correctif) passe (a), (b), (e) et l’écrêtage / l’Alpha Lock de (c)', '0 écart',
+    j.cas('contre-preuve · le témoin (build sans le correctif) passe tout ce qui n’est pas en dette', '0 écart',
       `${faux.length} écart(s) : ${faux.map((p) => p.cle).join(', ')}`, w.okFar && faux.length === 0, { contrePreuve: true })
   }
 })

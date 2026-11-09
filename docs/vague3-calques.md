@@ -83,10 +83,19 @@ traits qui en dépendent.
 ### 1.7 Approximations CONNUES (à montrer à Reda)
 
 - **Tuiles (champ lointain uniquement)** : cuites À PLAT dans l'ordre
-  (calque, id), calques masqués sautés, opacité de calque pré-mélangée vers
-  le papier (`mixToPaper`) — mais **blend modes approximés en Normal** dans
-  le champ lointain. Cohérent avec la leçon n°31 (les tuiles n'existent
-  qu'aux échelles où l'approximation ne ment pas) ; à re-juger à l'œil.
+  (calque, order), calques masqués sautés. Depuis A44 (2e moitié, 09/11) :
+  opacité trait × calque en ALPHA prémultiplié (plus un pré-mélange vers le
+  papier, qui effaçait l'encre des calques du dessous), Produit / Écran /
+  Ajout cuits par l'état de blend GL de la plage du calque, et toute tuile
+  qui porte un translucide cuite à profondeur (le ruban ne se mélange pas
+  deux fois à ses joints). Limites nommées : deux traits du MÊME calque
+  translucide qui se croisent s'y mélangent deux fois (de près le calque est
+  aplati avant son opacité) — et PLUS FORT sous Produit, Écran ou Ajout : deux
+  traits du même calque Produit qui se croisent s'y assombrissent deux fois
+  (Écran / Ajout : s'éclaircissent deux fois), même opaques, alors que de près
+  le calque aplati ne se fusionne qu'une fois avec le dessous ; Superposition et les modes non séparables
+  approximés en Normal ; images et dégradés en Normal ; effets absents.
+  Cohérent avec la leçon n°31 ; à re-juger à l'œil.
 - **Legacy `?legacy=1`** : ordre et visibilité des calques respectés,
   opacité par calque composée pareil (le blit fonctionne aussi pour les
   meshes) — parité complète, sauf perfs d'origine.

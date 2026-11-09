@@ -741,12 +741,27 @@ export class LayerStack {
     return this.orderById.get(id) ?? -1
   }
 
+  /** Le mode de fusion ENGAGÉ d'un calque, pour les tuiles (A44, 2e moitié) :
+   * elles en cuisent les modes NATIFS (Produit, Écran, Ajout), les autres en
+   * normal. Pendant l'aperçu au survol, le mode d'ORIGINE (`fusionsAvantApercu`) :
+   * une tuile cuite pendant le survol ne garde pas un mode abandonné. */
+  blendOf(id: number): BlendKind {
+    return this.fusionsAvantApercu.get(id) ?? this.byId.get(id)?.rec.blend ?? 'normal'
+  }
+
+  /** Le mode d'origine des calques en APERÇU de fusion (`setBlendApercu`) — vidé
+   * au retour à l'origine (survol quitté, ou clic sur le mode d'origine) et à
+   * l'engagement (`setBlend`). Les tuiles le lisent (`blendOf`) : l'aperçu ne les
+   * recuit pas — un `tiles.clear()` par mode survolé ferait clignoter le champ
+   * lointain en papier (même règle que le grain et le fond, `main.ts`). */
+  private fusionsAvantApercu = new Map<number, BlendKind>()
+
   /** Opacité effective pour les tuiles : 0 si masqué (Solo compris). Un
    * calque écrêté dont la base est masquée est invisible aussi, comme dans
    * `compose` (chaîne sans support). L'écrêtage lui-même se cuit dans la
-   * tuile (A44, `clipBaseOf`) ; les blend modes, eux, y restent approximés en
-   * normal (leçon n°31 : les tuiles ne vivent qu'aux échelles où l'à-peu-près
-   * ne ment pas trop). */
+   * tuile (A44, `clipBaseOf`) ; les blend modes NATIFS aussi (`blendOf`), les
+   * autres y restent approximés en normal (leçon n°31 : les tuiles ne vivent
+   * qu'aux échelles où l'à-peu-près ne ment pas trop). */
   alphaOf(id: number): number {
     const sc = this.byId.get(id)
     if (!sc || !this.effVisible(sc.rec)) return 0
@@ -846,6 +861,7 @@ export class LayerStack {
     this.scenes.splice(index, 1)
     this.byId.delete(id)
     this.secondary.delete(id) // jamais de calque mort dans la sélection
+    this.fusionsAvantApercu.delete(id) // ni d'aperçu de fusion orphelin (A44)
     this.reindex()
     if (this.activeId === id) {
       this.setActive(this.scenes[Math.min(index, this.scenes.length - 1)]!.rec.id)
@@ -1062,9 +1078,19 @@ export class LayerStack {
     const sc = this.byId.get(id)
     if (!sc) return
     sc.rec.blend = b
+    this.fusionsAvantApercu.delete(id)
     this.syncMode()
+    // A44 (2e moitié) : les tuiles cuisent la fusion NATIVE du calque — la fusion
+    // engagée les fait recuire (les six écrivains passent ici, n°66). TOUJOURS, pas
+    // « si elle change » : le panneau l'a déjà écrite par l'aperçu au survol
+    // (`setBlendApercu`), l'engagement arrive à valeur égale.
+    this.surFusionChangee?.(id)
     this.onChange?.()
   }
+
+  /** Une fusion de calque a été ENGAGÉE (`setBlend`) : `main.ts` y fait recuire
+   * les tuiles du champ lointain (A44, 2e moitié). */
+  surFusionChangee: ((id: number) => void) | null = null
 
   /** APERÇU d'un mode de fusion (Calques T5) — la facture de `setOpacity` :
    * l'écriture et le mode de composition, SANS `onChange`. Le panneau ne se
@@ -1073,6 +1099,10 @@ export class LayerStack {
   setBlendApercu(id: number, b: BlendKind): void {
     const sc = this.byId.get(id)
     if (!sc) return
+    // A44 : l'origine retenue au premier mode survolé, oubliée au retour
+    const origine = this.fusionsAvantApercu.get(id) ?? sc.rec.blend
+    if (b === origine) this.fusionsAvantApercu.delete(id)
+    else this.fusionsAvantApercu.set(id, origine)
     sc.rec.blend = b
     this.syncMode()
   }
@@ -1942,6 +1972,7 @@ export class LayerStack {
     this.liveErase?.removeFromParent()
     this.soloId = null
     this.secondary.clear()
+    this.fusionsAvantApercu.clear() // aucun aperçu de fusion ne survit au document (A44)
     for (const sc of this.scenes) {
       for (const f of this.champs(sc)) f.destroy()
       sc.root.destroy({ children: true })

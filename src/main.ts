@@ -2565,6 +2565,7 @@ stack.extractionGardee = coupeExacte
 const tiles = new TileField(app.renderer, indexFor, strokes, teinteDe, {
   order: (layerId) => stack.orderIndex(layerId),
   alpha: (layerId) => stack.alphaOf(layerId),
+  fusion: (layerId) => stack.blendOf(layerId),
   clipBase: (layerId) => stack.clipBaseOf(layerId),
   chaines: () => stack.chainesEpoque,
   aplats: () => aplatsVivants,
@@ -2624,6 +2625,8 @@ stack.bornesHorsChamp = (layerId) => {
   }
   return x1 < x0 ? null : { x0, y0, x1, y1 }
 }
+// A44 (2e moitié) : une fusion de calque changée fait recuire les tuiles, qui la cuisent
+stack.surFusionChangee = () => tiles.clear()
 app.stage.addChild(tiles.layer)
 app.stage.addChild(stack.host)
 
@@ -43327,6 +43330,15 @@ app.ticker.add(
   a3Sabotage: (o: { sauterNoeuds?: boolean }) => {
     stack.sabotageA3SauterNoeuds = o.sauterNoeuds === true
     return { sauterNoeuds: stack.sabotageA3SauterNoeuds }
+  },
+  /** A44 (2e moitié) — contre-preuves : l'ancien pré-mélange vers le papier dans les
+   * tuiles (traits opaques, toute fusion en Normal), le translucide cuit sans
+   * profondeur ; les tuiles recuisent. */
+  a44Sabotage: (o: { premelange?: boolean; rubanSansProfondeur?: boolean }) => {
+    tiles.sabotageFusion.premelange = o.premelange === true
+    tiles.sabotageFusion.rubanSansProfondeur = o.rubanSansProfondeur === true
+    tiles.clear()
+    return { ...tiles.sabotageFusion }
   },
   a99Sabotage: (o: { ndIgnore?: boolean; racineSeule?: boolean; captureTuiles?: boolean; imagesEtage?: boolean; horsChamp?: boolean; plafondPhoto?: boolean }) => {
     tiles.sabotageNdIgnore = o.ndIgnore === true

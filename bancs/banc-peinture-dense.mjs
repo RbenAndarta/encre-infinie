@@ -608,6 +608,9 @@ async function scene(base, regime, j) {
       // = 204/255 exactement) : ±0 attendu ; Crayon sec (0,55, qui n'est pas un
       // multiple de 1/255 — le lot le quantifie comme les chunks) : ±1.
       for (const t of GRAINS_FRONTIERE) out[`posé ${t.nom}`] = await pixels(page, await zone(page, 482, 542, t.y, 4))
+      // A44 2e moitié : la tuile écrit l'opacité en ALPHA (plus le pré-mélange vers le
+      // papier). Non énumérable : ce n'est pas un relevé.
+      Object.defineProperty(out, 'opaciteAlpha', { value: await page.evaluate(() => typeof window.__encre.a44Sabotage === 'function') })
       return out
     }
 
@@ -716,6 +719,16 @@ async function phaseA(j) {
     const t = await scene(TEMOIN, regime, j)
     const p = await scene(BASE, regime, j)
     for (const nom of Object.keys(t)) {
+      // LE POSÉ 50 % EN TUILES CHANGE EXPRÈS À A44 2e MOITIÉ : il est posé SUR le
+      // remplissage du même calque, et la tuile d'avant l'écrivait OPAQUE (pré-mélange
+      // vers le papier) — elle CACHAIT l'encre que les chunks montrent à travers (sonde
+      // du 09/11 : loin = près au bit après, 89 à 110 d'écart avant). Contre un témoin
+      // d'avant A44, la parité n'a plus de sens ; c'est banc:tuiles-calques qui le juge
+      // (c-40-ruban, c-40-encre, loin = près).
+      if (regime === 'tuiles' && nom === 'posé 50 %' && p.opaciteAlpha === true && t.opaciteAlpha !== true) {
+        j.nonJoue(`(4) ${regime} · ${nom}`, 'témoin d’avant A44 2e moitié (opacité pré-mélangée, encre du dessous cachée) : parité hors de propos — jugé par banc:tuiles-calques')
+        continue
+      }
       if (!(nom in p)) {
         j.cas(`(4) ${regime} · ${nom}`, 'relevé présent des deux côtés', 'absent du build testé', false)
         continue

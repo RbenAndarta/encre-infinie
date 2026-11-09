@@ -190,8 +190,8 @@ export interface SabotageImagesTuile {
  */
 interface TileBatch {
   pos: Float32Array
-  /** rgba8 prémultiplié par sommet (`packRgb`) — toujours opaque ici : la
-   * couleur d'une tuile est déjà pré-mélangée vers le fond (leçon n°14). */
+  /** rgba8 prémultiplié par sommet (`packRgb`), à l'opacité trait × calque du
+   * trait (A44, 2e moitié — plus un pré-mélange vers le fond). */
   col: Uint32Array
   /** GRAIN et PROFONDEUR par sommet, en `unorm16x2` (garde A32, R1) :
    * - x = le GRAIN (8.9), l'octet des chunks (`Chunk.append`) × 257 — même
@@ -372,7 +372,9 @@ const TUILE_FRAGMENT_SRC = /* glsl */ `#version 300 es
     if (vGrain > 0.0) {
       float g = texture(uGrainTex, vMonde).a;
       float f = mix(1.0, g, vGrain);
-      finalColor = vec4(mix(uGrainPapier, vColor.rgb, f), vColor.a);
+      // prémultiplié (A44) : le papier vers lequel le grain tire est à l'alpha du
+      // trait — au bit pour un trait opaque (alpha 1), comme avant
+      finalColor = vec4(mix(uGrainPapier * vColor.a, vColor.rgb, f), vColor.a);
     } else {
       finalColor = vColor;
     }
@@ -476,10 +478,11 @@ const ETAT_CLE = ETAT_REGIME | (ETIQUETTE_MAX << ETAT_ETIQ)
 type MoteurGl = { gl?: WebGL2RenderingContext; stencil?: { resetState(): void } }
 
 /**
- * Approximation de l'opacité dans les tuiles : couleur pré-mélangée vers le
- * FOND de canvas (papier par défaut). Exact au-dessus du fond, approché
- * au-dessus d'encre — mais la teinte ne SAUTE plus quand la vue bascule
- * meshes ↔ tuiles. `bg` = fond en entier 0xrrggbb.
+ * L'ANCIENNE opacité des tuiles : couleur pré-mélangée vers le FOND de canvas
+ * (papier par défaut). Exacte au-dessus du fond, FAUSSE au-dessus d'encre —
+ * elle l'effaçait (A44, 2e moitié : l'opacité est désormais un alpha). Ne sert
+ * plus qu'à la contre-preuve du banc (`sabotageFusion.premelange`).
+ * `bg` = fond en entier 0xrrggbb.
  */
 function mixToBg(hex: string, alpha: number, bg: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex)
@@ -562,7 +565,16 @@ interface BakeJob {
    * doit précéder le trait suivant), vidés dès qu'ils SONT remis à zéro, avant
    * le draw (cf. `renderLot`). */
   razLot: number
+  /** La FUSION des traits du lot en cours (A44, 2e moitié) : `normal`, ou le mode
+   * NATIF du calque (`multiply`, `screen`, `add`) — un lot ne mêle jamais deux
+   * fusions (`processBake` le rend à la frontière). */
+  fusionLot: FusionTuile
 }
+
+/** Les fusions qu'une tuile À PLAT sait écrire par l'état de blend GL (A44) : les
+ * modes NATIFS, sans lecture du fond (`NATIVE_BLENDS`). Les autres — Superposition
+ * et les modes non séparables — y restent approchés en Normal (limite nommée). */
+type FusionTuile = 'normal' | 'multiply' | 'screen' | 'add'
 
 export class TileField {
   readonly layer = new Container()
@@ -836,9 +848,10 @@ export class TileField {
      * 16 384 au plus) ni une passe par couleur (A31). */
     private teinteFor: (color: string) => number,
     /** Vague 3 : les tuiles cuisent le document À PLAT — ordre (calque,
-     * id), calques masqués sautés, opacité de calque pré-mélangée. Les
-     * blend modes sont approximés en Normal dans le champ lointain
-     * (documenté, docs/vague3-calques.md §1.7). `clipBase` (A44) : l'id de la
+     * id), calques masqués sautés, opacité de calque en alpha. `fusion` (A44) :
+     * les modes NATIFS (Produit, Écran, Ajout) se cuisent par l'état de blend,
+     * les autres restent approximés en Normal (docs/vague3-calques.md §1.7).
+     * `clipBase` (A44) : l'id de la
      * base d'un calque ÉCRÊTÉ (Solo compris : −1 sinon), l'écrêtage se cuit ;
      * `chaines` : l'époque des chaînes d'écrêtage (`LayerStack.chainesEpoque`).
      * `aplats` (T3) : le nombre d'APLATS vivants du document — zéro, la
@@ -852,6 +865,8 @@ export class TileField {
     private layerInfo: {
       order(layerId: number): number
       alpha(layerId: number): number
+      /** A44 : le mode de fusion du calque, tel que la pile le compose de près. */
+      fusion(layerId: number): string
       clipBase(layerId: number): number
       chaines(): number
       aplats(): number
@@ -873,6 +888,19 @@ export class TileField {
   ) {
     this.layer.sortableChildren = true
   }
+
+  /** La fusion de tuile d'un calque (A44) : son mode NATIF, ou Normal (Superposition
+   * et les non séparables : limite nommée) ; Normal sous la contre-preuve. */
+  private fusionTuile(layerId: number): FusionTuile {
+    if (this.sabotageFusion.premelange) return 'normal'
+    const f = this.layerInfo.fusion(layerId)
+    return f === 'multiply' || f === 'screen' || f === 'add' ? f : 'normal'
+  }
+
+  /** CONTRE-PREUVES du banc (A44, 2e moitié) : `premelange`, l'ancien pré-mélange
+   * vers le papier (traits opaques, toute fusion en Normal) ; `rubanSansProfondeur`,
+   * le translucide cuit sans profondeur (ses joints se mélangent deux fois). */
+  sabotageFusion = { premelange: false, rubanSansProfondeur: false }
 
   /** Lié une fois pour toutes : le tri d'empilement le reçoit à chaque cuisson
    * de tuile, on ne veut pas d'une closure neuve par cuisson. */
@@ -1545,6 +1573,7 @@ export class TileField {
       prof: null,
       etat: null,
       regimeLot: 0,
+      fusionLot: 'normal',
       passesDegrade: 0,
       razLot: 0,
     }
@@ -1712,6 +1741,15 @@ export class TileField {
         job.regimeLot = regime
         job.razLot |= raz
       }
+      // UN LOT, UNE FUSION (A44, 2e moitié) : les traits arrivent triés (calque,
+      // order), chaque calque est donc une plage CONTIGUË — un changement d'état
+      // de blend par calque à fusion native, et par tuile.
+      const fusion = this.fusionTuile(rec.layerId)
+      if (lot.vN > 0 && fusion !== job.fusionLot) {
+        this.renderLot(job, lot)
+        return
+      }
+      job.fusionLot = fusion
       const q = this.appendStroke(job, lot, rec, ox, oy, s)
       if (q < 0) {
         // Plus de place pour ce trait (ou pour sa suite) : le lot part dans la
@@ -1779,12 +1817,22 @@ export class TileField {
    * verrouillés et son écrêtage ne décident de rien, et ses traits ne passent pas
    * dans une tuile à profondeur (garde A32, R3).
    *
-   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans gomme, sans écrêtage et
-   * sans trait verrouillé visibles dans la tuile, rien n'est alloué ni réordonné,
-   * `prof` et `etat` restent `null` et la cuisson est exactement celle d'avant —
-   * même cible, z = 0, aucun test de profondeur, aucun stencil. Ce qu'elle paie
-   * de plus : deux champs lus par trait (`layerId`, `alphaLocked`) et deux
-   * questions par calque dans le balayage qui comptait déjà les gommes.
+   * LE TRANSLUCIDE AUSSI (A44, 2e moitié) : l'opacité est un ALPHA, la fusion un
+   * état de blend — or le ruban de la tuile se RECOUVRE lui-même (quads étirés
+   * d'un demi-rayon aux joints, `appendStroke`) : sans profondeur, chaque joint
+   * d'un trait translucide, ou d'un calque Produit / Écran / Ajout, s'y mélangerait
+   * deux fois et plus. Au rang de son trait (`LESS`), le ruban ne repasse jamais
+   * sur lui-même — comme dans les chunks. Une tuile qui porte un tel trait
+   * visible se cuit donc à profondeur, sans stencil s'il n'y a ni écrêtage ni
+   * verrou ; l'ordre n'en change pas (pas de gomme, pas de verrou à déplacer).
+   *
+   * LE NEUTRE EST UN COURT-CIRCUIT (leçon n°76) : sans gomme, sans écrêtage,
+   * sans trait verrouillé ni translucide visibles dans la tuile, rien n'est
+   * alloué ni réordonné, `prof` et `etat` restent `null` et la cuisson est
+   * exactement celle d'avant — même cible, z = 0, aucun test de profondeur,
+   * aucun stencil. Ce qu'elle paie de plus : trois champs lus par trait
+   * (`layerId`, `alphaLocked`, `alpha`) et trois questions par calque dans le
+   * balayage qui comptait déjà les gommes.
    */
   private gommesEnTete(job: BakeJob): void {
     const strokes = this.strokes
@@ -1794,25 +1842,33 @@ export class TileField {
     let gommes = 0
     let verrous = 0
     let ecretes = 0
+    let translucides = 0
     for (let a = 0; a < n; ) {
       const calque = strokes[ids[a]!]!.layerId
       let b = a
       let g = 0
       let v = 0
+      let t = 0
       for (; b < n; b++) {
         const s = strokes[ids[b]!]!
         if (s.layerId !== calque) break
         if (s.erase) g++
         else if (s.alphaLocked) v++
+        // translucide dans la tuile (cf. `appendStroke`) : majoré sans calcul — un
+        // trait doux l'est presque toujours ; un aplat (triangles disjoints) jamais
+        if (!s.erase && s.forme === undefined && (s.alpha < 1 || s.brush.couverture !== undefined)) t++
       }
-      if (info.alpha(calque) > 0) {
+      const alpha = info.alpha(calque)
+      if (alpha > 0) {
         gommes += g
         verrous += v
         if (info.clipBase(calque) >= 0) ecretes++
+        if (b > a && (alpha < 1 || this.fusionTuile(calque) !== 'normal')) translucides++
+        translucides += t
       }
       a = b
     }
-    if (gommes === 0 && verrous === 0 && ecretes === 0) return
+    if (gommes === 0 && verrous === 0 && ecretes === 0 && (translucides === 0 || this.sabotageFusion.rubanSansProfondeur)) return
 
     // Les plages du tri, et ce que chacune fait du stencil. Une tuile a au plus
     // une plage par calque (`MAX_LAYERS`).
@@ -2075,6 +2131,10 @@ export class TileField {
       indexBuffer: b.idx.subarray(0, b.idxN),
     })
     const mesh = new Mesh({ geometry, shader: this.shaderLots() })
+    // la fusion du calque du lot (A44) — normal prémultiplié sinon, comme avant.
+    // Par le CONTENEUR, jamais `mesh.state.blendMode` : le pipe des meshes le
+    // réécrit à chaque draw depuis `groupBlendMode` (mesuré : Produit ignoré).
+    if (job.fusionLot !== 'normal') mesh.blendMode = job.fusionLot
     if (job.prof !== null) {
       // Tuile à gomme (A32) : test + écriture, comme les chunks. La bande, de
       // couleur nulle, n'écrit que sa profondeur (blend normal prémultiplié).
@@ -2179,9 +2239,9 @@ export class TileField {
    *    l'étiquette d'ère de son calque là où son alpha atteint ½ (passe de
    *    marquage d'abord pour une image à transparence, `StencilImage`) ;
    *  - opacité = celle du calque × texel, en mélange NORMAL sur le contenu de la
-   *    tuile (plus juste que le pré-mélange vers le papier des traits, leçon n°14 :
-   *    une photo seule dans son calque Normal y a la couleur du composite) ; les
-   *    modes de fusion sont approximés en Normal, comme toute l'encre lointaine.
+   *    tuile (une photo seule dans son calque Normal y a la couleur du
+   *    composite) ; les modes de fusion sont approximés en Normal (les traits,
+   *    eux, cuisent les modes natifs depuis A44).
    * NIVEAU : le niveau AFFICHÉ de la résidence (`niveauImage`), jamais une attente
    * (leçon n°13). Plus petit que la densité de la tuile — ou absent : la vignette
    * est alors demandée, l'image manque à cette cuisson —, l'image est NOTÉE
@@ -2295,8 +2355,8 @@ export class TileField {
     const bx = (rec.originX - ox) * s
     const by = (rec.originY - oy) * s
     const half = (Math.max(rec.brush.size * sc, 0.9) / 2) * job.widthBoost
-    // couleur de sommet = couleur résolue (opacité trait × calque pré-mélangée
-    // vers le fond). Gomme pixel : couleur NULLE — elle n'écrit que sa
+    // couleur de sommet = couleur résolue, prémultipliée par l'opacité trait ×
+    // calque (A44, plus bas). Gomme pixel : couleur NULLE — elle n'écrit que sa
     // profondeur, et ne mord que l'encre plus ancienne de SON calque (A32,
     // `gommesEnTete`) ; plus jamais un ruban couleur du fond, qui perçait tous
     // les calques du dessous.
@@ -2316,14 +2376,24 @@ export class TileField {
       doux === undefined
         ? rec.alpha * layerAlpha
         : rec.alpha * layerAlpha * ((1 + doux.durete) / 2) * (rec.opa === undefined ? 1 : opaciteMoyenne(rec.opa, rec.points))
-    const couleur = eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
+    // ⚠️ L'OPACITÉ EST UN ALPHA, plus un pré-mélange vers le papier (A44, 2e
+    // moitié) : le pré-mélange écrivait le trait OPAQUE — juste sur le papier, mais
+    // il EFFAÇAIT l'encre des calques du dessous (banc:tuiles-calques, écart 108).
+    // Prémultiplié, mélangé par le blend : la même couleur sur le papier, le bon
+    // mélange sur l'encre. Le ruban ne repasse pas sur lui-même : sa tuile cuit à
+    // profondeur (`gommesEnTete`). Résidu nommé : deux traits du MÊME calque qui se
+    // chevauchent s'y mélangent deux fois (l'opacité de calque n'est pas un alpha
+    // de trait) — de près, le calque est aplati avant son opacité.
+    const premelange = this.sabotageFusion.premelange
+    const couleur = premelange && eff < 1 ? mixToBg(rec.color, Math.round(eff * 20) / 20, this.bgInt) : rec.color
+    const alphaTrait = premelange ? 1 : Math.min(1, eff)
     // La gomme n'est jamais grainée (sa géométrie sculpte la profondeur).
     const grain = rec.erase ? 0 : (rec.brush.grain ?? 0)
     // Les traits arrivent triés (calque, order) et s'écrivent à la suite dans
     // le lot : l'empilement est celui du tri (gommes en tête de leur calque ;
     // traits verrouillés en queue dans une tuile à stencil, où c'est la
     // profondeur qui tient l'empilement, cf. `gommesEnTete`).
-    b.couleur = rec.erase ? 0 : packRgb(this.teinteFor(couleur), 1)
+    b.couleur = rec.erase ? 0 : packRgb(this.teinteFor(couleur), alphaTrait)
     b.grainMot = grain > 0 ? Math.round(grain * 255) * 257 : 0
     b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
 
@@ -2396,8 +2466,8 @@ export class TileField {
    * UN APLAT DANS LA TUILE (pot de peinture, T3) — ses triangles en cache
    * (`trianglesAplat`, la MÊME triangulation que le champ et la loupe : une
    * zone n'a qu'une forme), passés en px de tuile, à la couleur que la tuile
-   * donnerait à un trait du même calque (opacité de calque pré-mélangée vers le
-   * fond, leçon n°14 — un aplat est opaque, `alpha` vaut 1). Mêmes rendements
+   * donnerait à un trait du même calque (opacité de calque en ALPHA, A44 — un
+   * aplat est opaque, `alpha` vaut 1). Mêmes rendements
    * que le ruban : `-1` quand le lot doit être rendu d'abord, reprise au
    * triangle `job.point`, et l'aplat quasi sub-pixel à cette échelle réduit à
    * un quad sur sa bbox (le raccourci des traits, sans l'élargissement de
@@ -2415,8 +2485,10 @@ export class TileField {
     const moy = this.layerInfo.degradeHorsLot(rec) && !this.sabotageDegrades.tuileSansDegrade ? this.moyenne(rec) : null
     const eff = (moy === null ? rec.alpha : rec.alpha * moy.a) * layerAlpha
     const base = moy === null ? rec.color : moy.hex
-    const couleur = eff < 1 ? mixToBg(base, Math.round(eff * 20) / 20, this.bgInt) : base
-    b.couleur = packRgb(this.teinteFor(couleur), 1)
+    // l'opacité est un ALPHA (A44, cf. `appendStroke`)
+    const premelange = this.sabotageFusion.premelange
+    const couleur = premelange && eff < 1 ? mixToBg(base, Math.round(eff * 20) / 20, this.bgInt) : base
+    b.couleur = packRgb(this.teinteFor(couleur), premelange ? 1 : Math.min(1, eff))
     b.grainMot = 0
     b.profondeur = job.prof !== null ? job.prof[job.cursor]! : 0
     const appSize = rec.wSize * s
@@ -2482,7 +2554,7 @@ export class TileField {
    *    marquage d'un translucide, comme l'image) ;
    *  - opacité = celle du calque, en mélange NORMAL sur le contenu de la tuile (jamais
    *    le pré-mélange vers le papier, spec § 3.6) ; les modes de calque approchés en
-   *    Normal comme toute l'encre lointaine.
+   *    Normal (les traits cuisent les modes natifs depuis A44).
    * Rend vrai si une passe a eu lieu (ses passes comptent dans le budget des images).
    */
   private cuireDegrade(job: BakeJob, rec: AplatRec, ox: number, oy: number, s: number): boolean {
