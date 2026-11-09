@@ -345,7 +345,26 @@ const ROT_A_DEG = 180
  * 2,3 · 0,3 · 1,7 — deux pas dans la fenêtre d'entrée, quatre au-delà de la
  * sortie, aucun à moins de 0,05°.
  */
-const ROT_DEP_DEG = -45.7
+/*
+ * ⚠️ ET LE DÉPART EST RECALÉ À −45,465 DEPUIS A38 (`acc00a5`, « lissage à la
+ * saisie à constante de temps »). Le triangle est désormais LISSÉ à la saisie,
+ * selon l'horloge des événements : sa forme cristallisée n'est plus exactement
+ * le triangle idéal dont le banc suppose le centroïde, et la rotation OBTENUE
+ * s'écarte de nouveau de la DEMANDÉE — de −0,20° à −45,7 jusqu'à −0,29° à
+ * −61,7, reproductible à ±0,03°. MESURÉ par bissection (09/11) : série exacte
+ * jusqu'à `5949424` (parent d'A38), dérivée dès `acc00a5`. Ce n'est pas le pivot
+ * qui a bougé : c'est la forme, et c'est voulu. Avec −45,7, le 8ᵉ pas libre
+ * tombait à 0,01-0,03° du cran de −60° — un pas « aimanté » qui l'était déjà
+ * sans aimant, et la contre-preuve « magnétisme ÉTEINT » passait.
+ *
+ * −45,465 recentre la série MESURÉE sur les distances que ce bloc exigeait :
+ * 0,66° · 2,66 · 4,70 · 6,70 · 6,30 · 4,30 · 2,26 · 0,26 · 1,76 — deux pas dans
+ * la fenêtre d'entrée, quatre au-delà de la sortie, et au moins 0,25° de marge
+ * à 0 (le cran), 1,5 (l'entrée) et 3 (la sortie), pour un bruit de ±0,03°.
+ * Les trois propriétés du bloc ci-dessus tiennent : pas de 2°, plage de 16°,
+ * départ loin du cran 0.
+ */
+const ROT_DEP_DEG = -45.465
 const ROT_PAS_DEG = -2
 const ROT_N = 9
 
