@@ -229,6 +229,41 @@ const DISPERSION_ETOILE = 1.15
  */
 const PART_FLECHE_DROITE = 0.35
 /**
+ * A24 — LA MÊME QUESTION À TROIS ET QUATRE COINS, au seuil d'une COURBE.
+ *
+ * Le « vrai par construction » ci-dessus suppose `tol = 0,045 · diagonale`. Or la
+ * tolérance a un PLANCHER de 6 px (`quickShape`) : sous ~133 px de diagonale
+ * c'est lui qui décide, et la flèche d'un côté peut alors atteindre celle d'un
+ * arc. Mesuré (atelier S1, « les roues du taxi ») : un cercle de 15 à 18 px de
+ * rayon tracé proprement se simplifie en QUATRE sommets à angle droit, et sortait
+ * CARRÉ. Ses côtés bombent exactement comme un arc (flèche / flèche lisse ≈ 1,05
+ * à 1,6), quand ceux d'un carré ou d'un triangle tracés à la main, de 15 à 60 px,
+ * tremblés jusqu'à ±1,25 px, restent sous 0,4.
+ *
+ * LA BORNE GÉNÉRALE, PAR LE PÉRIMÈTRE — il ne PEUT pas mordre au-dessus du
+ * plancher. Une courbe fermée qui touche les quatre bords de sa boîte w × h a un
+ * périmètre ≥ 2(w + h) ≥ 2 · diagonale : le côté MOYEN d'un quadrilatère vaut donc
+ * au moins diag / 2, celui d'un triangle au moins 2 · diag / 3. Avec la flèche
+ * lisse (`L · tan(π/2m) / 2`), 0,7 × elle vaut ≥ 0,072 · diag (quadrilatère) et
+ * ≥ 0,13 · diag (triangle) — plus que la flèche maximale que la simplification
+ * laisse au-dessus du plancher, `tol = 0,045 · diag`. Seuls les PETITS tracés
+ * (diagonale < ~133 px) peuvent changer, et seulement ceux dont les côtés bombent.
+ *
+ * LA LIMITE, MESURÉE (20 tirages par cas, `banc:qs-cercle` et sa sonde) : jusqu'à
+ * ±1,5 px de tremblement, carrés et losanges de 15 à 30 px de demi-côté sortent
+ * EXACTEMENT comme avant ce test. À ±2,5 px, un petit tracé tremble assez pour que
+ * ses côtés bombent : un LOSANGE (carré tourné de 45°) de 15 px ne cristallise
+ * plus 6 fois sur 20 (1 avant) et sort une fois en ellipse ; à 18 px, 4 fois sur
+ * 20 (1 avant) ; le CARRÉ de 15 px sort une fois sur 20 en ellipse. À 22 px et
+ * au-delà, rien ne change. Le prix est écrit : un tracé à angles vifs aussi
+ * tremblé, à cette taille, est déjà à la frontière du cercle.
+ */
+const PART_FLECHE_COURBE_PEU_DE_COINS = 0.7
+
+/** CONTRE-PREUVE de banc (`banc:qs-cercle`) : le test de courbure à trois et quatre
+ * coins éteint (le classifieur d'avant A24). */
+export const sabotageQuickShape = { sansCourbureTroisQuatre: false }
+/**
  * ÉCART À 180° SOUS LEQUEL UN SOMMET NE TOURNE PAS, en degrés — et il répare un
  * défaut de la simplification, pas un défaut de la main.
  *
@@ -400,6 +435,15 @@ function regulariser(points: number[][], idx: number[], press: number): ShapeRes
     coins = enCoins(retenus)
   }
   const m = coins.length
+  if ((m === 3 || m === 4) && !sabotageQuickShape.sansCourbureTroisQuatre) {
+    // A24 : des côtés qui bombent comme un arc ne font pas un polygone — voir
+    // `PART_FLECHE_COURBE_PEU_DE_COINS`. Rend la main à l'ellipse.
+    let perimetre = 0
+    for (let i = 0; i < m; i++) {
+      perimetre += Math.hypot(coins[(i + 1) % m]![0]! - coins[i]![0]!, coins[(i + 1) % m]![1]! - coins[i]![1]!)
+    }
+    if (flecheDesCotes(points, retenus) > PART_FLECHE_COURBE_PEU_DE_COINS * flecheLisse(perimetre / m, m)) return null
+  }
   if (m === 3) {
     return {
       kind: 'poly', forme: 'triangle',

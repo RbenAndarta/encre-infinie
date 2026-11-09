@@ -16,6 +16,7 @@
     "banc:garde-transverse": "node bancs/banc-garde-transverse.mjs",
     "banc:plan-lame": "node bancs/banc-plan-lame.mjs",
     "banc:quickshape": "node bancs/banc-quickshape.mjs",
+    "banc:qs-cercle": "node bancs/banc-qs-cercle.mjs",
     "banc:qs-modif": "node bancs/banc-qs-modificateurs.mjs",
     "banc:jonction": "node bancs/banc-jonction-fermee.mjs",
     "banc:cout-lasso": "node bancs/banc-cout-lasso.mjs",
