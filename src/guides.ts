@@ -6,6 +6,7 @@ import { ACCENT_GPU } from './theme'
 import { estBoutGomme } from './types'
 import { pointTracable, TRACE_MARGE_PX } from './trace'
 import { auBoutonUi, poserValeur } from './panneau-ui'
+import { citer } from './citer'
 
 /**
  * VAGUE 8, TRANCHE 1 — SOCLE DE GUIDES + SYMÉTRIE V/H
@@ -510,7 +511,7 @@ export function chargerGuides(brut: unknown, noeudConnu?: (nd: number) => boolea
     }
     const v = VALIDE[clef](o[clef])
     if (v === null) {
-      av.push(`guides : champ « ${clef} » illisible (${JSON.stringify(o[clef])}) — valeur d’usine`)
+      av.push(`guides : champ « ${clef} » illisible (${citer(o[clef])}) — valeur d’usine`)
       if (deLieu) lieuPerdu = true
       continue
     }

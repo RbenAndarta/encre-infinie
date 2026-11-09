@@ -13,6 +13,7 @@ import { couvertureLisible } from './couverture/modele'
 // d'autre : ce module peut donc en dériver ses six sites sans rien devoir à
 // `persist.ts` ni à IndexedDB, ce qui est tout ce qui fait sa valeur.
 import { CLES_META_API, type CleMetaApi } from './metas'
+import { citer, couper, MESSAGE_MAX, nomBorne, sabotageCiter } from './citer'
 // LES GENRES D'OBJETS (T2) — les prédicats du module feuille et la règle de
 // géométrie du module pur : ni l'un ni l'autre ne sait rien du moteur.
 import { ajustementsLus, couleurEcrite, couleurLue, formeConnue, genreInattendu, genrePeintureConnu, type CouleurSauvee, type FiltreImage, type OpPhoto, type Peinture } from './types'
@@ -843,7 +844,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   let magie = ''
   for (let i = 0; i < 8; i++) magie += String.fromCharCode(buf[i]!)
   if (magie !== ENCRE_MAGIE) {
-    throw new EncreErreur('magie', `Ce n'est pas un fichier .encre (signature « ${magie} » au lieu de « ${ENCRE_MAGIE} »).`)
+    throw new EncreErreur('magie', `Ce n'est pas un fichier .encre (signature « ${citer(magie)} » au lieu de « ${ENCRE_MAGIE} »).`)
   }
   const vue = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   const lenJson = vue.getUint32(8, true)
@@ -857,7 +858,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     throw new EncreErreur('json', 'Manifeste .encre illisible : le JSON est corrompu.')
   }
   if (m.format !== 'encre') {
-    throw new EncreErreur('schema', `Ce fichier annonce le format « ${String(m.format)} », pas « encre ».`)
+    throw new EncreErreur('schema', `Ce fichier annonce le format « ${citer(m.format)} », pas « encre ».`)
   }
   const version = entier(m.version, 0)
   if (version > ENCRE_VERSION) {
@@ -865,7 +866,9 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   }
   const avertissements: string[] = []
   const noter = (msg: string): void => {
-    if (avertissements.length < 12) avertissements.push(msg)
+    // A67 : un message ne recopie jamais une chaîne du fichier en entier (les
+    // citations passent par `citer`) — la borne de longueur est le filet.
+    if (avertissements.length < 12) avertissements.push(msg.length <= MESSAGE_MAX || sabotageCiter.sansBorne ? msg : `${couper(msg, MESSAGE_MAX)}…`)
     else if (avertissements.length === 12) avertissements.push('… (autres avertissements omis)')
   }
   // Champs du manifeste qu'on ne connaît pas : NOMMÉS, jamais fatals — c'est ce
@@ -879,7 +882,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // « champ de manifeste inconnu » par le lecteur du même fichier.
     ...CLES_META_API,
   ])
-  for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${k} »`)
+  for (const k of Object.keys(m)) if (!CONNUS.has(k)) noter(`champ de manifeste inconnu, ignoré : « ${citer(k)} »`)
 
   const base = ENTETE + lenJson
   /**
@@ -918,13 +921,13 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (brutObjet === null || typeof brutObjet !== 'object') continue
     const r = brutObjet as Record<string, unknown>
     if (!formeConnue(r.forme)) {
-      throw new EncreErreur('version', `Ce fichier contient un objet de genre « ${String(r.forme)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
+      throw new EncreErreur('version', `Ce fichier contient un objet de genre « ${citer(r.forme)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
     }
     if (r.forme === 'aplat') {
       const p = r.peinture as Record<string, unknown> | null | undefined
       const genre = p !== null && typeof p === 'object' ? p.genre : undefined
       if (!genrePeintureConnu(genre)) {
-        throw new EncreErreur('version', `Ce fichier contient un aplat à peinture « ${String(genre)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
+        throw new EncreErreur('version', `Ce fichier contient un aplat à peinture « ${citer(genre)} » que cette application ne sait pas lire : il a été écrit par une version plus récente. Mettez l'application à jour.`)
       }
       // Un DÉGRADÉ d'une version plus récente (une forme, une étendue… que ce
       // build ne connaît pas, plus d'arrêts que son plafond) : même refus — lu
@@ -954,7 +957,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   if (typeof m.pointsFnv === 'string') {
     const reel = empreinteBinaire(buf, base, finPoints)
     if (reel !== m.pointsFnv) {
-      throw new EncreErreur('corrompu', `Fichier .encre corrompu : les points ne correspondent pas à leur empreinte (${reel} au lieu de ${m.pointsFnv}). Le fichier est lisible mais son dessin est abîmé — utilisez une autre copie.`)
+      throw new EncreErreur('corrompu', `Fichier .encre corrompu : les points ne correspondent pas à leur empreinte (${reel} au lieu de ${citer(m.pointsFnv)}). Le fichier est lisible mais son dessin est abîmé — utilisez une autre copie.`)
     }
   } else {
     noter("empreinte des points absente du manifeste — la géométrie n'a pas pu être vérifiée")
@@ -987,7 +990,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // défaut mérite un même traitement, sinon la robustesse dépend de quel
     // champ est abîmé.
     if (off < 0 || off % 4 !== 0 || n < 0 || n % 3 !== 0 || base + off + n * 4 > finPoints) {
-      noter(`trait #${i} : points hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — trait ignoré`)
+      noter(`trait #${i} : points hors du fichier ou mal alignés (off=${citer(r.off)}, n=${citer(r.n)}) — trait ignoré`)
       continue
     }
     const br = r.brush as Record<string, unknown> | undefined
@@ -1001,7 +1004,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     // les autres entrées (disque, façade) — un seul prédicat, `couvertureLisible`.
     let brosse = br
     if ('couverture' in br && br.couverture !== undefined && !couvertureLisible(br.couverture)) {
-      noter(`trait #${i} : couverture illisible (${JSON.stringify(br.couverture) ?? String(br.couverture)}) — champ retiré, trait lu comme un ruban`)
+      noter(`trait #${i} : couverture illisible (${citer(br.couverture)}) — champ retiré, trait lu comme un ruban`)
       const { couverture: _retiree, ...reste } = br
       brosse = reste
     }
@@ -1013,7 +1016,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (r.opaOff !== undefined) {
       const oo = entier(r.opaOff, -1)
       if (oo < 0 || oo % 4 !== 0 || base + oo + (n / 3) * 4 > finPoints) {
-        noter(`trait #${i} : canal d'opacité hors du fichier ou mal aligné (opaOff=${String(r.opaOff)}) — canal ignoré, trait lu à opacité pleine`)
+        noter(`trait #${i} : canal d'opacité hors du fichier ou mal aligné (opaOff=${citer(r.opaOff)}) — canal ignoré, trait lu à opacité pleine`)
       } else {
         opa = new Float32Array(buf.buffer, buf.byteOffset + base + oo, n / 3)
       }
@@ -1035,7 +1038,7 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     if (r.plancher !== undefined) {
       const p = r.plancher
       if (typeof p === 'number' && Number.isFinite(p) && p >= 0 && booleen(r.erase)) plancher = p
-      else noter(`trait #${i} : plancher illisible (${String(p)}) — ignoré, la bande mord tout son calque`)
+      else noter(`trait #${i} : plancher illisible (${citer(p)}) — ignoré, la bande mord tout son calque`)
     }
     strokes.push({
       id: strokes.length,
@@ -1094,12 +1097,19 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     }
     let blend = r.blend as BlendKind
     if (!BLENDS.includes(blend)) {
-      if (r.blend !== undefined) noter(`calque #${i} : mode de fusion inconnu « ${String(r.blend)} » — ramené à Normal`)
+      if (r.blend !== undefined) noter(`calque #${i} : mode de fusion inconnu « ${citer(r.blend)} » — ramené à Normal`)
       blend = 'normal'
+    }
+    // A67 : un nom RANGÉ est borné (`NOM_MAX`), et la troncature est dite.
+    let name = typeof r.name === 'string' && r.name.length > 0 ? r.name : `Calque ${id + 1}`
+    const nomCourt = nomBorne(name)
+    if (nomCourt !== null) {
+      noter(`calque #${i} : nom de ${name.length.toLocaleString('fr-FR')} caractères — tronqué à ${nomCourt.length}`)
+      name = nomCourt
     }
     const rec: LayerRec = {
       id,
-      name: typeof r.name === 'string' && r.name.length > 0 ? r.name : `Calque ${id + 1}`,
+      name,
       visible: r.visible !== false,
       opacity: Math.min(1, Math.max(0, nombre(r.opacity, 1))),
       blend,
@@ -1214,9 +1224,15 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   for (const r of brutGroups) {
     const id = entier(r.id, -1)
     if (id < 0) continue
+    let name = typeof r.name === 'string' && r.name.length > 0 ? r.name : `Groupe ${id}`
+    const nomCourt = nomBorne(name)
+    if (nomCourt !== null) {
+      noter(`groupe ${id} : nom de ${name.length.toLocaleString('fr-FR')} caractères — tronqué à ${nomCourt.length}`)
+      name = nomCourt
+    }
     groups.push({
       id,
-      name: typeof r.name === 'string' && r.name.length > 0 ? r.name : `Groupe ${id}`,
+      name,
       visible: r.visible !== false,
       collapsed: r.collapsed === true,
     })
@@ -1234,18 +1250,23 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
   const imagesVues = new Set<string>()
   for (let i = 0; i < brutImages.length; i++) {
     const r = (brutImages[i] ?? {}) as Record<string, unknown>
-    const nom = typeof r.nom === 'string' && r.nom.length > 0 ? r.nom : `image #${i}`
+    let nom = typeof r.nom === 'string' && r.nom.length > 0 ? r.nom : `image #${i}`
+    const nomCourt = nomBorne(nom)
+    if (nomCourt !== null) {
+      noter(`image #${i} : nom de ${nom.length.toLocaleString('fr-FR')} caractères — tronqué à ${nomCourt.length}`)
+      nom = nomCourt
+    }
     const manque = (img: string, raison: string): void => {
       imagesManquantes.push({ img, nom, raison })
-      noter(`image « ${nom} » MANQUANTE : ${raison} — le reste du document est relu`)
+      noter(`image « ${citer(nom)} » MANQUANTE : ${raison} — le reste du document est relu`)
     }
     const img = typeof r.img === 'string' && FORME_EMPREINTE.test(r.img) ? r.img : null
     if (img === null) {
-      manque(String(r.img ?? ''), 'empreinte absente ou illisible')
+      manque(citer(r.img ?? ''), 'empreinte absente ou illisible')
       continue
     }
     if (imagesVues.has(img)) {
-      noter(`image « ${nom} » : original en double dans le manifeste — ignoré`)
+      noter(`image « ${citer(nom)} » : original en double dans le manifeste — ignoré`)
       continue
     }
     const off = entier(r.off, -1)
@@ -1253,11 +1274,11 @@ export async function lireEncre(donnees: Uint8Array | ArrayBuffer): Promise<Encr
     const w = entier(r.w, 0)
     const h = entier(r.h, 0)
     if (off < 0 || off % 4 !== 0 || n < 0 || base + off < finPoints || base + off + n > buf.length) {
-      manque(img, `octets hors du fichier (off=${String(r.off)}, n=${String(r.n)})`)
+      manque(img, `octets hors du fichier (off=${citer(r.off)}, n=${citer(r.n)})`)
       continue
     }
     if (w === 0 || h === 0) {
-      manque(img, `dimensions illisibles (${String(r.w)} × ${String(r.h)})`)
+      manque(img, `dimensions illisibles (${citer(r.w)} × ${citer(r.h)})`)
       continue
     }
     if (!empreinteDisponible()) {
@@ -1430,7 +1451,7 @@ function plancherVerrouLu(r: Record<string, unknown>, quoi: string, noter: (msg:
   // ouvrirait une ère pour rien (cf. `poserPlancherVerrou`).
   const order = typeof r.order === 'number' ? r.order : -1
   if (typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= order && booleen(r.alock) && !booleen(r.erase)) return { plancherVerrou: p }
-  noter(`${quoi} : plancher de verrou illisible (${String(p)}${typeof p === 'number' && p > order ? ', au-dessus de l’objet' : ''}) — ignoré, l’objet peint sur tout son calque`)
+  noter(`${quoi} : plancher de verrou illisible (${citer(p)}${typeof p === 'number' && p > order ? ', au-dessus de l’objet' : ''}) — ignoré, l’objet peint sur tout son calque`)
   return {}
 }
 
@@ -1496,7 +1517,7 @@ function lireAplat(
   const off = entier(r.off, -1)
   const n = entier(r.n, -1)
   if (off < 0 || off % 4 !== 0 || n < 0 || n % 2 !== 0 || base + off + n * 4 > fin) {
-    noter(`aplat #${i} : anneaux hors du fichier ou mal alignés (off=${String(r.off)}, n=${String(r.n)}) — aplat ignoré`)
+    noter(`aplat #${i} : anneaux hors du fichier ou mal alignés (off=${citer(r.off)}, n=${citer(r.n)}) — aplat ignoré`)
     return null
   }
   const brutDebuts = Array.isArray(r.debuts) ? (r.debuts as unknown[]) : null

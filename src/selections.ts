@@ -1,4 +1,5 @@
 import { simplifier } from './quickshape'
+import { citer } from './citer'
 
 /**
  * TAS 2, A19 — LES SÉLECTIONS NOMMÉES (« la zone du toit »).
@@ -380,7 +381,7 @@ export function chargerSelections(brut: unknown): string[] {
     const nom = texte(z.nom, `Zone ${selections.length + 1}`)
     if (texte(z.nom, '') === '') av.push(`zone #${i} : nom vide — nommée « ${nom} »`)
     for (const k of Object.keys(z)) {
-      if (!CHAMPS_ZONE.has(k)) av.push(`zone « ${nom} » : champ inconnu ignoré — « ${k} »`)
+      if (!CHAMPS_ZONE.has(k)) av.push(`zone « ${nom} » : champ inconnu ignoré — « ${citer(k)} »`)
     }
     // Le plafond mord aussi À LA RELECTURE : la méta est écrivable par la
     // façade, et un contour de cent mille sommets coûterait à chaque rappel.

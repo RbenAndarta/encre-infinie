@@ -330,6 +330,7 @@ import type {
 } from './vectoriel'
 import { composerAffine, dimensionsBrutes, enteteJpeg, espaceIcc, matriceOrientation, patcherOrientationJpeg, profilIccJpeg, sofJpeg, type Affine } from './images/orientation'
 import { EncreErreur, ecrireEncre, lireEncre, nomFichierEncre, type EncreDoc, type EncreSource, type EncreSourceObjet } from './encre'
+import { bornerMessages, citer, MESSAGE_MAX, sabotageCiter } from './citer'
 import { estFichierBrosses } from './encrebrosse'
 import { Tools, fermerPopoversAuGeste, onPopoverChange, popoverActif, togglePopover, type ShellHooks, type SelMode } from './tools'
 import { shapePressure, pressureSelfTest, pressionDe } from './pressure'
@@ -37853,7 +37854,7 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
     // pas s'il faut changer de fichier ou mettre l'application à jour.
     const e = err instanceof EncreErreur ? err : null
     return echec(
-      e ? `Import refusé — ${e.message}` : `Import refusé — fichier illisible (${String(err)})`,
+      e ? `Import refusé — ${e.message}` : `Import refusé — fichier illisible (${citer(String(err), MESSAGE_MAX)})`,
       e ? e.cause_ : 'inconnue',
     )
   }
@@ -37915,6 +37916,10 @@ async function importerEncre(source: ArrayBuffer | Uint8Array): Promise<{
   }
   if (gestureActive()) return echec("Terminez le geste avant d'importer un document")
   const bilan = remplacerDocument(doc)
+  // A67 : la liste complète (repères, guides, texte, zones et images s'ajoutent
+  // au lecteur, qui borne déjà les siens) est bornée en nombre et en longueur
+  // avant d'être dite — un fichier hostile ne remplit ni la console ni la mémoire.
+  doc.avertissements = bornerMessages(doc.avertissements)
   for (const a of doc.avertissements) console.warn(`[encre] import : ${a}`)
   toast(
     `Document importé — ${nTraits(bilan.traits)}, ${bilan.calques} calque${bilan.calques > 1 ? 's' : ''}` +
@@ -44762,6 +44767,8 @@ app.ticker.add(
   /** Import depuis du base64 (banc). Passe par `importerEncre`, donc par toutes
    * ses gardes — validation, copie de sécurité, remplacement. */
   encreImporter: (b64: string) => importerEncre(octetsBase64(b64)),
+  /** A67 : la contre-preuve des bornes de l'importeur (`citer.ts`). */
+  citerSabotage: sabotageCiter,
   /**
    * GALERIE (vague 7, T4). `galerie()` est une LECTURE d'état — ce que l'index
    * contient, quel document est courant, ce qu'il a trouvé d'abîmé ; les

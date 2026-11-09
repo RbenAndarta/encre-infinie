@@ -23,6 +23,7 @@ import type { Camera } from './camera'
 import { ereDe as ereDansPlanchers } from './order'
 import { aTete, marqueurStencil, poserTete, retirerTete, sousFilet, marqueursInertes } from './stencilere'
 import { rangSous } from './order'
+import { nomBorne } from './citer'
 
 export type { BlendKind } from './blendmodes'
 
@@ -1047,7 +1048,10 @@ export class LayerStack {
   loadGroups(groups: LayerGroup[]): void {
     this.groups.clear()
     for (const g of groups) {
-      this.groups.set(g.id, { ...g })
+      // A67 : un nom de groupe géant (document empoisonné AVANT la borne de
+      // l'importeur) est ramené à `NOM_MAX` à la relecture — le panneau ne gèle plus.
+      const court = typeof g.name === 'string' ? nomBorne(g.name) : null
+      this.groups.set(g.id, court === null ? { ...g } : { ...g, name: court })
       if (g.id >= this.nextGroupId) this.nextGroupId = g.id + 1
     }
     this.applyVisibility()
@@ -2014,8 +2018,14 @@ export class LayerStack {
     // le résultat est INCHANGÉ — la valeur retombe sur `max(id) + 1`, ce que
     // la montée seule donnait déjà (le constructeur ne l'avait mise qu'à 1).
     this.nextId = 0
+    let repare = false
     for (const r of recs.slice(0, MAX_LAYERS)) {
-      const scene = this.makeScene(migrerFx({ ...r }))
+      // A67 — LE POINT DE PASSAGE UNIQUE des noms de calques relus (disque et
+      // `.encre`) : un nom géant d'un document empoisonné AVANT la borne de
+      // l'importeur est ramené à `NOM_MAX`, et le disque RÉPARÉ (`true`).
+      const court = typeof r.name === 'string' ? nomBorne(r.name) : null
+      if (court !== null) repare = true
+      const scene = this.makeScene(migrerFx(court === null ? { ...r } : { ...r, name: court }))
       this.scenes.push(scene)
       this.byId.set(r.id, scene)
       if (r.id >= this.nextId) this.nextId = r.id + 1
@@ -2024,7 +2034,6 @@ export class LayerStack {
     // (disque, `.encre`) qui en porterait deux garde le PREMIER, et le dit — et
     // le REND (`true`) : l'appelant réécrit les calques, le disque est réparé
     let encrage = false
-    let repare = false
     for (const sc of this.scenes) {
       if (sc.rec.encrage !== true) continue
       if (encrage) {

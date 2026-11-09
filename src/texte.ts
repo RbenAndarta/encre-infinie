@@ -8,6 +8,7 @@ import { estBoutGomme } from './types'
 import { estFichierBrosses } from './encrebrosse'
 import { ACCENT_GPU } from './theme'
 import { pointTracable, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
+import { citer } from './citer'
 
 /**
  * VAGUE 8, TRANCHE 7 — TEXTE : l'outil, la boîte, le style, les polices.
@@ -546,7 +547,7 @@ export function chargerTexte(brut: unknown): string[] {
     }
     const v = VALIDE[clef](o[clef])
     if (v === null) {
-      av.push(`texte : champ « ${clef} » illisible (${JSON.stringify(o[clef])}) — valeur d’usine`)
+      av.push(`texte : champ « ${clef} » illisible (${citer(o[clef])}) — valeur d’usine`)
       continue
     }
     ;(etat as unknown as Record<string, unknown>)[clef] = v
