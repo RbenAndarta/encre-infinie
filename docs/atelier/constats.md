@@ -33,7 +33,12 @@ A100 b31159a.
    (`en-attente/parque-v2/a50-defensif-NON-PROUVE.patch`) pour le jour où la butée sera levée.
 6. **A24** — QuickShape classe un cercle de 17 px en carré.
 7. **A67** — importeur `.encre` hostile (chaînes non bornées : gels à l'ouverture du panneau Calques).
-8. **A70** — partie linéaire d'une image transformée mesurée au pivot (les images sont transformables depuis T6).
+8. ~~**A70**~~ — **RÉTROGRADÉ en mineur nommé V1 (09/11, mesure de colordrop)** : réel mais borné — sous 1 px jusqu'à
+   |P| = 10¹³ (rite d'origine flottante : P n'y arrive que si le rebasage est refusé par une encre fine ailleurs),
+   ~1 px par transformation à 10¹⁴ (où le zoom est plafonné à ×1), NUL dans un étage (coordonnées locales) ; se
+   cumule sur des retouches répétées (8 × ↻45° : 7 px à 10¹⁴). Remède écrit (partie linéaire ANALYTIQUE depuis θ,
+   sx, sy, φ ; échelle de « Taille réelle » lue sur la matrice), non fait en V1. Sonde :
+   `scratchpad/colordrop/a70/` de la session du 09/11.
 9. A55 (vues lentes de la signature, GPU) et A77 (sites « l'outil raisonne en racine ») — perf et classe, à
    mesurer en vrai Chrome avant de trancher.
 
