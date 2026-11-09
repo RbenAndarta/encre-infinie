@@ -322,11 +322,64 @@ await jouer('BANC — primitives partagées', async (j) => {
    * `linePoints` rend les mêmes octets. Cette preuve-là, c'est le cas 1bis.
    */
 
-  /* ── CAS 1bis : LES GÉNÉRATEURS, exercés par un vrai geste ── */
-  j.cas('tracé témoin · `linePoints` et `ellipsePoints` rendent les mêmes octets après extraction',
-    base === null ? '(pas de témoin)' : `${base.temoin.h} (${base.temoin.traits} traits)`,
-    `${mesure.temoin.h} (${mesure.temoin.traits} traits)`,
-    base !== null && mesure.temoin.h === base.temoin.h)
+  /* ── CAS 1bis : LES GÉNÉRATEURS, exercés par un vrai geste — NON JOUABLE depuis A38 ── */
+  /**
+   * L'empreinte du tracé témoin ne peut plus être comparée au bit : depuis A38
+   * (`acc00a5`, « lissage à la saisie à constante de temps »), l'ingestion
+   * dépend de l'HORLOGE des événements (`ingerer(…, e.timeStamp)`), et le même
+   * geste CDP rend d'un passage à l'autre des positions qui diffèrent (jusqu'à
+   * 0,25 px sur un trait ordinaire ; ~1e-4 sur l'ellipse ajustée, la ligne
+   * restant identique). MESURÉ par bissection, deux passages de chaque côté :
+   * `5949424` (parent d'A38) rend `e75c99c5` deux fois — la ligne de base, vert —,
+   * `acc00a5` rend `4cad068a` puis `1e631bf9`. Ce que ce cas prouvait — la
+   * neutralité de l'extraction P1 — reste donc PROUVÉ jusqu'à `5949424` ; la
+   * garde des générateurs passe au cas 1ter, déterministe. Le relevé du tracé
+   * reste joué : il nourrit la prémisse de cristallisation ci-dessous.
+   */
+  j.nonJoue('tracé témoin · `linePoints` et `ellipsePoints` rendent les mêmes octets après extraction',
+    `ingestion dépendante du temps depuis A38 (acc00a5) : même geste, empreintes ${mesure.temoin.h} ce passage, ${base?.temoin.h ?? '—'} en base ; neutralité P1 prouvée jusqu'à 5949424 (e75c99c5 ×2) ; garde reprise au cas 1ter`)
+
+  /* ── CAS 1ter : LES GÉNÉRATEURS, sur des paramètres FIXES ── */
+  /**
+   * L'empreinte des sorties de `linePoints` et d'`ellipsePoints` (et de deux
+   * variantes : sens inverse, rotation, `n` explicite) pour des paramètres
+   * CHOISIS, aucun geste : rien n'y dépend de l'horloge. Relevée sur `42a793b`
+   * (la tête du 09/11) ; jouée dans DEUX pages, elle doit rendre deux fois la
+   * même valeur, et celle-là.
+   */
+  const GEN_ATTENDU = 'd0853801'
+  const genEmpreinte = (page, altere = false) => page.evaluate((alt) => {
+    const P = window.__primitives
+    let h = 0x811c9dc5
+    const oct = (b) => { h ^= b; h = Math.imul(h, 0x01000193) >>> 0 }
+    const buf = new DataView(new ArrayBuffer(8))
+    const nombre = (v) => { buf.setFloat64(0, v); for (let i = 0; i < 8; i++) oct(buf.getUint8(i)) }
+    const sorties = [
+      P.linePoints(220.5, 259.25, 860.75, 261.125, 0.7),
+      P.linePoints(-1e6 + 0.5, 3.25, 1e6 - 0.25, -7.125, 0.31, 40),
+      // La contre-preuve altère UN paramètre de l'ellipse : un rayon d'un ulp à 150.
+      P.ellipsePoints(760.25, 460.5, alt ? 150.12500000000003 : 150.125, 149.75, 0.3, 1, 0.7),
+      P.ellipsePoints(-12.5, 4096.75, 33.5, 7.25, -1.1, -1, 0.42, 0.6, 24),
+    ]
+    let points = 0
+    for (const pts of sorties) for (const p of pts) { points++; for (const v of p) nombre(v) }
+    return { h: h.toString(16).padStart(8, '0'), points }
+  }, altere)
+  const gen = []
+  for (let k = 0; k < 2; k++) {
+    const { page, fermer } = await ouvrir({ query: '?seed=1' })
+    try {
+      await frame(page, 2)
+      gen.push(await genEmpreinte(page))
+      if (k === 1) gen.push(await genEmpreinte(page, true))
+    } finally { await fermer() }
+  }
+  j.cas('générateurs · `linePoints` et `ellipsePoints` sur des paramètres FIXES : même empreinte dans deux pages, celle de la base',
+    `${GEN_ATTENDU} ×2 (${gen[0].points} points)`, `${gen[0].h} · ${gen[1].h} (${gen[0].points} points)`,
+    gen[0].h === GEN_ATTENDU && gen[1].h === GEN_ATTENDU && gen[0].points === 17 + 41 + 65 + 25)
+  j.cas('contre-preuve · un rayon d’ellipse altéré d’un ulp rend la MÊME empreinte',
+    'l’empreinte doit changer', `sain ${gen[1].h} · altéré ${gen[2].h}`,
+    gen[2].h === gen[1].h, { contrePreuve: true })
   /**
    * ⚠️ CETTE PRÉMISSE INTERROGE LE DÉTECTEUR, pas le compte de traits — et
    * c'est ce qui la rend utile. Deux traits sont posés que la forme cristallise
