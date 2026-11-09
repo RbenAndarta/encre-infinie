@@ -4346,8 +4346,124 @@
          11,02 em — les 8,6 em d'avant étaient déjà plus courts qu'« Automatic
          15 % » (110 px contre 103). */
       #btn-sel-mode-auto { font-variant-numeric: tabular-nums; min-width: 11.1em; }
+      /* …plus son glyphe (18 px) et l'écart (5 px), moins 8 px de retrait du
+         segment (6 au lieu de 10), depuis la barre à deux étages. */
+      #selection-bar[data-barres='deux'] #btn-sel-mode-auto:has(> svg.g) { min-width: calc(11.1em + 15px); }
       #sel-modes button {
         padding: 6px 10px;
+      }
+      /* LA BARRE À DEUX ÉTAGES (habillage Procreate, étude UI 4 § 2.1). Les GLYPHES
+         d'abord : 18 px, le trait de la barre latérale — en « deux » seulement. En
+         « classique » (la préférence : l'ancien modal, à plat) ils sont tus, sinon
+         chaque pilule s'élargissait de 23 px et la barre gagnait deux rangées
+         (mesuré : 239 → 353 px de haut, repliée par l'anti-vol). */
+      #selection-bar[data-barres='classique'] svg.g {
+        display: none;
+      }
+      /* …et les deux arrivées de l'étage du bas (Enregistrer, Désélectionner)
+         n'y paraissent pas : l'ancien modal reste l'ancien modal. */
+      #selection-bar[data-barres='classique'] #btn-sel-enregistrer,
+      #selection-bar[data-barres='classique'] #btn-sel-deselect {
+        display: none;
+      }
+      #selection-bar svg.g {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #selection-bar[data-barres='deux'] button:has(> svg.g) {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      /* « Classique » (la préférence) : les conteneurs de mise en page neufs
+         s'effacent, la barre reste à plat comme avant. `.sel-segment` et
+         `.sel-etage2` sont des CLASSES partagées par les deux barres de
+         `#selection-bar` (Sélection et Transformation) : une seule écriture. */
+      .sel-etage2,
+      .sel-segment {
+        display: contents;
+      }
+      /* « Deux » : ÉTAGE 1 = le contrôle SEGMENTÉ des modes (une piste, le segment
+         actif plein accent), puis Ciseaux, Cutter, le déverrouillage et ⚙ ; ÉTAGE 2
+         = les booléens et les actions, l'icône AU-DESSUS du libellé ; le COMMUN suit
+         sur la rangée d'après. Chaque étage prend sa ligne (`flex-basis: 100%`). */
+      #selection-bar[data-barres='deux'] #sel-modes {
+        flex-basis: 100%;
+        align-items: center;
+        gap: 4px;
+      }
+      #selection-bar[data-barres='deux'] .sel-segment {
+        display: inline-flex;
+        /* sur un téléphone, la piste se replie plutôt que de déborder de la barre */
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 9px;
+        background: var(--surface);
+      }
+      #selection-bar[data-barres='deux'] .sel-segment button {
+        padding: 6px 6px;
+        border-radius: 7px;
+      }
+      /* `:not(.actif)` : sans lui, cette règle plus spécifique effaçait le segment
+         ACTIF (`button.actif`, plus haut) — l'indicateur du mode, invisible (n°83). */
+      #selection-bar[data-barres='deux'] .sel-segment button:not(.actif) {
+        background: transparent;
+      }
+      #selection-bar[data-barres='deux'] .sel-segment button:hover:not(.actif) {
+        background: var(--surface-haute);
+      }
+      #selection-bar[data-barres='deux'] .sel-etage2 {
+        display: flex;
+        flex-basis: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: stretch;
+        gap: 4px;
+      }
+      #selection-bar[data-barres='deux'] .sel-etage2 button {
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        min-width: 62px;
+        padding: 4px 6px;
+        font-size: 0.68rem;
+        line-height: 1.1;
+      }
+      #selection-bar[data-barres='deux'] #sel-actions {
+        gap: 4px;
+      }
+      /* ⚙ est un caractère, pas un glyphe tracé : à la taille d'un glyphe. */
+      #selection-bar[data-barres='deux'] #btn-sel-reglages {
+        font-size: 1.05rem;
+      }
+      /* LA LARGEUR NE CHANGE PAS (banc:petit-ecran la tient au pixel : la moitié
+         de la fenêtre au bureau, 600 px sur iPad) : Ciseaux et Cutter n'y gardent
+         que leur glyphe (titre au survol), pour que l'étage du haut tienne ; l'étage
+         du bas se replie proprement sur deux rangées quand la place manque. */
+      #selection-bar[data-barres='deux'] #btn-ciseaux .lib,
+      #selection-bar[data-barres='deux'] #btn-cutter .lib {
+        display: none;
+      }
+      /* À 600 px (iPad), l'étage du haut tient au pixel près (586 utiles) : les
+         séparateurs n'y prennent pas de marge en plus de l'écart. */
+      #selection-bar[data-barres='deux'] #sel-modes .sel-sep {
+        margin: 0;
+      }
+      /* le séparateur de « Tout déverrouiller » part avec lui (rien à séparer) */
+      #selection-bar[data-barres='deux'] .sel-sep:has(+ #btn-sel-deverrouiller[style*='none']) {
+        display: none;
+      }
+      #selection-bar[data-barres='deux'] #btn-ciseaux,
+      #selection-bar[data-barres='deux'] #btn-cutter {
+        padding: 6px 7px;
       }
       /* Le COMMUN est un instrument compact — un champ et son cran — et il prend
          donc le retrait serré des onglets de mode plutôt que celui des actions.
@@ -7011,7 +7127,7 @@
           <input id="sel-rgl-feather" type="range" min="0" max="24" step="0.5" value="0" />
         </label>
         <label class="ui-rangee sel-rgl">
-          <span class="ui-libelle">Hachures animées</span>
+          <span class="ui-libelle">Pointillés animés</span>
           <input class="ui-interrupteur" id="sel-rgl-ants" type="checkbox" role="switch" />
         </label>
 
@@ -7980,25 +8096,33 @@
              l'outil de sélection est actif — on choisit son mode AVANT de
              sélectionner, pas après. « Automatic » (T6) a rejoint la liste au
              prix annoncé : un bouton ici, une ligne dans SEL_MODES. -->
+        <!-- LA BARRE À DEUX ÉTAGES (habillage Procreate, étude UI 4 § 2.1) : en haut le
+             CONTRÔLE SEGMENTÉ des modes, en bas la rangée d'icônes de ce qu'on fait
+             d'une sélection, puis le COMMUN sur sa propre rangée. AUCUN id n'a bougé :
+             seuls l'ordre (celui de Procreate), les glyphes et deux conteneurs de mise
+             en page sont neufs. Les libellés vivent dans `.lib` — `syncAutoSeuil` et le
+             compteur de verrous n'écrivent QUE là, sinon ils effaceraient le glyphe. -->
         <div id="sel-modes">
-          <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (reposez la pointe sur le dernier nœud pour continuer)">
-            Lasso
-          </button>
-          <button id="btn-sel-mode-polygonal" title="Polygone — un tap = un sommet ; tapez le premier nœud ou ⏎ pour fermer, Échap pour annuler">
-            Polygone
-          </button>
-          <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
-            Rectangle
-          </button>
-          <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
-            Ellipse
-          </button>
-          <button
-            id="btn-sel-mode-auto"
-            title="Automatique — posez la pointe sur un trait (il devient la référence), glissez horizontalement pour régler le seuil de distance de couleur. Sélectionnez des TRAITS, pas des régions."
-          >
-            Automatique
-          </button>
+          <div class="sel-segment" role="group" aria-label="Mode de sélection">
+            <button
+              id="btn-sel-mode-auto"
+              title="Automatique — posez la pointe sur un trait (il devient la référence), glissez horizontalement pour régler le seuil de distance de couleur. Sélectionnez des TRAITS, pas des régions."
+            >
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 12 8"/><path d="M14 3v3M12.5 4.5h3"/><path d="M16.5 8.5v2M15.5 9.5h2"/></svg><span class="lib">Automatique</span>
+            </button>
+            <button id="btn-sel-mode-lasso" title="Main levée — tracé libre (reposez la pointe sur le dernier nœud pour continuer)">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M13.8 4.5c-1-1.2-3.4-1.4-4.9-.4C7.2 5.2 7 7 8.5 8c1.7 1.2 4 1 5 2.6 1 1.7-.3 3.6-2.3 4.1-1.7.4-3.7-.2-4.6-1.4" stroke-dasharray="2.6 2.1"/></svg><span class="lib">Main levée</span>
+            </button>
+            <button id="btn-sel-mode-polygonal" title="Polygone — un tap = un sommet ; tapez le premier nœud ou ⏎ pour fermer, Échap pour annuler">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 16.5 8.2 14 16H6L3.5 8.2z" stroke-dasharray="2.4 1.8"/></svg><span class="lib">Polygone</span>
+            </button>
+            <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="5" width="13" height="10" rx="1" stroke-dasharray="2.4 1.8"/></svg><span class="lib">Rectangle</span>
+            </button>
+            <button id="btn-sel-mode-ellipse" title="Ellipse — ⇧ cercle, ⌥ depuis le centre">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="6.5" ry="5" stroke-dasharray="2.4 1.8"/></svg><span class="lib">Ellipse</span>
+            </button>
+          </div>
           <!-- CISEAUX (vague 6, T10) et CUTTER (vague 6, T20) — TB : ils quittent
                la barre du haut pour celle de l'outil Sélection, comme les outils
                de Procreate qui produisent une sélection. Ce sont des outils de
@@ -8010,37 +8134,11 @@
                `KEYS` dans tools.ts. -->
           <span class="sel-sep"></span>
           <button id="btn-ciseaux" title="Ciseaux — un clic sur un trait le coupe en deux à cet endroit">
-            Ciseaux
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="6" cy="14.5" r="2.2"/><circle cx="14" cy="14.5" r="2.2"/><path d="M7.4 12.7 13.6 3.5M12.6 12.7 6.4 3.5"/></svg><span class="lib">Ciseaux</span>
           </button>
           <button id="btn-cutter" title="Cutter — tracer une ligne tranche les traits opaques du calque actif (⌥ : ligne droite)">
-            Cutter
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 16.5 13.3 4.6a1.4 1.4 0 0 1 2 1.9L5.6 16.5z"/><path d="M10.6 8l2 1.7"/></svg><span class="lib">Cutter</span>
           </button>
-          <!-- BOOLÉENS (vague 6, T7) : ils vivent avec les MODES et non avec les
-               actions, parce qu'ils s'arment AVANT le geste — comme le mode. Un
-               modificateur seul serait un état sans indicateur (règle UX) : le
-               bouton est la vérité, le raccourci n'est qu'un raccourci. -->
-          <span class="sel-sep"></span>
-          <button
-            id="btn-sel-bool-add"
-            title="Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer"
-          >
-            Ajouter
-          </button>
-          <button
-            id="btn-sel-bool-remove"
-            title="Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval"
-          >
-            Retirer
-          </button>
-          <button
-            id="btn-sel-bool-inter"
-            title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
-          >
-            Intersecter
-          </button>
-          <!-- Réglages de SIGNALÉTIQUE (T8) : comment la sélection se montre,
-               jamais ce qu'elle contient. Avec les modes, parce qu'ils valent
-               pour tous les gestes et n'exigent pas de sélection vivante. -->
           <!-- LA SORTIE du verrou d'objet (T15). Ici, avec les MODES, et pas dans
                le menu « Plus ⋯ » où la maquette la posait : le menu ne s'ouvre
                qu'avec une sélection vivante, or un trait verrouillé ne se
@@ -8048,40 +8146,87 @@
                état sans sortie. Le COMPTE est dans le libellé — sans lui, le
                bouton ne dirait ni s'il a quelque chose à faire, ni ce qu'il
                vient de faire. -->
+          <span class="sel-sep"></span>
           <button id="btn-sel-deverrouiller" title="Rendre sélectionnables tous les traits verrouillés du document">
-            Tout déverrouiller
-          </button>
-          <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, halo">
-            ⚙
+            <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="7.5" rx="1.6"/><path d="M7.2 9V6.9a2.8 2.8 0 0 1 5.5-.8"/></svg><span class="lib">Tout déverrouiller</span>
           </button>
         </div>
-        <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
-             bouton qui n'a rien sur quoi agir est un bouton qui ment. -->
-        <div id="sel-actions">
-          <span class="sel-sep"></span>
-          <button id="btn-sel-copier" title="Copier la sélection vers un nouveau calque (⌘C)">
-            Copier → calque
-          </button>
-          <button id="btn-sel-couper" title="Couper la sélection vers un nouveau calque (⌘X)">
-            Couper → calque
-          </button>
-          <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">Supprimer</button>
-          <button
-            id="btn-sel-inverser"
-            title="Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)"
-          >
-            Inverser
-          </button>
-          <!-- LE MENU « Plus ⋯ » (constat n°31) : tout ce qui se règle une fois
-               puis s'oublie — l'ordre dans le calque, les groupes, le recollage,
-               le verrou, Simplifier, « Même… ». Il n'est PAS un bouton de plus
-               sur la barre : c'est la porte qui vide la barre de vingt boutons.
-               Sa sortie est celle de tous les popovers (Échap, un clic sur le
-               canvas, l'ouverture d'un autre panneau) et son bouton PORTE l'état
-               ouvert, comme les autres (règle UX de Reda). -->
-          <button id="btn-sel-plus" title="Plus — ordre, groupes, recollage, verrou, Simplifier, sélectionner « Même… »">
-            Plus ⋯
-          </button>
+        <!-- L'ÉTAGE DU BAS : les BOOLÉENS puis les ACTIONS, icône au-dessus du libellé. -->
+        <div class="sel-etage2" id="sel-etage2">
+          <!-- BOOLÉENS (vague 6, T7) : ils s'arment AVANT le geste, comme le mode —
+               ils sont donc là dès l'outil de sélection (`syncSelectionBar` les
+               montre avec les modes), sans attendre une sélection. Un modificateur
+               seul serait un état sans indicateur (règle UX) : le bouton est la
+               vérité, le raccourci n'est qu'un raccourci. -->
+          <div id="sel-bools">
+            <button
+              id="btn-sel-bool-add"
+              title="Ajouter (⇧ au relâché, sauf Rectangle/Ellipse où ⇧ fait le carré) — le prochain geste s'AJOUTE à la sélection au lieu de la remplacer"
+            >
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 7v6M7 10h6"/></svg><span class="lib">Ajouter</span>
+            </button>
+            <button
+              id="btn-sel-bool-remove"
+              title="Retirer (⌥ au relâché, sauf Rectangle/Ellipse où ⌥ part du centre) — le prochain geste RETIRE de la sélection, en découpant les traits à cheval"
+            >
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M7 10h6"/></svg><span class="lib">Retirer</span>
+            </button>
+            <button
+              id="btn-sel-bool-inter"
+              title="Intersecter — ne garder que ce qui est à la fois dans la sélection et dans le prochain geste"
+            >
+<svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.6" cy="10" r="4.6"/><circle cx="12.4" cy="10" r="4.6"/><path d="M10 6.2a4.6 4.6 0 0 1 0 7.6 4.6 4.6 0 0 1 0-7.6z" fill="currentColor" stroke="none"/></svg><span class="lib">Intersecter</span>
+            </button>
+            <!-- Réglages de SIGNALÉTIQUE (T8) : comment la sélection se montre,
+                 jamais ce qu'elle contient. Ils valent pour tous les gestes et
+                 n'exigent pas de sélection vivante : avec les booléens, montrés comme
+                 eux dès l'outil (barre à deux étages — la rangée des modes n'a plus
+                 la place). -->
+            <button id="btn-sel-reglages" title="Réglages de signalétique : remplissage, visibilité, halo">
+              ⚙
+            </button>
+          </div>
+          <!-- ACTIONS : elles n'apparaissent qu'avec une sélection VIVANTE — un
+               bouton qui n'a rien sur quoi agir est un bouton qui ment. -->
+          <div id="sel-actions">
+            <span class="sel-sep"></span>
+            <button
+              id="btn-sel-inverser"
+              title="Inverser la sélection sur le calque actif (les traits à cheval rendent leur complémentaire)"
+            >
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="1.5"/><path d="M4.75 4.75H10v10.5H4.75z" fill="currentColor" stroke="none"/></svg><span class="lib">Inverser</span>
+            </button>
+            <button id="btn-sel-copier" title="Copier-coller — copie la sélection vers un nouveau calque (⌘C)">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9" height="9" rx="1.5"/><path d="M13 4.5H6A1.5 1.5 0 0 0 4.5 6v7"/></svg><span class="lib">Copier-coller</span>
+            </button>
+            <button id="btn-sel-couper" title="Couper — déplace la sélection vers un nouveau calque (⌘X)">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="3.5" width="8.5" height="8.5" rx="1" stroke-dasharray="2.4 1.8"/><circle cx="11.5" cy="15.8" r="1.7"/><circle cx="15.8" cy="11.5" r="1.7"/><path d="M12.7 14.6 9 10.9M14.6 12.7 10.9 9"/></svg><span class="lib">Couper</span>
+            </button>
+            <button id="btn-sel-suppr" title="Supprimer les traits sélectionnés (⌫)">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 6h11M8 6V4.5h4V6M6 6l.8 10h6.4L14 6"/></svg><span class="lib">Supprimer</span>
+            </button>
+            <!-- ENREGISTRER (étude UI 4 § 2.3, le cœur de Procreate) : pour l'instant le
+                 MÊME geste que « Zone… » du menu « Plus ⋯ » (décision du lead) — la
+                 liste des zones, elle, reste dans le menu. -->
+            <button id="btn-sel-enregistrer" title="Enregistrer la sélection comme zone nommée (on garde le contour ; la liste est dans « Plus »)">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16s-5.5-3.4-5.5-7.2A2.8 2.8 0 0 1 10 6.9a2.8 2.8 0 0 1 5.5 1.9C15.5 12.6 10 16 10 16z"/></svg><span class="lib">Enregistrer</span>
+            </button>
+            <!-- DÉSÉLECTIONNER (le « Clear » de Procreate) : le chemin de ⇧⌘A et du
+                 menu contextuel, `clearSelection()` — l'outil reste. -->
+            <button id="btn-sel-deselect" title="Désélectionner (⇧⌘A) — l'outil reste">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="1" stroke-dasharray="2.4 1.8"/><path d="M4 16 16 4"/></svg><span class="lib">Désélectionner</span>
+            </button>
+            <!-- LE MENU « Plus ⋯ » (constat n°31) : tout ce qui se règle une fois
+                 puis s'oublie — l'ordre dans le calque, les groupes, le recollage,
+                 le verrou, Simplifier, « Même… ». Il n'est PAS un bouton de plus
+                 sur la barre : c'est la porte qui vide la barre de vingt boutons.
+                 Sa sortie est celle de tous les popovers (Échap, un clic sur le
+                 canvas, l'ouverture d'un autre panneau) et son bouton PORTE l'état
+                 ouvert, comme les autres (règle UX de Reda). -->
+            <button id="btn-sel-plus" title="Plus — ordre, groupes, recollage, verrou, Simplifier, sélectionner « Même… »">
+              <svg class="g" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.4" fill="currentColor" stroke="none"/></svg><span class="lib">Plus</span>
+            </button>
+          </div>
         </div>
       </div>
       <!-- BARRE « TRANSFORMATION » — les onglets et les commandes de la BOÎTE.

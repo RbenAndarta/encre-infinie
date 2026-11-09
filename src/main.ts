@@ -10602,6 +10602,9 @@ const TITRE_PLUS = btnSelPlus.title
  * en pilotant un outil absent — un contrôle qui ne commande rien est un mensonge
  * d'interface (leçon n°83, prise du côté de la visibilité). */
 const selModes = document.getElementById('sel-modes') as HTMLDivElement
+/** Les BOOLÉENS, à l'étage du bas depuis la barre à deux étages : montrés avec les
+ * MODES (ils s'arment avant le geste), comme quand ils vivaient dans `#sel-modes`. */
+const selBools = document.getElementById('sel-bools') as HTMLDivElement
 /**
  * L'ONGLET « AUTOMATIC » PORTE SON SEUIL (E17) — un réglage qui SURVIT au geste
  * et que rien ne montre entre deux gestes est un état sans indicateur (règle UX
@@ -10623,7 +10626,8 @@ const selModes = document.getElementById('sel-modes') as HTMLDivElement
 const btnModeAuto = document.getElementById('btn-sel-mode-auto') as HTMLButtonElement | null
 function syncAutoSeuil(): void {
   if (btnModeAuto === null) return
-  btnModeAuto.textContent = `Automatique ${autoSeuil} %`
+  // le LIBELLÉ seul (`.lib`) : le bouton porte aussi son glyphe (barre à deux étages)
+  ;(btnModeAuto.querySelector('.lib') ?? btnModeAuto).textContent = `Automatique ${autoSeuil} %`
 }
 syncAutoSeuil()
 /**
@@ -11167,6 +11171,7 @@ function syncSelectionBar(): void {
   if (modes !== selModesShown) {
     selModesShown = modes
     selModes.style.display = modes ? 'flex' : 'none'
+    selBools.style.display = modes ? 'contents' : 'none'
   }
   // Recoller (T11) ne s'affiche que quand ça MARCHE : l'indicateur dit à
   // l'utilisateur si sa sélection est joignable, plutôt que de lui faire
@@ -11189,7 +11194,7 @@ function syncSelectionBar(): void {
   if (nv !== selVerrouilles) {
     selVerrouilles = nv
     selDeverrouiller.style.display = nv > 0 ? '' : 'none'
-    selDeverrouiller.textContent = `Tout déverrouiller (${nv})`
+    ;(selDeverrouiller.querySelector('.lib') ?? selDeverrouiller).textContent = `Tout déverrouiller (${nv})`
   }
   // U11 : le contenu de la barre a pu changer de rangées — le ticker la
   // remesure avant sa prochaine décision (une lecture, pas une par frame).
@@ -34999,6 +35004,17 @@ for (const [bid, fn] of [
   // vivante ET une frontière pour avoir quelque chose à enregistrer, et le
   // refus le dit quand la frontière manque.
   ['btn-sel-zone', () => enregistrerZone()],
+  // ENREGISTRER ♡ (barre à deux étages) : le MÊME geste que « Zone… », sur la barre.
+  ['btn-sel-enregistrer', () => enregistrerZone()],
+  // DÉSÉLECTIONNER (le « Clear » de Procreate) : le chemin de ⇧⌘A, toast compris.
+  [
+    'btn-sel-deselect',
+    () => {
+      if (!hasSelection()) return
+      clearSelection()
+      toast('Sélection vidée')
+    },
+  ],
   // BOOLÉENS (T7) : les trois toggles s'arment SANS sélection (on arme, puis on
   // trace), donc ils vivent dans le groupe des MODES — mais ils passent par ce
   // câblage-ci, parce que l'état qu'ils touchent est celui de la sélection et

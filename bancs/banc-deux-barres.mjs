@@ -69,7 +69,10 @@ const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel
   'btn-ciseaux', 'btn-cutter',
   // Calque-image T6 : Ajuster à l'écran (toujours là sous V), Taille réelle et
   // Interpolation (montrés seulement avec une photo dans la sélection).
-  'btn-sel-ajuster', 'btn-sel-taille-reelle', 'btn-sel-interpolation']
+  'btn-sel-ajuster', 'btn-sel-taille-reelle', 'btn-sel-interpolation',
+  // Barre à deux étages (habillage Procreate) : Enregistrer ♡ (le geste de « Zone… »)
+  // et Désélectionner (le chemin de ⇧⌘A), à l'étage du bas.
+  'btn-sel-enregistrer', 'btn-sel-deselect']
 
 /** Le recensement complet de `#selection-bar`, par NOM. Un bouton ajouté à la
  * barre sans passer par ici se nomme au cas 1 au lieu de faire tomber un
