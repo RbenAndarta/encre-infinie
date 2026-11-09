@@ -1286,6 +1286,104 @@ export class LayerStack {
   bornesHorsChamp: ((layerId: number) => { x0: number; y0: number; x1: number; y1: number } | null) | null = null
 
   /** Le cadre CONTENU d'un calque pour sa vignette : chunks ∪ hors champ (A91). */
+  /**
+   * ═══ A3 — LE CADRE ÉCRAN D'UNE VIGNETTE : L'ENCRE DANS LA VUE COURANTE ═══
+   *
+   * Une vignette montre ce que ses calques ont DANS LA VUE : l'encre de la
+   * racine (champ + hors champ, `bornesVignette`) ET celle de chaque champ de
+   * nœud joignable depuis la caméra (la chaîne, et les voisins rendus — jamais un
+   * écarté, A97b). Deux bbox de nœuds différents ne s'unissent pas en MONDE (n°50) ;
+   * leurs PROJECTIONS à l'écran, si : c'est le seul repère commun, et c'est celui
+   * du cadrage (`updateThumbs` le borne à l'écran). Avant, un calque portant de
+   * l'encre de nœud était SAUTÉ — sa vignette ne se rafraîchissait plus jamais,
+   * vide si toute son encre était en profondeur (constat A3).
+   *
+   * La racine garde le chemin d'avant, AU BIT : l'union MONDE de ses bornes
+   * projetée UNE fois (`worldRectToScreen`). Les nœuds s'y ajoutent à l'écran.
+   * ⚠️ SEULE L'ENCRE QUI COUPE L'ÉCRAN compte (`w × h`) : vue d'un étage, l'encre
+   * de la racine posée ailleurs se projette à 10¹³ px — unie au bloc de l'étage,
+   * elle noyait le cadre (une vignette d'écran entier, quasi vide). Une source
+   * HORS de l'écran est écartée ; à la racine seule, rien ne change (hors écran,
+   * le cadre d'avant tombait de toute façon sous les seuils de `updateThumbs` :
+   * la dernière bonne vignette était gardée).
+   * `null` : aucune encre bornée qui coupe l'écran, dans aucun champ joignable.
+   */
+  private cadreEcran(scenes: readonly LayerScene[], camera: Camera, w: number, h: number): [number, number, number, number] | null {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const sc of scenes) {
+      const box = this.bornesVignette(sc)
+      if (!box) continue
+      if (box.x0 < x0) x0 = box.x0
+      if (box.y0 < y0) y0 = box.y0
+      if (box.x1 > x1) x1 = box.x1
+      if (box.y1 > y1) y1 = box.y1
+    }
+    let sx0 = Infinity
+    let sy0 = Infinity
+    let sx1 = -Infinity
+    let sy1 = -Infinity
+    if (x0 <= x1) {
+      const r = camera.worldRectToScreen(x0, y0, x1, y1)
+      if (r[2] >= 0 && r[0] <= w && r[3] >= 0 && r[1] <= h) [sx0, sy0, sx1, sy1] = r
+    }
+    let vuePosee = false
+    for (const sc of scenes) {
+      if (sc.chunksParNoeud.size === 0) continue
+      for (const [nd, f] of sc.chunksParNoeud) {
+        if (this.noeudsEcartes.has(nd)) continue
+        const b = f.contentBounds()
+        if (b === null) continue
+        const v = this.vuePourNoeud(camera, nd)
+        vuePosee = true
+        if (v === null || !Number.isFinite(v.zoom) || v.zoom <= 0) continue
+        // les quatre coins, par la vue de SON nœud (même projection que le champ)
+        const kc = v.zoom * v.cosA
+        const ks = v.zoom * v.sinA
+        let a0 = Infinity
+        let b0 = Infinity
+        let a1 = -Infinity
+        let b1 = -Infinity
+        for (let c = 0; c < 4; c++) {
+          const X = (c & 1 ? b.x1 : b.x0) - v.x
+          const Y = (c & 2 ? b.y1 : b.y0) - v.y
+          const sx = X * kc - Y * ks + v.viewW / 2
+          const sy = X * ks + Y * kc + v.viewH / 2
+          if (sx < a0) a0 = sx
+          if (sy < b0) b0 = sy
+          if (sx > a1) a1 = sx
+          if (sy > b1) b1 = sy
+        }
+        // hors de l'écran : écartée (cf. la doc)
+        if (a1 < 0 || a0 > w || b1 < 0 || b0 > h) continue
+        if (a0 < sx0) sx0 = a0
+        if (b0 < sy0) sy0 = b0
+        if (a1 > sx1) sx1 = a1
+        if (b1 > sy1) sy1 = b1
+      }
+    }
+    // la vue de la caméra remise derrière (convention de `vuePourNoeud`)
+    if (vuePosee) camera.poserVue(camera.node)
+    return sx0 <= sx1 && Number.isFinite(sx0) && Number.isFinite(sy0) && Number.isFinite(sx1) && Number.isFinite(sy1) ? [sx0, sy0, sx1, sy1] : null
+  }
+
+  /** LA POSE d'un extrait d'intérim (A3) : à la racine la pose composée d'avant ;
+   * dans un étage la pose LOCALE du nœud (la composée y perd ses derniers bits —
+   * deux poses distinctes y comparaient égales, l'intérim ne se refaisait plus). */
+  private cleDePose(camera: Camera): { x: number; y: number; z: number; a: number; nd: number } {
+    if (camera.node === 0) return { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle, nd: 0 }
+    camera.poserVue(camera.node)
+    return { x: camera.vueX, y: camera.vueY, z: camera.vueZoom, a: camera.angle, nd: camera.node }
+  }
+  /** CONTRE-PREUVE du banc A3 (`banc:a3-vignette-profonde`) : l'avant-A3. */
+  sabotageA3SauterNoeuds = false
+
+  private memePose(p: { x: number; y: number; z: number; a: number; nd: number } | undefined, q: { x: number; y: number; z: number; a: number; nd: number }): boolean {
+    return p !== undefined && p.x === q.x && p.y === q.y && p.z === q.z && p.a === q.a && p.nd === q.nd
+  }
+
   private bornesVignette(sc: LayerScene): { x0: number; y0: number; x1: number; y1: number } | null {
     const a = sc.chunks.contentBounds()
     const b = this.bornesHorsChamp?.(sc.rec.id) ?? null
@@ -1979,20 +2077,6 @@ export class LayerStack {
     let t = sc.chunks.lastAddAt
     for (const f of sc.chunksParNoeud.values()) if (f.lastAddAt > t) t = f.lastAddAt
     return t
-  }
-
-  /**
-   * Ce calque a-t-il du CONTENU dans un champ de nœud ? (les deux sites de
-   * vignette). Un champ de nœud VIDE ne compte pas : depuis A89, regarder une
-   * arête en régime exact crée le champ du nœud de la caméra (`fieldFor`) —
-   * le test de TAILLE d'avant figeait alors la vignette pour la session sans
-   * qu'une goutte d'encre y vive (garde du 05/11). Le défaut de fond — la
-   * vignette d'un calque à encre profonde — reste A3.
-   */
-  private encreDeNoeud(sc: LayerScene): boolean {
-    if (sc.chunksParNoeud.size === 0) return false
-    for (const f of sc.chunksParNoeud.values()) if (f.aDuContenu()) return true
-    return false
   }
 
   private champs(sc: LayerScene): ChunkField[] {
@@ -2828,7 +2912,7 @@ export class LayerStack {
    * exactement comme le fait un pan, donc il est un ÉCRIVAIN du sujet mémorisé
    * et un mémo qui l'ignore fige une vignette droite sur un canevas tourné
    * (leçon n°51 — énumérer TOUS les écrivains, pas seulement l'évident). */
-  private interimPose = new Map<number, { x: number; y: number; z: number; a: number }>()
+  private interimPose = new Map<number, { x: number; y: number; z: number; a: number; nd: number }>()
 
   /** Vignettes de GROUPES REPLIÉS (3D) : jumelles des vignettes simples,
    * mais chaque entrée est le COMPOSITE des membres visibles (empilés
@@ -2837,7 +2921,7 @@ export class LayerStack {
    * repayer N lectures GPU au repos quand rien n'a changé. */
   private groupThumbDirty = new Set<number>()
   private lastGroupThumbAt = 0
-  private groupInterimPose = new Map<number, { x: number; y: number; z: number; a: number }>()
+  private groupInterimPose = new Map<number, { x: number; y: number; z: number; a: number; nd: number }>()
 
   /** Nombre de traits ENCRÉS vivants par calque (gomme exclue). Tenu à
    * jour par main.ts aux trois seuls points où l'appartenance change
@@ -2958,17 +3042,19 @@ export class LayerStack {
       // donnerait le pixel identique. On sort avant contentBounds ET avant
       // la lecture GPU. `allow` garantit déjà la caméra au repos, la
       // comparaison est donc exacte et O(1).
-      const pose = this.interimPose.get(id)
-      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom && pose.a === camera.angle) continue
-      // ⚠️ LES BORNES DE LA RACINE, et pas une union. Deux bbox de nœuds
-      // différents ne sont PAS dans la même unité (n°50) : les unir donnerait
-      // un cadre qui n'a de sens dans aucun repère. Un calque dont l'encre vit
-      // aussi ailleurs garde donc sa DERNIÈRE BONNE vignette plutôt que d'en
-      // afficher une qui cadrerait faux — c'est la doctrine des vignettes du
-      // projet : jamais leur faire affirmer un état qu'elles ne savent pas.
-      if (this.encreDeNoeud(sc)) continue
-      const box = this.bornesVignette(sc)
-      if (!box) {
+      const cle = this.cleDePose(camera)
+      if (this.memePose(this.interimPose.get(id), cle)) continue
+      // L'ENCRE DANS LA VUE COURANTE (A3) : racine ET champs de nœud joignables,
+      // unis à l'ÉCRAN (`cadreEcran`) — un calque dont l'encre vit en profondeur
+      // n'est plus sauté.
+      // CONTRE-PREUVE du banc A3 : l'avant — un calque à encre de nœud est sauté
+      if (this.sabotageA3SauterNoeuds) {
+        let deNoeud = false
+        for (const f of sc.chunksParNoeud.values()) if (f.aDuContenu()) deNoeud = true
+        if (deNoeud) continue
+      }
+      const cadre = this.cadreEcran([sc], camera, w, h)
+      if (!cadre) {
         // Pas de bornes de chunks ≠ calque vide : un trait pas encore
         // monté (zone froide), verrouillé (mesh) ou en cours de
         // déplacement n'est pas dans le champ. On ne VIDE la vignette que
@@ -2988,7 +3074,7 @@ export class LayerStack {
       // Cadre ÉCRAN du contenu : quatre coins depuis la T22, parce que sous
       // canevas tourné la bbox monde arrive penchée et deux coins ne la bornent
       // plus. Le cadrage reste celui du CONTENU (leçon n°43), jamais de la vue.
-      const [sx0, sy0, sx1, sy1] = camera.worldRectToScreen(box.x0, box.y0, box.x1, box.y1)
+      const [sx0, sy0, sx1, sy1] = cadre
       const bw = Math.max(sx1 - sx0, 1)
       const bh = Math.max(sy1 - sy0, 1)
       const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
@@ -3025,7 +3111,7 @@ export class LayerStack {
       // les autres vignettes sales passent d'abord (pas de famine)
       if (interim) {
         this.thumbDirty.add(id)
-        this.interimPose.set(id, { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle })
+        this.interimPose.set(id, cle)
       } else this.interimPose.delete(id)
       this.surExtraction?.(true)
       let canvas: HTMLCanvasElement
@@ -3109,25 +3195,14 @@ export class LayerStack {
       // Composite DÉJÀ pris sous cette pose caméra exacte, rien touché depuis
       // (markGroupDirty oublie le mémo) : refaire donnerait le même pixel —
       // on sort avant l'union ET avant les N lectures GPU. O(1).
-      const pose = this.groupInterimPose.get(gid)
-      if (pose && pose.x === camera.x && pose.y === camera.y && pose.z === camera.zoom && pose.a === camera.angle) continue
-      // Union monde des bbox d'encre des membres (un membre sans bornes de
-      // chunks ne contribue rien — pas une preuve de vacuité, cf. n°48).
-      let x0 = Infinity
-      let y0 = Infinity
-      let x1 = -Infinity
-      let y1 = -Infinity
-      for (const sc of members) {
-        // Même raison qu'au-dessus : pas d'union de bbox entre nœuds.
-        if (this.encreDeNoeud(sc)) continue
-        const box = this.bornesVignette(sc)
-        if (!box) continue
-        if (box.x0 < x0) x0 = box.x0
-        if (box.y0 < y0) y0 = box.y0
-        if (box.x1 > x1) x1 = box.x1
-        if (box.y1 > y1) y1 = box.y1
-      }
-      if (x1 < x0) {
+      const cle = this.cleDePose(camera)
+      if (this.memePose(this.groupInterimPose.get(gid), cle)) continue
+      // L'encre des membres DANS LA VUE COURANTE (A3) : l'union MONDE de leurs
+      // bornes racine projetée une fois (le chemin d'avant), plus leurs champs de
+      // nœud à l'écran (`cadreEcran`). Un membre sans bornes ne contribue rien —
+      // pas une preuve de vacuité, cf. n°48.
+      const cadre = this.cadreEcran(members, camera, w, h)
+      if (cadre === null) {
         // Aucune borne pour aucun membre. Vide RÉEL (document) → vignette
         // vierge ; sinon contenu non encore monté → on retentera (n°48).
         if (members.every((sc) => this.isEmpty(sc.rec.id))) {
@@ -3141,7 +3216,7 @@ export class LayerStack {
         continue
       }
       // Projection écran + gardes IDENTIQUES à la vignette simple.
-      const [sx0, sy0, sx1, sy1] = camera.worldRectToScreen(x0, y0, x1, y1)
+      const [sx0, sy0, sx1, sy1] = cadre
       const bw = Math.max(sx1 - sx0, 1)
       const bh = Math.max(sy1 - sy0, 1)
       const ix = Math.max(0, Math.min(sx1, w) - Math.max(sx0, 0))
@@ -3159,7 +3234,7 @@ export class LayerStack {
       this.groupThumbDirty.delete(gid)
       if (interim) {
         this.groupThumbDirty.add(gid)
-        this.groupInterimPose.set(gid, { x: camera.x, y: camera.y, z: camera.zoom, a: camera.angle })
+        this.groupInterimPose.set(gid, cle)
       } else this.groupInterimPose.delete(gid)
       // Extraire chaque membre au MÊME frame + MÊME résolution → dimensions
       // identiques, empilables au pixel. Composer bas→haut.

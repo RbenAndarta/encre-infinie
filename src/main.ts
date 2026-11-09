@@ -43316,6 +43316,11 @@ app.ticker.add(
     cuissonsRacine: tiles.cuissonsRacine,
   }),
   /** A99 a1 — contre-preuve : `tiles.invalidate` ignore le nœud de sa bbox. */
+  /** A3 — contre-preuve : un calque à encre de nœud est sauté par les vignettes (l'avant). */
+  a3Sabotage: (o: { sauterNoeuds?: boolean }) => {
+    stack.sabotageA3SauterNoeuds = o.sauterNoeuds === true
+    return { sauterNoeuds: stack.sabotageA3SauterNoeuds }
+  },
   a99Sabotage: (o: { ndIgnore?: boolean; racineSeule?: boolean; captureTuiles?: boolean; imagesEtage?: boolean; horsChamp?: boolean; plafondPhoto?: boolean }) => {
     tiles.sabotageNdIgnore = o.ndIgnore === true
     tiles.sabotageRacineSeule = o.racineSeule === true

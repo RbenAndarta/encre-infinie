@@ -24,7 +24,7 @@ A100 b31159a.
    accepter par Reda au gate ; la voie est écrite : tranche « 4-export » (SVG par clipPath evenodd, PDF par W* n),
    puis allumage. Logs : `scratchpad/a39/v1/` de la session du 08-09/11.
 2. **A94 / A87** — l'export VECTORIEL (SVG/PDF) d'un trait né dans un nœud profond est faux (origine lue en racine).
-3. **A3** — vignette de calque vide dès qu'il y a de l'encre en zoom profond (à revérifier au code).
+3. ~~**A3**~~ — **CORRIGÉ (09/11)** : vignette = l'encre de la vue courante (profondeur comprise).
 4. **A44 2e moitié** — opacité de calque, Multiplier et effets absents des tuiles du champ lointain.
 5. ~~**A50**~~ — **CLOS, NON REPRODUCTIBLE (09/11, colordrop)** : la butée du domaine (485e31c, 22/08) refuse la
    descente dès que 2^(32·(d+1)) n'est plus fini ; la caméra s'arrête à l'étage 31, `camera.zoom` reste fini
@@ -117,7 +117,7 @@ ancêtre quand les nœuds sont entrelacés (passe de `refreshVisible` seulement)
   l'aperçu ». Remède : un ordre de rendu des meshes hors champ qui ne dépend plus du champ (chantier à concevoir,
   avant les testeurs — critère § 6 bis).
 - A5 gomme pixel sans effet sur un trait verrouillé — **REPRODUIT puis CORRIGÉ (05/11, tranche A5)** : joué dans le vrai Chrome (×0,5 et ×2,6·10¹³). Résidus nommés : Alpha Lock + verrou d'épaisseur reste « devant tout » hors gomme pixel ; en vue dense (champ lointain couvert) le trou d'un verrouillé ne se voit pas (aperçu et relâché cohérents) ; dette **A88** : un verrouillé translucide monté fend le flux et le recolle à chaque passage au bord de la vue (copie + recuisson budgétée, pas par frame).
-- A3 vignette de calque vide dès qu'il y a de l'encre en zoom profond (`layers.ts:2780`, `:2933` — toujours là).
+- ~~A3~~ vignette de calque vide en zoom profond — **CORRIGÉ (09/11)**, `LayerStack.cadreEcran`.
 - A84 tranche 2 : un vrai DÉPLACEMENT au lasso perd les coins effilés le long du bord (coupe exacte à concevoir).
 - A24 QuickShape classe un cercle de 17 px en carré.
 - A44 2e moitié : opacité de calque, Multiplier et effets absents des tuiles du champ lointain (D3′).
@@ -139,7 +139,7 @@ proposer) · A83 · A85 · A86 (2)-(4) · ~~A39 · soupçon~~ (réglé le 06/11,
 |---|---|---|---|---|---|
 | A1 | 29/09 | Reda (test) | Gomme pixel sans effet en zoom profond (bilan : candidats 0, refus null) | `planifierGomme` interrogeait l'index RACINE avec des unités de nœud | correctif `indexFor(ndNe)` en garde (tâche 4) |
 | A2 | 29/09 | enquête T4 | Encre d'un nœud ANCÊTRE (tracée moins zoomé, puis on plonge) : l'aperçu creuse, le relâché referme | la planification ne regarde que le nœud de naissance ; il faut `noeudsActifs()` comme le lasso | à faire (tranche 4b) — probable cas réel d'artiste |
-| A3 | 29/09 | Reda (test) | Vignette du calque vide dès qu'il a de l'encre en zoom profond | `layers.ts:1856` : `if (sc.chunksParNoeud.size > 0) continue` — plus jamais rafraîchie | proposition à Reda : vignette = contenu au niveau de zoom courant |
+| A3 | 29/09 | Reda (test) | Vignette du calque vide dès qu'il a de l'encre en zoom profond | `layers.ts:1856` : `if (sc.chunksParNoeud.size > 0) continue` — plus jamais rafraîchie | **CORRIGÉ (09/11, décision du lead : vignette = l'encre de la VUE COURANTE)** — `LayerStack.cadreEcran` : racine (le chemin d'avant, au bit) ET champs de nœud joignables (jamais un écarté), unis à l'ÉCRAN, seule l'encre qui coupe l'écran comptant ; la pose d'intérim lue en local dans un étage ; vignettes de groupe sur la même règle. `banc:a3-vignette-profonde` : témoin rouge (vide / figée), patch vert, CP `sauterNoeuds`. Changement assumé, pas au bit : un calque à GOMMES seules, entièrement hors écran, reçoit maintenant la vignette VIERGE au lieu de garder l'ancienne (plus juste : il n'a pas d'encre). Hors périmètre : T4-vignette-dense (vignettes figées en champ lointain — `updateThumbs` sort en `farMode`, les tuiles sont à plat, une autre règle) et, en legacy, les vignettes de l'encre en meshes (sans bornes, préexistant). |
 | A4 | 29/09 | enquête T4 | Trait à épaisseur verrouillée né en profondeur : INVISIBLE (0 px vs 50 389 à la racine) | `tessOptionsFor` : `drawZoom` local / `camera.zoom` de racine (n°50), facteur écrasé à 1e-9 | à faire |
 | A5 | 29/09 | enquête T4 | Gomme pixel sans effet sur un trait verrouillé, même à la racine (aperçu et bande) | mesh du trait verrouillé à profondeur `null` | **corrigé** (05/11) : `verrouAuChamp` — profondeur de l'`order` écrite et place au champ (voie de la loupe, A69) ; champ lointain : sans test + AlphaFilter (état d'avant) ; Alpha Lock exclu ; `banc:gomme-verrou-epaisseur` 18/0, témoin 64 → 64 ; trois passes de garde ; leçon n°230 ; dette A88 |
 | A6 | 29/09 | enquête T4 | Morsure INTÉRIEURE à fort grossissement : l'aperçu creuse, le relâché referme | réserve connue n°161 | à faire |

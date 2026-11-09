@@ -79,6 +79,7 @@
     "banc:secours": "node bancs/banc-secours.mjs",
     "banc:build": "node bancs/banc-build-demarre.mjs",
     "banc:brosses": "node bancs/banc-brosses.mjs",
+    "banc:a3-vignette-profonde": "node bancs/banc-a3-vignette-profonde.mjs",
     "banc:vignettes": "node bancs/banc-vignettes.mjs",
     "banc:visee": "node bancs/banc-visee.mjs",
     "banc:gomme-destructive": "node bancs/banc-gomme-destructive.mjs",
