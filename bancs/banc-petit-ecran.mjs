@@ -217,7 +217,15 @@ await jouer('SURFACES SUR PETIT ÉCRAN — barre latérale, carte d’Ajustement
       try {
         await geste(cdp, segment(w * 0.5, h * 0.45, w * 0.85, h * 0.7, 20, 0.7), { type: 'pen' })
         await frame(page, 2)
-        const effets = await page.evaluate(() => [...document.querySelectorAll('#ajust button[id^="ajust-"]')].map((b) => b.id))
+        // Les EFFETS, c'est-à-dire les entrées qui ouvrent la carte. Le groupe
+        // « Outils » (`#ajust-outils`, Dégradé G3a, `651c8be`) n'en est pas : il
+        // ouvre un MODE à sa propre barre, et vit caché derrière le drapeau
+        // Expérimental — le cliquer attendait 30 s un bouton invisible (le KO
+        // « exception » de ce cas depuis G3a). Exclu par son groupe, pas par sa
+        // visibilité : un effet caché par erreur resterait compté, et rougirait.
+        const effets = await page.evaluate(() => [...document.querySelectorAll('#ajust button[id^="ajust-"]')].filter((b) => b.closest('#ajust-outils') === null).map((b) => b.id))
+        const outils = await page.evaluate(() => [...document.querySelectorAll('#ajust-outils button[id^="ajust-"]')].map((b) => b.id))
+        if (w === TELEPHONES[0][0]) j.note(`(A) hors du compte, le groupe Outils (un mode, pas une carte) : ${outils.join(', ') || 'vide'}`)
         const mauvais = []
         let vus = 0
         for (const id of effets) {
