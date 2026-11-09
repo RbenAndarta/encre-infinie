@@ -410,11 +410,15 @@ await jouer('BANC DU FILET DU TICKER — une exception dans une frame ne fige pl
       j.cas(`${lieu} · le rendu CONTINUE : ticker vivant, le trait posé après l’exception s’affiche, A intact`,
         `vivant, encre B > 500, encre A = ${a0}`, `vivant ${v} · encre B ${b} · encre A ${a1}`,
         v && b > 500 && a1 === a0)
+      // Les CLÉS de libellé suivent le bandeau sans prose de T1b-2b (`9a2336c`) :
+      // « ⚠ Erreur interne · dessin maintenu » et « ⚠ Affichage bloqué · réessai
+      // chaque seconde » (main.ts, `signalerFilet`) — les mesures, elles, sont
+      // inchangées (A103).
       j.cas(`${lieu} · l’exception est COMPTÉE, PUBLIÉE une fois (pageerror + console) et le bandeau APPARAÎT`,
         'filet.n 1, 1 pageerror, 1 ligne console, bandeau vu, 1 apparition, pas de ralenti',
         `filet ${JSON.stringify(l1.filet)} · pageerror ${JSON.stringify(pe)} · console ${console_.length} · bandeau ${l1.bandeau} « ${l1.texte} » · apparitions ${l1.apparitions}`,
         l1.filet !== null && l1.filet.n === 1 && !l1.filet.ralenti && pe.length === 1 && console_.length === 1 &&
-          l1.bandeau && l1.apparitions === 1 && /le dessin continue/.test(l1.texte))
+          l1.bandeau && l1.apparitions === 1 && /dessin maintenu/.test(l1.texte))
 
       // La MÊME exception, une seconde fois : comptée, jamais republiée, le bandeau ne réapparaît pas.
       await injecterUneFois(page, lieu)
@@ -441,11 +445,11 @@ await jouer('BANC DU FILET DU TICKER — une exception dans une frame ne fige pl
       const l1 = await lire(page)
       const appels = await appelsSur3s(page)
       const pe = erreurs.filter((e) => e.includes('A57'))
-      j.cas('boucle avant l’image · la boucle RALENTIT : ticker arrêté, ≈ 1 essai par seconde, publié UNE fois, bandeau « bloque »',
-        `ralenti, ticker arrêté, ≤ ${APPELS_RALENTI_MAX} appels sur 3 s, 1 pageerror, bandeau « bloque l'affichage »`,
+      j.cas('boucle avant l’image · la boucle RALENTIT : ticker arrêté, ≈ 1 essai par seconde, publié UNE fois, bandeau « Affichage bloqué »',
+        `ralenti, ticker arrêté, ≤ ${APPELS_RALENTI_MAX} appels sur 3 s, 1 pageerror, bandeau « Affichage bloqué »`,
         `filet ${JSON.stringify(l1.filet)} · démarré ${l1.demarre} · appels/3 s ${appels} · pageerror ${pe.length} · console ${console_.length} · « ${l1.texte} »`,
         l1.filet !== null && l1.filet.ralenti && !l1.demarre && appels >= 1 && appels <= APPELS_RALENTI_MAX && pe.length === 1 &&
-          l1.bandeau && /bloque l'affichage/.test(l1.texte))
+          l1.bandeau && /Affichage bloqué/.test(l1.texte))
 
       await retirerFautif(page)
       await dodo(page, 1500)
@@ -454,9 +458,9 @@ await jouer('BANC DU FILET DU TICKER — une exception dans une frame ne fige pl
       await stable(page)
       const c = await encre(page, zone(400))
       j.cas('boucle avant l’image · la cause retirée, la cadence REVIENT seule et le trait suivant s’affiche',
-        'ralenti false, ticker démarré, vivant, encre C > 500, bandeau « le dessin continue »',
+        'ralenti false, ticker démarré, vivant, encre C > 500, bandeau « dessin maintenu »',
         `filet ${JSON.stringify(l2.filet)} · démarré ${l2.demarre} · encre C ${c} · « ${l2.texte} »`,
-        l2.filet !== null && !l2.filet.ralenti && l2.demarre && (await vivant(page)) && c > 500 && /le dessin continue/.test(l2.texte))
+        l2.filet !== null && !l2.filet.ralenti && l2.demarre && (await vivant(page)) && c > 500 && /dessin maintenu/.test(l2.texte))
 
       // CONTRE-PREUVE : `ticker.stop` neutralisé — la boucle à vide repart à la
       // cadence de l'écran, et la sonde de cadence doit le voir. Elle n'a de sens
