@@ -67,7 +67,7 @@ import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { jouer, refuserPortProtege } from './harnais.mjs'
 import { detacherCouleurs } from './pilote.mjs'
-import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirStudio, ouvrirTexte } from './barre-pilote.mjs'
+import { ANCRE_REPERES, gestionParMenu, ouvrirGuides, ouvrirReperes, ouvrirStudio, ouvrirStyleTexte, ouvrirTexte } from './barre-pilote.mjs'
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
@@ -294,11 +294,28 @@ const CAS = [
     ]),
   ...['aucun', 'symetrie', 'grille', 'iso', 'points', 'perspective'].map(guides),
   { ...guides('grille'), nom: 'guides-texte160', echelle: 1.6 },
-  { nom: 'texte', racine: '#texte', ancre: '#btn-actions', entetes: '.pop-titre', setup: (p) => ouvrirTexte(p) },
+  // TEXTE (étude UI 4 § 5, arbitrage (A) du lead) : armé, la surface du mode est le
+  // COMPAGNON en haut au centre (le popover `#texte` ne se montre plus) ; en saisie,
+  // le compagnon suit la boîte, et la feuille Style — le contenu de `#texte` — s'ouvre
+  // par « Aa Style », posée BORD À BORD en bas (`plein`, sans pointe vers Actions).
+  { nom: 'texte', racine: '#tx-compagnon', entetes: '.txc-consigne', setup: (p) => ouvrirTexte(p) },
+  {
+    nom: 'texte-compagnon',
+    racine: '#tx-compagnon',
+    entetes: '#tx-c-compte',
+    setup: async (p) => {
+      await p.evaluate(() => window.__encre.texteOps.pretes())
+      await ouvrirTexte(p)
+      await p.evaluate(() => {
+        window.__encre.texteOps.ouvrir(650, 420)
+        window.__encre.texteOps.taper('Exemple de texte')
+      })
+    },
+  },
   {
     nom: 'texte-composition',
     racine: '#texte',
-    ancre: '#btn-actions',
+    plein: true,
     entetes: '.pop-titre, #tx-compte',
     setup: async (p) => {
       await p.evaluate(() => window.__encre.texteOps.pretes())
@@ -307,6 +324,7 @@ const CAS = [
         window.__encre.texteOps.ouvrir(650, 420)
         window.__encre.texteOps.taper('Exemple de texte')
       })
+      await ouvrirStyleTexte(p)
     },
   },
   {

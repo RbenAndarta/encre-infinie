@@ -44,7 +44,7 @@
 import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
 import { champHexCouleurs, choisirOutil, detacherCouleurs, etat } from './pilote.mjs'
 import { ouvrirPreferences, reglerCurseurPreference } from './prefs-pilote.mjs'
-import { appuyerTexte, ouvrirPellicule, ouvrirReperes } from './barre-pilote.mjs'
+import { appuyerTexte, ouvrirPellicule, ouvrirReperes, ouvrirStyleTexte } from './barre-pilote.mjs'
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
@@ -106,6 +106,9 @@ async function compositionSurCurseur(page) {
     E.texteOps.taper('AB')
   }, x)
   await frame(page, 2)
+  // Le curseur Taille vit dans la feuille Style, FERMÉE par défaut depuis le
+  // compagnon (arbitrage (A) du lead) : « Aa Style » l'ouvre, puis le même focus.
+  await ouvrirStyleTexte(page)
   await page.focus('#tx-taille')
   return page.evaluate(() => ({
     vivante: window.__encre.texteEnCours() === true,

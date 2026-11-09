@@ -37,6 +37,9 @@ export async function appuyerTexte(page) {
   if (await ancienBouton(page, 'btn-texte')) return page.click('#btn-texte')
   const enCours = await page.evaluate(() => window.__encre.texteEnCours())
   if (enCours) {
+    // Le compagnon du texte (étude UI 4 § 5.1) porte « Terminé » en saisie ; celui
+    // de la feuille Style (`#tx-termine`), seulement feuille ouverte. Le même geste.
+    if (await page.locator('#tx-c-termine').isVisible()) return page.click('#tx-c-termine')
     if (await page.locator('#tx-termine').isVisible()) return page.click('#tx-termine')
     await ouvrirOngletActions(page, 'ajouter')
     return page.click('#act-texte')
@@ -49,6 +52,28 @@ export async function appuyerTexte(page) {
 /** Ouvre le panneau Texte s'il ne l'est pas (jamais ne le referme). */
 export async function ouvrirTexte(page) {
   if (!(await ouvert(page, 'texte'))) await appuyerTexte(page)
+}
+
+/**
+ * LA FEUILLE STYLE DU TEXTE (étude UI 4 § 5.2, arbitrage (A) du lead) : fermée par
+ * défaut, elle s'ouvre par « Aa Style » du compagnon — et seulement EN SAISIE
+ * (sans boîte, il n'y a pas de style à régler). Rend vrai si la feuille est
+ * visible au retour. Une base d'avant le compagnon (pas de `#tx-c-style`) montre
+ * déjà la colonne : rien à faire.
+ */
+export async function ouvrirStyleTexte(page) {
+  const etat = await page.evaluate(() => ({
+    style: document.getElementById('tx-c-style') !== null,
+    masque: document.getElementById('texte')?.classList.contains('tx-masque') === true,
+  }))
+  if (etat.style && etat.masque) {
+    await page.click('#tx-c-style')
+    await page.waitForTimeout(80)
+  }
+  return page.evaluate(() => {
+    const t = document.getElementById('texte')
+    return t !== null && t.getClientRects().length > 0
+  })
 }
 
 /**

@@ -185,13 +185,27 @@ await jouer('BANC BARRE DU HAUT (TB) — barre de Procreate, Texte et Guides dan
       const tx = await page.evaluate(() => ({ ...(({ arme, panneauOuvert, actif }) => ({ arme, panneauOuvert, actif }))(window.__encre.texte()), actions: document.getElementById('actions').classList.contains('ouvert'), texteOuvert: document.getElementById('texte').classList.contains('ouvert') }))
       j.cas(`${T} · 4c · « Ajouter du texte » arme l’outil Texte (panneau ouvert, posé armé, Actions refermé)`,
         'arme · panneau · Actions fermé · aucun bloc', tx, tx.arme && tx.texteOuvert && !tx.actions && !tx.actif)
+      // 4d — LA SURFACE DU MODE ARMÉ. Avant le compagnon (étude UI 4 § 5.1), c'était
+      // le popover `#texte`, posé sous la clé d'Actions ; il ne se montre plus que
+      // comme feuille Style en saisie. Le même fait — l'outil armé se VOIT, sous la
+      // barre, sans couvrir Actions — se mesure sur le compagnon, en haut au centre.
       const ancreT = await page.evaluate(() => {
+        const barre = document.getElementById('topbar').getBoundingClientRect()
+        const c = document.getElementById('tx-compagnon')
+        const r = c.getBoundingClientRect()
         const a = document.getElementById('btn-actions').getBoundingClientRect()
-        const p = document.getElementById('texte').getBoundingClientRect()
-        const x = a.left + a.width / 2
-        return { x: Math.round(x), panneau: [Math.round(p.left), Math.round(p.right)], dessous: p.width > 0 && x >= p.left + 8 && x <= p.right - 8 && p.top >= a.bottom - 1 }
+        const colonne = document.getElementById('texte').getClientRects().length > 0
+        return {
+          compagnon: [Math.round(r.left), Math.round(r.top), Math.round(r.width)],
+          centre: Math.round(r.left + r.width / 2 - innerWidth / 2),
+          sousBarre: !c.hidden && r.width > 0 && r.top >= barre.bottom - 1,
+          libreActions: !(r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top),
+          colonne,
+        }
       })
-      j.cas(`${T} · 4d · le panneau Texte se pose sous la clé d’Actions`, 'x(Actions) dans le panneau, sous la barre', ancreT, ancreT.dessous)
+      j.cas(`${T} · 4d · le compagnon du Texte se pose sous la barre, au centre, sans couvrir Actions (la colonne de style reste cachée)`,
+        'visible · sous la barre · centré ±1 · Actions libre · colonne cachée', ancreT,
+        ancreT.sousBarre && Math.abs(ancreT.centre) <= 1 && ancreT.libreActions && !ancreT.colonne)
       await page.keyboard.press('Escape')
       await attendre(page, 200)
       const txS = await page.evaluate(() => ({ arme: window.__encre.texte().arme, texteOuvert: document.getElementById('texte').classList.contains('ouvert') }))

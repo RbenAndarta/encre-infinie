@@ -19,7 +19,7 @@
  */
 import { frame, jouer, ouvrir } from './harnais.mjs'
 import { choisirOutil, etat } from './pilote.mjs'
-import { appuyerTexte } from './barre-pilote.mjs'
+import { appuyerTexte, ouvrirStyleTexte } from './barre-pilote.mjs'
 
 const W = 1280, H = 800
 
@@ -89,6 +89,9 @@ await jouer('BANC ÉCHAP & CHAMPS — les touches d’état sous un curseur, jam
     await frame(page, 2)
     const vivante = await page.evaluate(() => window.__encre.texteEnCours() === true)
     j.cas('prémisse · une composition de texte est vivante', 'oui', String(vivante), vivante)
+    // Le curseur Taille vit dans la feuille Style, FERMÉE par défaut depuis le
+    // compagnon (arbitrage (A) du lead) : « Aa Style » l'ouvre, puis le même focus.
+    await ouvrirStyleTexte(page)
     const ouvertAvant = await page.evaluate(() => document.getElementById('texte')?.classList.contains('ouvert') === true)
     await page.focus('#tx-taille')
     const focus3 = await page.evaluate(() => document.activeElement?.id)

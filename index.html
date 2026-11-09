@@ -6142,6 +6142,186 @@
         color: var(--sur-accent);
         font-weight: 600;
       }
+      /* ————— LA FEUILLE STYLE (étude UI 4 § 5.2, version minimale) — le popover
+         `#texte` n'est plus montré qu'en SAISIE, en feuille basse, quand « Aa Style »
+         du compagnon l'ouvre. Il garde sa classe `ouvert` (c'est l'armement du mode,
+         cf. `arme()`) : `tx-masque` le cache sans le désarmer. `html` en tête : à
+         égalité avec `html[data-main='gauche'] #texte`, la règle d'après l'emporte. ————— */
+      #texte.tx-masque {
+        display: none !important;
+      }
+      /* `!important` : le placement des popovers (`placement.ts`) écrit left/top/…
+         EN LIGNE à l'ouverture, pour l'ancrer sous Actions ; la feuille, elle,
+         est posée sur le bord bas, quoi qu'il ait écrit. */
+      html #texte.tx-feuille {
+        top: auto !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        transform: none !important;
+        width: auto;
+        max-height: min(42vh, 360px) !important;
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -10px 40px var(--ombre-50);
+      }
+      /* une feuille posée sur le bord n'a pas de pointe vers Actions */
+      #texte.tx-feuille[data-pointe]::before {
+        display: none;
+      }
+      #texte.tx-feuille #tx-corps {
+        columns: 4 230px;
+        column-gap: 18px;
+      }
+      #texte.tx-feuille #tx-corps > *:not(.tx-section) {
+        break-inside: avoid;
+      }
+      #texte.tx-feuille .tx-section {
+        break-after: avoid;
+      }
+      #texte.tx-feuille #tx-compte {
+        column-span: all;
+      }
+      /* ————— LE COMPAGNON DU TEXTE (étude UI 4 § 5.1) — matériau de BARRE, comme la
+         barre de sélection. Armé : en haut au centre, une rangée. En saisie : posé
+         par `placerCompagnon` (texte.ts) au-dessus de la boîte, ou dessous. ————— */
+      #tx-compagnon {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 23;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px;
+        background: var(--charbon);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 8px 28px var(--ombre-35);
+        color: var(--texte);
+        user-select: none;
+      }
+      #tx-compagnon[hidden] {
+        display: none;
+      }
+      #tx-compagnon.arme {
+        left: 50%;
+        top: var(--voie-haute, 52px);
+        transform: translateX(-50%);
+        align-items: center;
+      }
+      #tx-compagnon:not(.arme) .txc-arme,
+      #tx-compagnon.arme .txc-saisie {
+        display: none;
+      }
+      #tx-compagnon .txc-arme {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #tx-compagnon .txc-consigne {
+        padding: 0 6px;
+        font-size: 0.8125rem;
+      }
+      #tx-compagnon .txc-saisie {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      #tx-compagnon .txc-etage {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      #tx-compagnon button,
+      #tx-compagnon select {
+        padding: 6px 10px;
+        font: inherit;
+        font-size: 0.75rem;
+        background: var(--surface);
+        color: var(--texte);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon-petit);
+        cursor: pointer;
+      }
+      #tx-compagnon button:hover {
+        background: var(--surface-haute);
+      }
+      #tx-compagnon select {
+        max-width: 180px;
+      }
+      #tx-compagnon .txc-police {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding-left: 4px;
+        font-size: 0.75rem;
+        color: var(--texte-doux);
+      }
+      #tx-compagnon .txc-align {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 9px;
+        background: var(--surface);
+      }
+      #tx-compagnon .txc-align button {
+        display: inline-flex;
+        padding: 4px 6px;
+        background: transparent;
+        border: 0;
+      }
+      #tx-compagnon svg.g {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+      }
+      #tx-compagnon .txc-align button.actif,
+      #tx-compagnon #tx-c-style[aria-pressed='true'],
+      #tx-compagnon #tx-c-termine {
+        background: var(--accent-appui);
+        border-color: var(--accent);
+        color: var(--sur-accent);
+      }
+      #tx-compagnon #tx-c-termine {
+        font-weight: 600;
+      }
+      #tx-c-compte {
+        padding: 0 4px;
+        font-size: 0.75rem;
+        color: var(--texte-doux);
+        font-variant-numeric: tabular-nums;
+      }
+      #tx-c-alerte {
+        font-size: 0.75rem;
+        color: var(--alerte);
+      }
+      #tx-c-alerte[hidden] {
+        display: none;
+      }
+      #tx-compagnon .txc-aide {
+        position: relative;
+        padding: 0;
+        background: none;
+      }
+      /* le ⓘ garde la livrée commune des ⓘ (compact, fond transparent) — la règle
+         des boutons du compagnon, plus haut, l'habillerait en pilule */
+      #tx-compagnon .ui-info {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        background: transparent;
+        border: 0;
+        color: var(--texte-doux);
+      }
       /* ————— LA PELLICULE DES REPÈRES (bloc 7, TP1) — la bande basse de
          l'Assistant d'animation de Procreate : des cartes qu'on touche, le
          canvas au-dessus couvert par RIEN (`docs/ui-procreate/5-…` § 5).
@@ -8111,20 +8291,15 @@
          sections dans l'ordre. Coquille en dur, état posé par src/texte.ts (la
          liste des polices, elle, est bâtie à l'exécution : elle dépend de ce qui
          a été chargé et de ce que l'utilisateur importe). -->
+    <!-- LA FEUILLE STYLE (étude UI 4 § 5.2, version minimale) : le popover `#texte`
+         garde son rôle d'ARMEMENT (sa classe `ouvert`, cf. `arme()` de texte.ts) et
+         tous ses contrôles, mais il ne se MONTRE plus qu'en saisie, en feuille basse,
+         quand « Aa Style » du compagnon l'ouvre (`tx-masque` sinon). -->
     <div id="texte" class="popover">
-      <div class="pop-titre ui-entete"><h3 class="ui-titre">Texte</h3>
-        <button class="ui-info" data-ui-info aria-label="Aide : Texte et espacement" aria-expanded="false" aria-controls="tx-bulle">ⓘ</button>
-        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Texte en contours · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
-          <button id="tx-aide-lien" class="ui-aide-lien" data-ui-aide="aide-texte">Lire dans l’Aide ›</button>
-        </div>
+      <div class="pop-titre ui-entete"><h3 class="ui-titre">Style du texte</h3>
       </div>
       <div class="panneau-corps">
-        <div id="tx-vide">
-
-          <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvrez une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
-            + Ajouter du texte (au centre de la vue)
-          </button>
-        </div>
+        <div id="tx-vide"></div>
         <div id="tx-corps" style="display: none">
           <!-- LE COMPTEUR COURT (T10) — il vit EN HAUT et il COLLE, parce que la
                note complète est tout en bas, sous les attributs, dans un panneau
@@ -8195,6 +8370,46 @@
           </div>
         </div>
         <div class="ui-lecture" id="tx-note" data-ui-lignes aria-live="polite"></div>
+      </div>
+    </div>
+    <!-- LE COMPAGNON DU TEXTE (étude UI 4 § 5.1) — la seule interface du mode Texte
+         à l'écran. Armé (aucune boîte) : la consigne, « Au centre », l'aide et la
+         sortie, en haut au centre. En saisie : il SUIT la boîte (au-dessus, dessous
+         quand la marge manque) — police, alignements, compteur ; Aa Style, Effacer,
+         Annuler, Terminé. Aucun de ses contrôles ne garde le clavier : les lettres
+         vont à la composition (`texte.ts`, `installerCompagnon`). -->
+    <div id="tx-compagnon" role="toolbar" aria-label="Texte" hidden>
+      <div class="txc-arme">
+        <span class="txc-consigne">Touchez le canevas pour placer le texte</span>
+        <button id="tx-ajouter" title="Ouvrir la boîte de saisie au centre de la vue, sans avoir à viser">Au centre</button>
+        <button id="tx-c-quitter" title="Quitter le texte (Échap)">Quitter</button>
+      </div>
+      <div class="txc-saisie">
+        <div class="txc-etage">
+          <!-- La rangée de menu « Libellé ····· valeur ⌄ » des menus du projet (T3b) : son
+               libellé est le sien, jamais le compteur voisin. -->
+          <label class="txc-police"><span class="ui-libelle">Police</span><select id="tx-c-police" title="Police"></select></label>
+          <div class="txc-align" role="group" aria-label="Alignement">
+            <button id="tx-c-al-gauche" title="Aligner à gauche" aria-label="Aligner à gauche"><svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M3.5 8.5h8M3.5 12h13M3.5 15.5h8"/></svg></button>
+            <button id="tx-c-al-centre" title="Centrer" aria-label="Centrer"><svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M6 8.5h8M3.5 12h13M6 15.5h8"/></svg></button>
+            <button id="tx-c-al-droite" title="Aligner à droite" aria-label="Aligner à droite"><svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M8.5 8.5h8M3.5 12h13M8.5 15.5h8"/></svg></button>
+            <button id="tx-c-al-justifie" title="Justifier (sauf la dernière ligne d’un paragraphe)" aria-label="Justifier"><svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13M3.5 8.5h13M3.5 12h13M3.5 15.5h8"/></svg></button>
+          </div>
+          <span id="tx-c-compte" aria-live="polite"></span>
+        </div>
+        <div class="txc-etage">
+          <button id="tx-c-style" aria-pressed="false" title="Ouvrir la feuille de style : police, taille, espacements, attributs">Aa Style</button>
+          <button id="tx-c-effacer" title="Effacer tout le texte de la boîte (la boîte reste)">Effacer</button>
+          <button id="tx-c-annuler" title="Fermer sans rien poser">Annuler</button>
+          <button id="tx-c-termine" title="Poser le bloc en traits (Échap ou un toucher hors de la boîte font de même) — un seul ⌘Z les retire">Terminé</button>
+        </div>
+        <div id="tx-c-alerte" role="alert" hidden></div>
+      </div>
+      <div class="txc-aide ui-entete">
+        <button class="ui-info" data-ui-info aria-label="Aide : Texte et espacement" aria-expanded="false" aria-controls="tx-bulle">ⓘ</button>
+        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Texte en contours · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
+          <button id="tx-aide-lien" class="ui-aide-lien" data-ui-aide="aide-texte">Lire dans l’Aide ›</button>
+        </div>
       </div>
     </div>
 <div id="brosses" class="popover"></div>
@@ -8717,7 +8932,8 @@
             <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
             CJK.
           </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucun contour : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite un contour incomplet.</p>
-<p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
+<p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p>
+<p>Pendant la saisie, la petite barre au-dessus de la boîte règle la police et l’alignement ; Aa Style ouvre la feuille complète en bas de l’écran (taille, espacements, attributs). Échap ou un toucher hors de la boîte posent le texte.</p></section>
           <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
             <b>Touchez le canevas</b> pour poser un point de fuite (3 au maximum),
             un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :

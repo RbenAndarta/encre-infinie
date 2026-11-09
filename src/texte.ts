@@ -1,4 +1,5 @@
-import { auBoutonUi, poserLectures, poserValeur } from './panneau-ui'
+import { auBoutonUi, fermerBulles, poserLectures, poserValeur } from './panneau-ui'
+import { refleterMenu } from './menu-ui'
 import { Graphics } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
@@ -1141,6 +1142,8 @@ export function dessinerTexte(cam: Camera): void {
       gfx.clear()
       memo = null
     }
+    // la boîte n'est pas à l'écran : le compagnon attend en haut au centre
+    placerCompagnon(null, cam)
     return
   }
   const t0 = performance.now()
@@ -1323,6 +1326,10 @@ export function dessinerTexte(cam: Camera): void {
       gfx.stroke({ color: XBOITE, width: 2, alpha: 1 })
     }
   }
+
+  // LE COMPAGNON suit la boîte — ici, au seul endroit où ses coins écran sont
+  // connus, et seulement quand le mémo a laissé passer (rien n'a bougé sinon).
+  placerCompagnon(cadre, cam)
 
   texteStats.rebuilds++
   texteStats.dernierMs = +(performance.now() - t0).toFixed(3)
@@ -1742,6 +1749,10 @@ function bordDeLigne(fin: boolean): void {
  * comparaison que partout ailleurs dans ce module.
  */
 function surTouche(e: KeyboardEvent): void {
+  // La dernière touche vue (cf. le `focusin` de la liste des polices du
+  // compagnon) : deux affectations, avant toute sortie.
+  derniereTouche = e.key
+  derniereToucheT = e.timeStamp
   if (composition === null) return
   // UNE SAISIE garde tout ; un CONTRÔLE ne garde que ce qu'il consomme (A27,
   // cf. `toucheDuControle`). Échap n'est à aucun contrôle (V9, seconde garde) :
@@ -1842,6 +1853,9 @@ function fermerComposition(): void {
   }
   caretVisible = true
   memo = null
+  // La feuille Style se REFERME avec sa composition : chaque boîte s'ouvre sur
+  // le compagnon seul (« fermée par défaut », arbitrage du lead).
+  styleOuvert = false
   gfx.clear()
   /**
    * LE REPÈRE MEURT AVEC SA COMPOSITION (constat n°20, leçon n°49).
@@ -2261,8 +2275,9 @@ export function basculerTexte(): void {
     poserLeBloc()
     return
   }
+  // Plus de toast : le COMPAGNON, en haut au centre, porte la consigne tant que le
+  // mode est armé (un toast l'aurait doublée, puis serait parti).
   togglePopover('texte')
-  if (panneauOuvert) hote?.toast('Touchez le canevas pour placer le texte · contours uniquement')
 }
 
 // ──────────────────────────────── les commandes ──────────────────────────────
@@ -2487,6 +2502,7 @@ function majPanneau(): void {
   if (su !== null && su.checked !== etat.souligne) su.checked = etat.souligne
   const mj = champ('tx-majuscules')
   if (mj !== null && mj.checked !== etat.majuscules) mj.checked = etat.majuscules
+  majCompagnon()
   majNote()
 }
 
@@ -2538,6 +2554,29 @@ function majNote(): void {
   }
   const compte = document.getElementById('tx-compte')
   if (compte !== null) compte.textContent = compteCourt(mise)
+  // LE COMPAGNON lit la MÊME mise en page (aucune composition de plus par frappe) :
+  // son compteur, et l'ALERTE courte — un glyphe absent se dit pendant qu'on
+  // tape, feuille Style fermée ou non.
+  const cc = document.getElementById('tx-c-compte')
+  if (cc !== null) {
+    const t = compteCourt(mise)
+    if (cc.textContent !== t) {
+      cc.textContent = t
+      // sa largeur change (« 9 » → « 10 ») : le compagnon se re-mesure au
+      // prochain placement — une lecture de mise en page par frappe, pas par frame
+      compagnonTaille = null
+    }
+  }
+  const ca = document.getElementById('tx-c-alerte')
+  if (ca !== null) {
+    const a = composition === null ? null : ennuis(mise, true)
+    const t = a === null ? '' : `⚠ ${a}`
+    if (ca.textContent !== t) ca.textContent = t
+    if (ca.hidden !== (a === null)) {
+      ca.hidden = a === null
+      compagnonTaille = null
+    }
+  }
 }
 
 /**
@@ -2631,6 +2670,289 @@ function phrase(mise: Mise): readonly string[] {
   ]
 }
 
+// ─────────────────────────────── le compagnon ────────────────────────────────
+
+/**
+ * LE COMPAGNON DU TEXTE (étude UI 4 § 5.1, arbitrage (A) du lead) — la seule
+ * interface du mode à l'écran, la feuille Style (`#texte`) ne s'ouvrant qu'à la
+ * demande. Visible tant que le mode est ARMÉ (`panneauOuvert` : le popover
+ * `#texte` porte `ouvert`, même masqué) ; en haut au centre sans boîte, il SUIT
+ * la boîte en saisie (`placerCompagnon`, appelé par `dessinerTexte`).
+ *
+ * `styleOuvert` : la feuille Style ouverte (« Aa Style »). Faux à chaque boîte
+ * neuve, remis à faux par `fermerComposition` — la seule porte de sortie d'une
+ * composition (leçon n°49).
+ */
+let elCompagnon: HTMLElement | null = null
+let styleOuvert = false
+/** La taille du compagnon, relue au besoin (son contenu a changé, la fenêtre
+ * aussi) — jamais à chaque placement : un `offsetWidth` force la mise en page.
+ * `vw`/`vh` : la fenêtre de la mesure (une rotation la périme). `haut` : la voie
+ * haute (`--voie-haute`, posée par barre-etroite.ts — la sous-barre du téléphone
+ * l'abaisse), relue au même moment. */
+let compagnonTaille: { w: number; h: number; vw: number; vh: number; haut: number } | null = null
+/**
+ * LE HAUT DE LA FEUILLE STYLE, en px CSS de la fenêtre — EN CACHE. Le compagnon
+ * se pose au-dessus d'elle à chaque frame de pan, de zoom ou de clignement :
+ * lire son `getBoundingClientRect` là forçait une mise en page PAR FRAME (le HUD
+ * écrit le DOM entre deux). Relu à l'ouverture d'« Aa Style », par un
+ * `ResizeObserver` sur la feuille et au redimensionnement de la fenêtre — des
+ * moments d'interface, jamais le ticker.
+ */
+let feuilleHaut = Infinity
+/** Levier de BANC (contre-preuve des cas de focus C de banc:texte-compagnon) :
+ * vrai, les boutons du compagnon reprennent le focus au pointeur. */
+let sabotageFocusCompagnon = false
+/** La dernière pose écrite, pour n'écrire le `transform` qu'à un vrai déplacement. */
+let compagnonPose = ''
+/** La dernière touche et son instant (`surTouche`, en capture) : un focus rendu à
+ * la liste des polices sans touche de NAVIGATION dans l'instant (Entrée, Espace,
+ * Échap, Tab) vient du pointeur — une lettre tapée dans la boîte n'en est pas une. */
+let derniereTouche = ''
+let derniereToucheT = -Infinity
+/** Le haut utile par défaut : sous la barre du haut (44 px + 8 de jeu, la voie
+ * des popovers) — `--voie-haute` quand barre-etroite.ts la pose. */
+const COMPAGNON_HAUT = 52
+const COMPAGNON_MARGE = 8
+const COMPAGNON_ECART = 12
+
+function majCompagnon(): void {
+  const el = elCompagnon
+  if (el === null) return
+  // Une composition VIVANTE garde son compagnon même quand un autre popover
+  // (Couleurs, Calques) a pris la place de `#texte` : c'est sa seule sortie visible.
+  const voir = panneauOuvert || composition !== null
+  if (el.hidden === voir) {
+    // Masqué : ses bulles (ⓘ) partent avec lui — jamais d'infobulle orpheline.
+    if (!voir) fermerBulles(el)
+    el.hidden = !voir
+  }
+  const arme = composition === null
+  if (el.classList.contains('arme') !== arme) {
+    el.classList.toggle('arme', arme)
+    compagnonTaille = null
+  }
+  if (arme && compagnonPose !== '') {
+    el.style.transform = ''
+    compagnonPose = ''
+  }
+  // LA FEUILLE : montrée en saisie, Style ouvert ; masquée sinon — sans perdre
+  // `ouvert`, qui arme le mode.
+  if (elPanneau !== null) {
+    const masque = composition === null || !styleOuvert
+    if (elPanneau.classList.contains('tx-masque') !== masque) elPanneau.classList.toggle('tx-masque', masque)
+    if (elPanneau.classList.contains('tx-feuille') !== !arme) elPanneau.classList.toggle('tx-feuille', !arme)
+  }
+  bouton('tx-c-style')?.setAttribute('aria-pressed', String(styleOuvert))
+  for (const [id, a] of [
+    ['tx-c-al-gauche', 'gauche'],
+    ['tx-c-al-centre', 'centre'],
+    ['tx-c-al-droite', 'droite'],
+    ['tx-c-al-justifie', 'justifie'],
+  ] as Array<[string, Alignement]>) {
+    bouton(id)?.classList.toggle('actif', etat.alignement === a)
+  }
+  majSelectPolice()
+}
+
+/** La liste des polices du compagnon — reconstruite seulement quand la LISTE ou
+ * la famille active changent (même clef que `majListePolices`). */
+function majSelectPolice(): void {
+  const sel = document.getElementById('tx-c-police') as HTMLSelectElement | null
+  if (sel === null) return
+  const famille = policeCourante()?.famille ?? ''
+  const clef = polices.map((q) => q.cle).join('|') + '::' + famille
+  if (sel.dataset.clef === clef) return
+  sel.dataset.clef = clef
+  sel.textContent = ''
+  for (const f of familles()) {
+    const o = document.createElement('option')
+    o.value = f
+    o.textContent = f
+    if (f === famille) o.selected = true
+    sel.appendChild(o)
+  }
+  // Le `<select>` est remplacé à l'écran par sa rangée de menu (`menu-ui.ts`) :
+  // un repeuplement SANS événement doit lui être reflété, sinon elle reste vide.
+  refleterMenu(sel)
+  compagnonTaille = null
+}
+
+/**
+ * POSE LE COMPAGNON contre la boîte — `cadre` : ses quatre coins à l'écran
+ * (`dessinerTexte`), `null` si elle n'y est pas. AU-DESSUS (12 px), DESSOUS si
+ * la marge manque, et sinon du côté qui a le plus de place ; centré sur la boîte
+ * et gardé DANS l'écran (8 px). La feuille Style ouverte réduit le bas utile.
+ * N'écrit le `transform` qu'à un vrai déplacement.
+ */
+function placerCompagnon(cadre: number[] | null, cam: Camera): void {
+  const el = elCompagnon
+  if (el === null || el.hidden || composition === null) return
+  const W = cam.viewW
+  const H = cam.viewH
+  // Remesuré au BESOIN seulement : contenu changé (`null`) ou fenêtre changée.
+  if (compagnonTaille === null || compagnonTaille.vw !== W || compagnonTaille.vh !== H) {
+    const v = parseFloat(getComputedStyle(document.body).getPropertyValue('--voie-haute'))
+    compagnonTaille = { w: el.offsetWidth, h: el.offsetHeight, vw: W, vh: H, haut: Number.isFinite(v) && v > 0 ? v : COMPAGNON_HAUT }
+  }
+  const { w, h, haut: HAUT } = compagnonTaille
+  let bas = H - COMPAGNON_MARGE
+  // Un NOMBRE en cache, jamais une lecture de layout (cf. `feuilleHaut`).
+  if (styleOuvert && elPanneau !== null && !elPanneau.classList.contains('tx-masque')) {
+    bas = Math.min(bas, feuilleHaut - COMPAGNON_MARGE)
+  }
+  let x: number
+  let y: number
+  if (cadre === null) {
+    x = (W - w) / 2
+    y = HAUT
+  } else {
+    let x0 = Infinity
+    let x1 = -Infinity
+    let y0 = Infinity
+    let y1 = -Infinity
+    for (let i = 0; i < 4; i++) {
+      const cx = cadre[i * 2]!
+      const cy = cadre[i * 2 + 1]!
+      if (cx < x0) x0 = cx
+      if (cx > x1) x1 = cx
+      if (cy < y0) y0 = cy
+      if (cy > y1) y1 = cy
+    }
+    // Une boîte dont un coin n'est pas traçable (zoom profond extrême) : le centre
+    // n'a pas de sens, le compagnon attend en haut.
+    if (![x0, x1, y0, y1].every(Number.isFinite)) {
+      x = (W - w) / 2
+      y = HAUT
+    } else {
+      x = (x0 + x1) / 2 - w / 2
+      const dessus = y0 - COMPAGNON_ECART - h
+      const dessous = y1 + COMPAGNON_ECART
+      if (dessus >= HAUT) y = dessus
+      else if (dessous + h <= bas) y = dessous
+      // Ni l'un ni l'autre : le côté le plus vaste, tenu dans l'écran.
+      else y = y0 - HAUT >= bas - y1 ? HAUT : bas - h
+    }
+  }
+  x = Math.max(COMPAGNON_MARGE, Math.min(x, W - w - COMPAGNON_MARGE))
+  y = Math.max(HAUT, Math.min(y, bas - h))
+  const pose = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+  if (pose !== compagnonPose) {
+    el.style.transform = pose
+    compagnonPose = pose
+  }
+}
+
+/** Efface tout le texte de la boîte — la boîte reste, le curseur au début. */
+function effacerTout(): void {
+  const c = composition
+  if (c === null || c.texte === '') return
+  c.texte = ''
+  c.caret = 0
+  c.crenages.clear()
+  reveillerCaret()
+  majNote()
+  hote?.repeindre()
+}
+
+/** Un bouton du compagnon (il ne prend jamais le focus au pointeur, cf. la
+ * capture d'`installerCompagnon`) : le clavier (Tab) l'atteint toujours, et
+ * Entrée l'active. */
+function boutonCompagnon(id: string, action: () => void): void {
+  const b = bouton(id)
+  if (b === null) return
+  auBoutonUi(b, action)
+}
+
+function installerCompagnon(): void {
+  elCompagnon = document.getElementById('tx-compagnon')
+  if (elCompagnon === null) {
+    console.warn('[encre] Texte : compagnon absent du DOM')
+    return
+  }
+  // AUCUN BOUTON DU COMPAGNON NE PREND LE FOCUS — y compris la rangée de menu de la
+  // police, que `menu-ui.ts` crée après nous : un `pointerdown` empêché en CAPTURE
+  // sur le compagnon, pour tout bouton. Le clic suit ; le clavier reste à la boîte.
+  elCompagnon.addEventListener(
+    'pointerdown',
+    (ev) => {
+      if (sabotageFocusCompagnon) return
+      if (ev.target instanceof Element && ev.target.closest('button') !== null) ev.preventDefault()
+    },
+    true,
+  )
+  // « Quitter » : la sortie du mode ARMÉ (la composition a les siennes).
+  boutonCompagnon('tx-c-quitter', () => {
+    if (composition === null && panneauOuvert) basculerTexte()
+  })
+  boutonCompagnon('tx-c-style', () => {
+    if (composition === null) return
+    styleOuvert = !styleOuvert
+    majCompagnon()
+    // La feuille vient de s'ouvrir : UNE lecture, ici (un geste d'interface).
+    mesurerFeuille()
+    // la feuille change le bas utile : le compagnon se repose à la frame suivante
+    memo = null
+    hote?.repeindre()
+  })
+  boutonCompagnon('tx-c-effacer', () => effacerTout())
+  boutonCompagnon('tx-c-annuler', () => annulerTexte())
+  boutonCompagnon('tx-c-termine', () => poserLeBloc())
+  for (const [id, a] of [
+    ['tx-c-al-gauche', 'gauche'],
+    ['tx-c-al-centre', 'centre'],
+    ['tx-c-al-droite', 'droite'],
+    ['tx-c-al-justifie', 'justifie'],
+  ] as Array<[string, Alignement]>) {
+    boutonCompagnon(id, () => setAlignementTexte(a))
+  }
+  const sel = document.getElementById('tx-c-police') as HTMLSelectElement | null
+  if (sel !== null) {
+    sel.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+    sel.addEventListener('change', () => {
+      const p = policeCourante()
+      const q = polices.find((r) => r.famille === sel.value && r.style === (p?.style ?? 'Regular')) ??
+        polices.find((r) => r.famille === sel.value)
+      if (q) setPoliceTexte(q.cle)
+    })
+  }
+  /**
+   * OÙ VA LE CLAVIER QUAND LA LISTE DES POLICES SE REFERME. `menu-ui.ts` rend le
+   * focus à sa rangée à CHAQUE choix (même la police déjà en vigueur, qui n'émet
+   * pas de `change`) — le contrat des menus du projet (T3b), qu'un parcours AU
+   * CLAVIER doit garder (banc:prose). Un focus qui arrive sur cette rangée sans
+   * touche de navigation dans l'instant vient donc du pointeur (le posé, lui,
+   * n'en donne jamais — capture ci-dessus) : il est relâché, sinon la première
+   * touche le marquerait « au clavier » et l'Espace suivante rouvrirait la liste
+   * au lieu d'écrire dans la boîte (A27 : rien ne fuit pendant qu'on tape).
+   */
+  elCompagnon.addEventListener('focusin', (ev) => {
+    const t = ev.target
+    if (!(t instanceof HTMLElement) || t.id !== 'tx-c-police-menu') return
+    const auClavier =
+      (derniereTouche === 'Enter' || derniereTouche === ' ' || derniereTouche === 'Escape' || derniereTouche === 'Tab') &&
+      performance.now() - derniereToucheT < 400
+    if (!auClavier) t.blur()
+  })
+  // Le haut de la feuille Style, mis en cache (cf. `feuilleHaut`) : à chaque
+  // changement de sa taille (ouverture, contenu) et de la fenêtre.
+  if (elPanneau !== null && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => mesurerFeuille()).observe(elPanneau)
+  window.addEventListener('resize', () => mesurerFeuille())
+}
+
+/** Relit le haut de la feuille Style (cf. `feuilleHaut`) — aux seuls moments
+ * d'interface ; masquée, elle ne borne rien. Le compagnon se repose ensuite. */
+function mesurerFeuille(): void {
+  const p = elPanneau
+  const haut = p === null || p.classList.contains('tx-masque') ? Infinity : p.getBoundingClientRect().top
+  if (haut === feuilleHaut) return
+  feuilleHaut = haut
+  if (composition !== null) {
+    memo = null
+    hote?.repeindre()
+  }
+}
+
 export function installTexte(
   h: TexteHote,
   centreVue: () => { x: number; y: number; nd: number; zoom: number },
@@ -2642,6 +2964,7 @@ export function installTexte(
     console.warn('[encre] Texte : coquille absente du DOM')
     return
   }
+  installerCompagnon()
   // ACTIONS › AJOUTER › « Ajouter du texte » (TB) — la porte qu'était le
   // bouton T de la barre, et la MÊME fonction : elle n'ouvre pas de bloc, elle
   // arme (C.3, cf. `basculerTexte`). `auBoutonUi` : le posé ne monte pas aux
@@ -2839,6 +3162,9 @@ export function texteLecture(): {
 /** Les commandes, par le MÊME chemin que les boutons du panneau — un banc ne
  * doit jamais pouvoir prouver un chemin que l'utilisateur n'a pas. */
 export const texteBanc = {
+  saboterFocusCompagnon: (v: boolean): void => {
+    sabotageFocusCompagnon = v
+  },
   ouvrir: (x: number, y: number): void => ouvrirTexte({ x, y }),
   taper: (s: string): void => {
     for (const ch of s) inserer(ch)

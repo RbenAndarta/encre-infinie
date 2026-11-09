@@ -41,7 +41,7 @@ import { mkdirSync } from 'node:fs'
 
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { recharger, choisirOutil, obstacle } from './pilote.mjs'
-import { appuyerTexte } from './barre-pilote.mjs'
+import { appuyerTexte, ouvrirStyleTexte } from './barre-pilote.mjs'
 import {
   apparier,
   cheminsSvg,
@@ -768,6 +768,14 @@ await jouer(
       )
 
       // ── (c) + (d) la note et le compteur suivent la FRAPPE.
+      // ARBITRAGE (A) du lead (09/11) : la note et le compteur `#tx-compte` vivent
+      // dans la feuille Style, FERMÉE par défaut — on l'ouvre par « Aa Style » du
+      // compagnon, le geste de l'utilisateur, avant de lire. Le fait vérifié est le
+      // même (ce compteur-là, visible, suit la frappe) ; le compteur du compagnon a
+      // ses propres cas dans banc:texte-compagnon.
+      const styleVu = await ouvrirStyleTexte(page)
+      j.cas('prémisse · « Aa Style » a ouvert la feuille Style (la note et le compteur y vivent)',
+        'feuille visible', `visible ${styleVu}`, styleVu === true)
       await page.evaluate(() => {
         const E = window.__encre
         E.texteOps.touche('Backspace') // retirer le « A » du cas d'ancre
