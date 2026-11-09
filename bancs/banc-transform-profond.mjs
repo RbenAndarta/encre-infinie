@@ -78,6 +78,13 @@
  * et dans l'étage 2 : base 5082b01 202 OK · 1 KO (la découpe à ×10²⁰), correctif
  * A42 210 OK · 0 KO · 14 contre-preuves.
  *
+ * A105 (09/11) : la barre Sélection à deux étages (+31 px) atteint le BOUT de
+ * l'échelle des décors ancêtre — la prémisse « tout le chemin libre » tombait
+ * (179 OK · 5 KO) alors que la poignée était libre. Le glissé d'une poignée
+ * exige désormais sa poignée libre (`obstacleGlisse`) et l'ARRIVÉE est un
+ * oracle (la poignée tirée n'est pas couverte) : sur 42a793b, 214 OK · 3 KO
+ * (molette ×10¹², anciens) · 16 contre-preuves.
+ *
  * Le banc referme le chemin (Échap) après tout lasso — il le faisait contre le
  * plantage d'A52 (un chemin ouvert puis un zoom vers ×10¹⁸), corrigé depuis ;
  * la sortie reste la sienne.
@@ -394,6 +401,37 @@ async function planterDecor(page, cdp, j, nom, { etage, traits = ['T', 'C'] }) {
   return ids
 }
 
+/**
+ * LA PRÉMISSE D'UN GLISSÉ DE POIGNÉE (A105). Son DÉPART — la poignée — doit
+ * être libre ; le reste du chemin peut passer sous la barre de sélection : le
+ * posé sur la poignée CAPTURE le pointeur (`surface.setPointerCapture`, main.ts,
+ * avant `startXform`), si bien que tout le glissé va au canvas quoi qu'il
+ * survole ; `.geste` (posée par le ticker, une frame après) et le repli de
+ * l'anti-vol (U11) ne servent qu'à l'œil. Exiger tout le chemin libre AVANT le
+ * geste confondait une barre que la pointe va traverser avec une barre qui
+ * prend la pointe : à deux étages
+ * (ac60850, +31 px), la barre atteint le BOUT de l'échelle du décor ancêtre,
+ * pas sa poignée. Ce que la barre ne doit jamais faire — couvrir la poignée
+ * tirée — est mesuré APRÈS le geste, à son point d'arrivée.
+ */
+async function obstacleGlisse(page, pts) {
+  const depart = await obstacle(page, [pts[0]])
+  if (depart !== null) return depart
+  const k = Math.min(pts.length, 12)
+  const echantillon = []
+  for (let i = 0; i < k; i++) echantillon.push(pts[Math.round((i * (pts.length - 1)) / Math.max(1, k - 1))])
+  return page.evaluate((liste) => {
+    for (const [x, y] of liste) {
+      const el = document.elementFromPoint(x, y)
+      if (el === null) return `(${x}, ${y}) : hors fenêtre`
+      if (el.tagName !== 'CANVAS' && el.closest('#selection-bar') === null) {
+        return `(${x}, ${y}) : ${el.tagName}${el.id ? '#' + el.id : ''} couvre le canvas`
+      }
+    }
+    return null
+  }, echantillon.map(([x, y]) => [Math.round(x), Math.round(y)]))
+}
+
 /** Sélectionne un trait d'un TAP sur son encre (le tap vise par
  * `noeudsActifs()` et marche à tout palier). */
 async function tapSur(page, cdp, j, nom, id, p) {
@@ -555,13 +593,41 @@ async function jouerPalier(page, cdp, j, nom, { idT, idC, lasso, cout = false })
   if (!(await tapSur(page, cdp, j, `${nom} · échelle · prémisse`, idT, tap))) return
   const bout = lerp(att.nw, att.se, ECHELLE)
   const cheminEch = segment(att.se[0], att.se[1], bout[0], bout[1], 12, 0.5)
-  const geneEch = await obstacle(page, cheminEch)
+  const geneEch = await obstacleGlisse(page, cheminEch)
   if (geneEch !== null) {
-    cas(`${nom} · échelle — prémisse : le geste est sur le canvas`, 'aucun obstacle', geneEch, false)
+    cas(`${nom} · échelle — prémisse : la poignée est sur le canvas, le chemin aussi (ou sous la barre, qui s'efface au geste)`, 'aucun obstacle', geneEch, false)
     return
   }
   await geste(cdp, cheminEch)
   await dodo(page, 400)
+  // `elementFromPoint` ignore un élément en `pointer-events: none` : une barre
+  // restée `.geste` après le relâché couvrirait la poignée sans qu'il la voie.
+  const geneBout = await obstacle(page, [bout])
+  const gesteColle = await page.evaluate(() => document.getElementById('selection-bar').classList.contains('geste'))
+  cas(
+    `${nom} · échelle — la poignée tirée n'est pas couverte à l'arrivée (la barre lui cède la place, et n'est plus en geste)`,
+    'aucun obstacle · barre hors geste',
+    `${geneBout ?? 'aucun obstacle'} · ${gesteColle ? 'barre ENCORE en geste' : 'barre hors geste'}`,
+    geneBout === null && !gesteColle,
+  )
+  // Contre-preuve : la barre DÉPLIÉE de force (le temps d'une lecture, dans la
+  // même tâche — le ticker ne la voit pas) doit couvrir ce point quand il est
+  // dans sa bande ; sinon l'oracle ci-dessus ne verrait pas une barre qui ne
+  // se replie plus. Hors de la bande (×1, ×10⁶), rien à contre-prouver.
+  const forcee = await page.evaluate(([x, y]) => {
+    const b = document.getElementById('selection-bar')
+    const r0 = b.classList.contains('repliee')
+    b.classList.remove('repliee')
+    const r = b.getBoundingClientRect()
+    const dans = y >= r.top && y <= r.bottom && x >= r.left && x <= r.right
+    const el = document.elementFromPoint(x, y)
+    if (r0) b.classList.add('repliee')
+    return { dans, couvre: el !== null && el.closest('#selection-bar') !== null }
+  }, [Math.round(bout[0]), Math.round(bout[1])])
+  if (forcee.dans) {
+    j.cas(`${nom} · échelle — la barre dépliée de force COUVRE la poignée tirée (l'oracle d'arrivée la verrait)`, 'doit tomber : point libre',
+      JSON.stringify(forcee), !forcee.couvre, { contrePreuve: true })
+  }
   const gE = await geoDoc(page, idT)
   cas(
     `${nom} · échelle — le DOCUMENT a grandi de ×${ECHELLE}, sans tourner`,
