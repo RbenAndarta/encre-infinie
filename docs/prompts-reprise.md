@@ -1,5 +1,17 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-09 (~05:00) — FOCUS V1, régime économe : pointe vague10-theme = 325c871 ; 4180 = 325c871
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 09/11 05:00 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
+>
+> **Majeurs V1 traités depuis 00:15** : tri des constats (354bea1) ; A94/A87 (4813125) ; A39 décidé, pas d'allumage de la coupe exacte en V1, limite nommée (793541c) ; A50 clos, non reproductible (9881c56) ; A3 (ddad433) ; interface au vouvoiement (2684c86) ; A24 QuickShape petit cercle (63b2da2) ; A70 rétrogradé en mineur nommé (e6226b7) ; A44 2e moitié, opacité et fusion de calque justes en vue dense (1a46c31) ; A67 .encre hostile (325c871).
+>
+> **EN VOL (2 agents, worktrees)** :
+> - `colordrop` → barre Sélection à deux étages, décisions (a) Couper et Supprimer à l'étage 2, (b) ♡ = alias de « Zone… », (c) actions cachées sans sélection, (d) le commun sur une 3e rangée. Patch rendu sur 325c871 (`scratchpad/colordrop/barre-selection-2-etages-sur-325c871.patch` de la session 218b7e12), EN GARDE chez garde-colordrop.
+> - `t4` → barre Transformation à deux étages + popover Accrochage, décisions 1-6 (angle à l'étage 1, Recentrer gardé, 4 actions photo à l'étage 2, Libre | Uniforme | Distorsion avec Uniforme par défaut, pas de Warp, crans 15° = Magnétisme, guides = Accrochage, Distance remplace SNAP_BOITE_PX) + migration LS_MAGNET ; base 325c871.
+>
+> **Reste V1** : Galerie plein écran, Texte (création immédiate), écran Guides ; A55/A77 à mesurer en vrai Chrome ; passage de chaque outil en vrai Chrome (critère de propreté, `docs/atelier/inventaire-v1.md` § 6 bis), console propre ; dossier de gate des 10 minutes de Reda (arbitrages, limite A39, A70, mineurs). Constats de banc non ouverts : qs-modif (contre-preuve complaisante), primitives (empreinte non déterministe), petit-ecran (timeout « carte d'Ajustement » sous charge).
+
 > # ⚑ 2026-11-09 (~00:15) — FOCUS V1, ON ARRÊTE LES FRAIS (décision de Reda) : pointe vague10-theme = 147746f ; 4180 = 147746f
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 09/11 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
