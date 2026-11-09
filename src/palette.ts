@@ -2,6 +2,7 @@ import { auBoutonUi, fermerBulles, poserLectures } from './panneau-ui'
 import { installerMenu, refleterMenu } from './menu-ui'
 import { dansUnChamp } from './champs'
 import { studioGardeClavier } from './brushstudio'
+import { panneauPleinGardeClavier } from './panneaux'
 import { setCanvasClair } from './theme'
 import { annonceCouleurActive } from './prefs'
 /**
@@ -3759,8 +3760,9 @@ export function installPalette(
     // c'est la cible qui décide, un curseur `range` n'est pas une saisie.
     if (dansUnChamp(e)) return
     // Studio de brosse ouvert = modal (UI-2) : ni permutation ni pastille de
-    // palette derrière lui, où la couleur courante n'est pas visible.
-    if (studioGardeClavier()) return
+    // palette derrière lui, où la couleur courante n'est pas visible. Même chose
+    // sous la Galerie plein écran (`panneauPleinGardeClavier`).
+    if (studioGardeClavier() || panneauPleinGardeClavier()) return
     // `X` permute primaire et secondaire. Il vit dans CE gestionnaire, et c'est
     // ce qui le rend sûr : le filtre de modificateurs ci-dessus a déjà écarté
     // ⌘/Ctrl/⌥, donc le ⌘X qui coupe une sélection (main.ts) n'arrive jamais

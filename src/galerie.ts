@@ -111,6 +111,13 @@ export interface GalerieHote {
   toast(msg: string): void
   /** Fait place nette : un panneau plein ferme aussi les compagnons flottants. */
   fermerPopovers(): void
+  /**
+   * LE REFUS D'OUVERTURE, comme l'Aide (`aideRefusee`) : une composition de
+   * texte ou un ajustement en cours vivent SOUS la Galerie — le texte consomme
+   * les touches en capture (les lettres s'inséraient dans un bloc caché, Échap
+   * le posait sans qu'on le voie). Rend le message du refus, ou `null`.
+   */
+  refusOuverture(): string | null
 }
 
 const GAL_DB = 'encre-galerie'
@@ -148,6 +155,12 @@ let occupe = false
 /** Suppression armée (deux temps, doctrine des palettes de la vague 5) : la
  * carte dit « Confirmer », et rien ne part sur un clic distrait. */
 let supprArmee: string | null = null
+/** Le document dont le menu « ⋯ » est OUVERT (Galerie plein écran), ou `null`.
+ * Survit aux `rendre()` (un armement de suppression redessine la grille : le menu
+ * doit rester là pour montrer « Confirmer ») ; retombe à `null` sur CHAQUE sortie :
+ * ⋯ retapé, clic ailleurs dans la Galerie, Échap, une commande du menu, la
+ * fermeture de la Galerie. */
+let menuOuvert: string | null = null
 let supprTimer: ReturnType<typeof setTimeout> | null = null
 /**
  * A27b — CE QU'ON SAIT DE LA RÉSERVE DE SECOURS, en cache d'INTERFACE.
@@ -559,6 +572,22 @@ function depuis(ms: number): string {
   return `il y a ${j} jour${j > 1 ? 's' : ''}`
 }
 
+/** Referme le menu « ⋯ » ouvert SANS redessiner la grille : un `pointerdown`
+ * ailleurs qui reconstruirait les cartes détacherait la cible du clic qui suit
+ * (un tap sur un nom ne renommerait plus). Un armement de suppression tombe avec
+ * lui — le menu caché ne doit pas rouvrir sur « Confirmer » (le ⋯ suivant
+ * redessine de toute façon). */
+function fermerMenu(): boolean {
+  if (menuOuvert === null) return false
+  menuOuvert = null
+  desarmerSuppr(false)
+  for (const c of grilleEl?.querySelectorAll<HTMLElement>('.gal-carte.menu-ouvert') ?? []) {
+    c.classList.remove('menu-ouvert')
+    c.querySelector('.gal-plus')?.setAttribute('aria-expanded', 'false')
+  }
+  return true
+}
+
 function desarmerSuppr(redessiner = true): void {
   if (supprTimer !== null) clearTimeout(supprTimer)
   supprTimer = null
@@ -567,7 +596,17 @@ function desarmerSuppr(redessiner = true): void {
   if (redessiner) rendre()
 }
 
-export function closeGalerie(): boolean {
+/** La Galerie est-elle ouverte ? Le miroir, sans lecture du DOM — c'est la
+ * garde clavier du registre (`panneauPleinGardeClavier`). */
+export function galerieOuverte(): boolean {
+  return ouvert
+}
+
+/** `sortie` : l'utilisateur QUITTE la Galerie (Retour au dessin, Échap, clic
+ * dehors) — le focus revient alors au bouton Galerie. Faux quand un autre
+ * panneau lui fait place (Aide, Studio) ou qu'un document s'ouvre : le focus
+ * n'a pas à revenir sur un bouton que l'on n'a pas visé. */
+export function closeGalerie(sortie = false): boolean {
   if (!ouvert || el === null) return false
   /**
    * PENDANT UNE BASCULE, LE PANNEAU EST UN ÉCRAN, et c'est ce qui protège le
@@ -583,23 +622,40 @@ export function closeGalerie(): boolean {
    */
   if (occupe) return true
   fermerBulles(el)
+  // Le focus était DANS la Galerie (clavier) et l'on en SORT : il revient au
+  // bouton qui l'a ouverte, pas dans le vide d'un écran qui disparaît.
+  const focusDedans = sortie && el.contains(document.activeElement)
   ouvert = false
+  menuOuvert = null
   el.classList.remove('ouvert')
+  document.body.classList.remove('galerie-ouverte')
   btnGalerie?.classList.remove('actif')
   desarmerSuppr(false)
+  if (focusDedans) btnGalerie?.focus({ preventScroll: true })
   return true
 }
 
 export function toggleGalerie(): void {
   if (el === null || hote === null) return
   if (closeGalerie()) return
+  const refus = hote.refusOuverture()
+  if (refus !== null) {
+    hote.toast(refus)
+    return
+  }
   fermerPanneauxPleins()
   closeQuick()
   hote.fermerPopovers()
   ouvert = true
+  menuOuvert = null
   el.classList.add('ouvert')
+  // Le toast passe au-dessus d'elle (index.html, `body.galerie-ouverte #toast`).
+  document.body.classList.add('galerie-ouverte')
   btnGalerie?.classList.add('actif')
   rendre()
+  // Le focus ENTRE dans la Galerie (`tabindex="-1"` sur la coquille) : Tab y
+  // parcourt les vignettes, et rien de la barre cachée dessous ne le reçoit.
+  el.focus({ preventScroll: true })
   // La vignette du document courant se rafraîchit à l'OUVERTURE, jamais par
   // frame : c'est un moment de repos (pas de geste, panneau plein). Elle est
   // asynchrone du point de vue de l'affichage — la grille est déjà là, elle se
@@ -637,9 +693,11 @@ async function rafraichirCourant(): Promise<boolean> {
 function carte(e: DocEntree): HTMLElement {
   const c = document.createElement('div')
   c.className = 'gal-carte'
+  c.dataset.doc = e.id
   const estCourant = e.id === courantId
   if (estCourant) c.classList.add('courant')
   if (e.illisible !== undefined || e.alerte !== undefined) c.classList.add('abime')
+  if (menuOuvert === e.id) c.classList.add('menu-ouvert')
 
   const vig = document.createElement('div')
   vig.className = 'gal-vig'
@@ -656,19 +714,52 @@ function carte(e: DocEntree): HTMLElement {
     vide.textContent = 'pas d’aperçu'
     vig.appendChild(vide)
   }
-  // Taper la vignette ouvre, comme dans la galerie de Procreate. Le bouton
-  // « Ouvrir » reste : c'est lui qui NOMME le geste, et une cible cliquable qui
-  // ne se voit pas n'est pas une commande.
+  // Taper la vignette ouvre, comme dans la galerie de Procreate — et ⏎ ou Espace
+  // au clavier (la vignette prend le focus). « Ouvrir » reste NOMMÉ dans le menu
+  // « ⋯ » : une cible cliquable qui ne se voit pas n'est pas une commande.
   if (!estCourant && e.illisible === undefined) {
     vig.title = `Ouvrir « ${e.nom} »`
+    vig.tabIndex = 0
+    vig.setAttribute('role', 'button')
+    vig.setAttribute('aria-label', `Ouvrir « ${e.nom} »`)
     vig.addEventListener('click', () => void ouvrirDoc(e))
+    vig.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      void ouvrirDoc(e)
+    })
   }
   c.appendChild(vig)
+
+  // LE MENU « ⋯ » (étude UI 3 § 5) : les commandes d'un document, au lieu de trois
+  // boutons sous chaque carte. Il porte son état (`aria-expanded`, classe de la
+  // carte) et se referme par toutes les sorties (cf. `menuOuvert`).
+  const plus = document.createElement('button')
+  plus.className = 'gal-plus'
+  plus.textContent = '⋯'
+  plus.title = `Commandes de « ${e.nom} »`
+  plus.setAttribute('aria-label', `Commandes de « ${e.nom} »`)
+  plus.setAttribute('aria-haspopup', 'menu')
+  plus.setAttribute('aria-expanded', String(menuOuvert === e.id))
+  plus.disabled = occupe
+  plus.addEventListener('pointerdown', (ev) => ev.stopPropagation())
+  plus.addEventListener('click', () => {
+    desarmerSuppr(false)
+    menuOuvert = menuOuvert === e.id ? null : e.id
+    rendre()
+    // Ouvert : le focus va à la première commande (clavier) ; refermé : il reste
+    // sur ⋯, redessiné.
+    const carteNeuve = grilleEl?.querySelector<HTMLElement>(`.gal-carte[data-doc="${CSS.escape(e.id)}"]`)
+    const cible = menuOuvert === e.id ? carteNeuve?.querySelector<HTMLButtonElement>('.gal-boutons button:not(:disabled)') : carteNeuve?.querySelector<HTMLButtonElement>('.gal-plus')
+    cible?.focus({ preventScroll: true })
+  })
+  c.appendChild(plus)
 
   const nom = document.createElement('div')
   nom.className = 'gal-nom'
   nom.textContent = e.nom
-  nom.title = 'Double-clic pour renommer'
+  nom.title = 'Cliquer pour renommer'
   const renommer = (): void => {
     if (occupe) return
     const input = document.createElement('input')
@@ -693,15 +784,18 @@ function carte(e: DocEntree): HTMLElement {
     input.focus()
     input.select()
   }
-  nom.addEventListener('dblclick', renommer)
+  // Taper le NOM renomme, comme chez Procreate (le double-clic d'avant y mène aussi).
+  nom.addEventListener('click', renommer)
   c.appendChild(nom)
 
   const meta = document.createElement('div')
   meta.className = 'gal-meta'
   meta.title = `Modifié : ${jour(e.modifie)}`
+  // La date RELATIVE (« il y a 2 h », celle de la copie de secours) ; l'absolue
+  // reste au `title`.
   poserLectures(meta, [
     ...(estCourant ? [`Ouvert · ${hote?.traits() ?? 0} traits`] : []),
-    `Modifié : ${e.modifie === 0 ? '—' : new Date(e.modifie).toLocaleDateString('fr-FR', { year: '2-digit', month: '2-digit', day: '2-digit' })}`,
+    e.modifie === 0 ? 'Modifié : —' : `Modifié ${depuis(e.modifie)}`,
   ])
   c.appendChild(meta)
 
@@ -717,8 +811,11 @@ function carte(e: DocEntree): HTMLElement {
     c.appendChild(mal)
   }
 
+  // Les commandes du menu « ⋯ ». ⚠️ `.gal-boutons` et l'ORDRE (Supprimer en
+  // DERNIER) sont lus par banc:secours — ils restent.
   const boutons = document.createElement('div')
   boutons.className = 'gal-boutons'
+  boutons.setAttribute('role', 'menu')
   const bouton = (
     texteBouton: string,
     titre: string,
@@ -728,6 +825,7 @@ function carte(e: DocEntree): HTMLElement {
     const b = document.createElement('button')
     b.textContent = texteBouton
     b.title = titre
+    b.setAttribute('role', 'menuitem')
     b.disabled = !actif || occupe
     b.addEventListener('pointerdown', (ev) => ev.stopPropagation())
     b.addEventListener('click', action)
@@ -740,13 +838,25 @@ function carte(e: DocEntree): HTMLElement {
       ? 'Ce document est déjà ouvert'
       : 'Ouvrir ce document (le document courant est enregistré avant)',
     !estCourant && e.illisible === undefined,
-    () => void ouvrirDoc(e),
+    () => {
+      menuOuvert = null
+      void ouvrirDoc(e)
+    },
   )
+  bouton('Renommer', 'Renommer ce document', true, () => {
+    menuOuvert = null
+    rendre()
+    // le NOM de la carte redessinée passe en saisie, comme un tap sur le nom
+    grilleEl?.querySelector<HTMLElement>(`.gal-carte[data-doc="${CSS.escape(e.id)}"] .gal-nom`)?.click()
+  })
   bouton(
     'Dupliquer',
     'Créer une copie indépendante de ce document',
     e.illisible === undefined,
-    () => void dupliquerDoc(e),
+    () => {
+      menuOuvert = null
+      void dupliquerDoc(e)
+    },
   )
   const arme = supprArmee === e.id
   const sup = bouton(
@@ -760,6 +870,7 @@ function carte(e: DocEntree): HTMLElement {
     () => {
       if (supprArmee === e.id) {
         desarmerSuppr(false)
+        menuOuvert = null
         void supprimerDoc(e)
         return
       }
@@ -1454,7 +1565,7 @@ export function installGalerie(h: GalerieHote): void {
     console.warn('[encre] Galerie : coquille absente du DOM')
     return
   }
-  enregistrerPanneauPlein(closeGalerie)
+  enregistrerPanneauPlein(closeGalerie, galerieOuverte)
   btnGalerie.disabled = false
   btnGalerie.title = 'Galerie — vos documents (ouvrir, créer, dupliquer)'
   // Même câblage que les autres boutons de la barre haute : `stopPropagation`
@@ -1468,9 +1579,49 @@ export function installGalerie(h: GalerieHote): void {
   document.getElementById('gal-fermer')?.addEventListener('pointerdown', (ev) => {
     ev.stopPropagation()
     ev.preventDefault()
-    closeGalerie()
+    closeGalerie(true)
   })
   document.getElementById('gal-nouveau')?.addEventListener('click', () => void nouveauDoc())
+  // Un appui AILLEURS dans la Galerie referme le menu « ⋯ » ouvert (les boutons
+  // du menu et le ⋯ lui-même arrêtent leur `pointerdown`, ils n'arrivent pas ici).
+  el.addEventListener('pointerdown', () => {
+    fermerMenu()
+  })
+  /**
+   * LE CLAVIER DE LA GALERIE PLEIN ÉCRAN, en CAPTURE et seulement ouverte (une
+   * comparaison quand elle est fermée — c'est-à-dire pendant qu'on dessine) :
+   *  - Échap referme d'abord le menu « ⋯ » (le focus revient à son ⋯) ; le
+   *    second Échap, laissé passer, referme la Galerie : c'est la garde clavier
+   *    de main.ts (`panneauPleinGardeClavier`), AVANT le dégradé et tout mode
+   *    caché dessous. Ici, aucun `stopPropagation` hors de ce menu : Entrée et
+   *    Espace d'une vignette, l'Échap du renommage ont leurs propres écouteurs ;
+   *  - Tab tourne DANS la Galerie : elle couvre tout, rien de ce qui est dessous
+   *    ne doit recevoir le focus.
+   */
+  document.addEventListener(
+    'keydown',
+    (ev) => {
+      if (!ouvert || el === null) return
+      if (ev.key === 'Escape' && menuOuvert !== null) {
+        const id = menuOuvert
+        fermerMenu()
+        grilleEl?.querySelector<HTMLElement>(`.gal-carte[data-doc="${CSS.escape(id)}"] .gal-plus`)?.focus({ preventScroll: true })
+        ev.preventDefault()
+        ev.stopPropagation()
+        return
+      }
+      if (ev.key !== 'Tab') return
+      const cibles = [...el.querySelectorAll<HTMLElement>('button, input, [tabindex="0"]')].filter(
+        (x) => !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0,
+      )
+      if (cibles.length === 0) return
+      const i = cibles.indexOf(document.activeElement as HTMLElement)
+      const suivant = ev.shiftKey ? (i <= 0 ? cibles.length - 1 : i - 1) : i === -1 || i === cibles.length - 1 ? 0 : i + 1
+      ev.preventDefault()
+      cibles[suivant]!.focus()
+    },
+    true,
+  )
   /**
    * Clic DEHORS = fermer, et RIEN d'autre : en phase de CAPTURE, avec arrêt de
    * propagation, pour que ce clic-là ne dépose pas un trait sous le panneau
@@ -1490,7 +1641,7 @@ export function installGalerie(h: GalerieHote): void {
       if (el.contains(ev.target as Node)) return
       ev.stopPropagation()
       ev.preventDefault()
-      closeGalerie()
+      closeGalerie(true)
     },
     true,
   )

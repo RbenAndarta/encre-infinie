@@ -424,10 +424,13 @@ const CAS = [
     },
   },
   { nom: 'aide', racine: '#aide', entetes: 'h2, #aide-fermer', setup: (p) => p.keyboard.press('?') },
-  { nom: 'galerie', racine: '#galerie', entetes: '.gal-barre, .gal-note', seed: false, setup: async (p) => { await p.click('#btn-galerie'); await p.waitForTimeout(500) } },
+  // La Galerie est PLEIN ÉCRAN depuis le point 12 de l'étude UI 3 (comme le Studio) :
+  // son cadre est la fenêtre, sans la marge de 8 px des panneaux posés.
+  { nom: 'galerie', racine: '#galerie', plein: true, entetes: '.gal-barre, .gal-note', seed: false, setup: async (p) => { await p.click('#btn-galerie'); await p.waitForTimeout(500) } },
   {
     nom: 'galerie-16',
     racine: '#galerie',
+    plein: true,
     entetes: '.gal-barre, .gal-note',
     seed: false,
     asc: true,

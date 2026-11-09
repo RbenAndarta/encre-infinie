@@ -2959,6 +2959,13 @@
         color: var(--texte-doux);
         font-size: 11px;
       }
+      /* Galerie OUVERTE : le toast passe à 61, au-dessus d'elle (z 60). Elle
+         couvre tout l'écran, et ses refus et sa confirmation de suppression
+         passent par ce toast — à 50, ils s'affichaient DESSOUS, invisibles. Le
+         reste du temps il garde 50, sous `#opacite-o` et la barre du pot. */
+      body.galerie-ouverte #toast {
+        z-index: 61;
+      }
       #toast.visible {
         opacity: 1;
         transform: translateX(-50%) translateY(0);
@@ -6471,23 +6478,20 @@
          même gabarit que le Studio (fixe, centré, opaque, z-index 60), parce
          que l'exclusion mutuelle des trois repose sur ce gabarit commun.
          Coquille en dur, grille garnie par src/galerie.ts. ————— */
+      /* PLEIN ÉCRAN (étude UI 3 § 5, point 12) : la Galerie est un LIEU, comme
+         chez Procreate — elle couvre tout, barre du haut comprise (z 60 > 22),
+         et se quitte par sa sortie écrite (« Retour au dessin », Échap) ou en
+         ouvrant un document. Plus de bord ni d'ombre : il n'y a plus de dehors. */
       #galerie {
         position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        width: min(880px, calc(100vw - 32px));
-        max-height: calc(100vh - 96px);
+        inset: 0;
         /* CONSOLIDATION : le fond OPAQUE reste (une planche-contact se lit sur
            un fond neutre, pas à travers l'œuvre), mais le `backdrop-filter` s'en
            va : il floutait un arrière-plan que l'opacité cachait déjà. Un flou
            d'arrière-plan plein écran est le coût GPU le plus cher de la feuille,
            et celui-là ne rendait rien du tout. */
         background: var(--charbon-plein);
-        border: 1px solid var(--bord);
-        border-radius: var(--rayon);
         color: var(--texte);
-        box-shadow: 0 18px 54px var(--ombre-50);
         z-index: 60;
         display: none;
         flex-direction: column;
@@ -6496,26 +6500,45 @@
       #galerie.ouvert {
         display: flex;
       }
+      #galerie:focus {
+        outline: none;
+      }
+      /* L'EN-TÊTE de Procreate : le titre gras à gauche, les commandes en TEXTE à
+         droite, 64 px. */
       #galerie .gal-barre {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 12px;
-        border-bottom: 1px solid var(--separateur);
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        min-height: 64px;
+        box-sizing: border-box;
+        padding: 10px 32px;
         flex: none;
       }
       #galerie .gal-titre {
-        font-size: 1.0625rem;
-        font-weight: 600;
+        font-size: 1.75rem;
+        font-weight: 700;
       }
       #galerie .gal-titre span {
+        margin-left: 6px;
+        font-size: var(--t-note);
         color: var(--texte-doux);
         font-weight: 400;
       }
       #galerie .gal-barre-actions {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 4px;
+      }
+      #galerie .gal-barre-actions button {
+        background: transparent;
+        border: 0;
+        padding: 8px 10px;
+        font-size: 0.9375rem;
+      }
+      #galerie .gal-barre-actions button:hover:not(:disabled) {
+        background: var(--surface);
       }
       #galerie button {
         background: var(--surface);
@@ -6542,12 +6565,10 @@
         opacity: 0.4;
         cursor: default;
       }
+      /* La SORTIE se voit : le seul bouton plein de l'en-tête. */
       #galerie #gal-fermer {
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        font-size: 0.875rem;
-        line-height: 1;
+        background: var(--surface);
+        border: 1px solid var(--bord);
       }
       /* LIGNE DE SECOURS (tas 2, A27b) — sur le motif des alertes de la Galerie
          (`--abime-*`, comme `.gal-alerte`) : c'est le signal d'un accident, pas
@@ -6612,49 +6633,60 @@
       #galerie .gal-secours > button {
         flex: none;
       }
+      /* LA GRILLE AÉRÉE de Procreate : des VIGNETTES NUES, sans cadre ni carte. */
       #galerie .gal-grille {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 12px;
-        padding: 14px;
+        grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+        align-content: start;
+        gap: 36px 40px;
+        padding: 24px 32px;
         overflow: auto;
         flex: 1 1 auto;
       }
+      @media (max-width: 599.98px) {
+        #galerie .gal-barre {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        #galerie .gal-grille {
+          grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+          gap: 24px 16px;
+          padding: 16px;
+        }
+      }
       #galerie .gal-carte {
-        border: 1px solid var(--bord);
-        border-radius: var(--rayon);
-        padding: 8px;
-        background: var(--surface);
+        position: relative;
         display: flex;
         flex-direction: column;
-        gap: 5px;
-      }
-      /* Le document OUVERT se voit — c'est l'indicateur d'état de la règle UX
-         de Reda, et la carte le dit AUSSI en toutes lettres dans sa ligne de
-         méta (une couleur seule ne se lit pas si on ne sait pas ce qu'elle
-         signifie). */
-      #galerie .gal-carte.courant {
-        border-color: var(--accent);
-        box-shadow: inset 0 0 0 1px var(--accent);
-      }
-      #galerie .gal-carte.abime {
-        border-color: var(--abime-bord);
+        gap: 4px;
+        min-width: 0;
       }
       #galerie .gal-vig {
-        height: 108px;
-        border-radius: var(--rayon-petit);
+        aspect-ratio: 4 / 3;
+        border-radius: 4px;
         background: var(--surface-creuse);
+        box-shadow: 0 4px 14px var(--ombre-40);
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
+        margin-bottom: 6px;
+      }
+      #galerie .gal-vig:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      /* Une entrée ABÎMÉE garde son liseré (le signal d'un accident). */
+      #galerie .gal-carte.abime .gal-vig {
+        box-shadow: 0 0 0 2px var(--abime-bord), 0 4px 14px var(--ombre-40);
       }
       #galerie .gal-vig[title] {
         cursor: pointer;
       }
       #galerie .gal-vig img {
-        max-width: 100%;
-        max-height: 100%;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
         display: block;
       }
       #galerie .gal-sans-vig {
@@ -6662,11 +6694,51 @@
         color: var(--texte-doux);
       }
       #galerie .gal-nom {
-        font-size: 0.75rem;
+        font-size: 0.8125rem;
         font-weight: 600;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        cursor: text;
+      }
+      /* Le document OUVERT se voit — l'indicateur d'état de la règle UX de Reda :
+         un point d'accent devant son nom, et sa méta le dit en toutes lettres
+         (« Ouvert · N traits » — une couleur seule ne se lit pas). */
+      #galerie .gal-carte.courant .gal-nom::before {
+        content: '';
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        vertical-align: 1px;
+      }
+      /* LE MENU « ⋯ » d'une vignette — Ouvrir · Renommer · Dupliquer · Supprimer.
+         Le bouton se montre au survol et au clavier ; sur un écran tactile (pas de
+         survol), toujours. */
+      #galerie .gal-plus {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 1rem;
+        line-height: 1;
+        background: var(--charbon);
+        opacity: 0;
+      }
+      #galerie .gal-carte:hover .gal-plus,
+      #galerie .gal-plus:focus-visible,
+      #galerie .gal-carte.menu-ouvert .gal-plus {
+        opacity: 1;
+      }
+      @media (hover: none) {
+        #galerie .gal-plus {
+          opacity: 1;
+        }
       }
       #galerie .gal-carte input {
         background: var(--charbon);
@@ -6688,13 +6760,32 @@
         line-height: 1.35;
       }
       #galerie .gal-boutons {
+        display: none;
+        position: absolute;
+        top: 38px;
+        right: 6px;
+        z-index: 1;
+        min-width: 150px;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px;
+        background: var(--charbon-plein);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 8px 28px var(--ombre-35);
+      }
+      #galerie .gal-carte.menu-ouvert .gal-boutons {
         display: flex;
-        gap: 5px;
-        margin-top: 2px;
       }
       #galerie .gal-boutons button {
-        flex: 1 1 auto;
-        padding: 3px 4px;
+        text-align: left;
+        padding: 7px 10px;
+        font-size: var(--t-valeur);
+        background: transparent;
+        border-color: transparent;
+      }
+      #galerie .gal-boutons button:hover:not(:disabled) {
+        background: var(--surface);
       }
       /* L'ARMEMENT D'UN GESTE IRRÉVERSIBLE SE VOIT — sur les cartes comme sur la
          ligne de secours. Le second sélecteur n'est pas décoratif : le bouton
@@ -6707,12 +6798,19 @@
       }
       #galerie .gal-note {
         margin: 0;
-        padding: 8px 14px 12px;
+        /* aligné sur la grille (32 px au bureau, 16 au téléphone, juste après) */
+        padding: 8px 32px 12px;
         font-size: var(--t-note);
         line-height: 1.5;
         color: var(--texte-doux);
         border-top: 1px solid var(--separateur);
         flex: none;
+      }
+      @media (max-width: 599.98px) {
+        #galerie .gal-note {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
       }
       /* ————— QuickMenu radial (vague 4, tranche 10) —————
          Six secteurs sur un cercle, PLACÉS ICI et pas en JS : les angles sont
@@ -8710,6 +8808,7 @@
             <p>⌘Z / ⇧⌘Z, ou toucher à deux doigts pour annuler et à trois pour rétablir. Maintenir enchaîne la rafale. Les gestes tactiles demandent un écran tactile ou un trackpad ; leurs actions se règlent dans Préférences › Contrôles gestuels.</p>
           </section>
           <section id="aide-galerie" tabindex="-1"><h3>Galerie et sauvegarde</h3>
+            <p>La Galerie occupe tout l’écran. Touchez une vignette pour ouvrir son document, son nom pour le renommer ; le bouton ⋯ d’une vignette regroupe Ouvrir, Renommer, Dupliquer et Supprimer. « Retour au dessin » ou Échap ramène au document ouvert, marqué d’un point bleu.</p>
             <p>Exportez régulièrement une copie en .encre, même si le navigateur accepte le stockage persistant. Si le stockage n’est pas garanti, le navigateur peut effacer les documents pour libérer de la place. Un index indisponible laisse le document ouvert mais ne retient pas les changements du catalogue.</p>
             <p>« Modifié » est la dernière écriture disque connue de la Galerie, actualisée à l’ouverture du panneau et lors d’un changement de document. Une carte sans base ne peut pas être ouverte. Des cartes qui partagent leur base désignent le même dessin : supprimer l’une ne retire que sa ligne du catalogue.</p>
             <p>La dernière suppression est gardée dans le secours ; la suivante la remplace. Restaurer crée un nouveau document et garde la réserve. Jeter efface définitivement la réserve après confirmation. Son compteur inclut les enregistrements effacés qui sont purgés au chargement.</p>
@@ -8939,12 +9038,16 @@
     <!-- GALERIE (vague 7, T4) : le troisième panneau plein. Coquille en dur,
          grille garnie par src/galerie.ts. Quatre sorties, comme ses deux aînés :
          la croix, Échap, un clic dehors, et le second tap du bouton Galerie. -->
-    <div id="galerie" role="dialog" aria-modal="true" aria-label="Galerie des documents">
+    <!-- LA GALERIE PLEIN ÉCRAN (étude UI 3 § 5, point 12) : un LIEU, comme chez
+         Procreate, et plus une modale posée sur le dessin. Sa sortie est ÉCRITE
+         (« Retour au dessin », Échap) : un écran plein sans sortie nommée serait
+         un état sans indicateur (règle UX de Reda). -->
+    <div id="galerie" role="dialog" aria-modal="true" aria-label="Galerie des documents" tabindex="-1">
       <div class="gal-barre">
-        <div class="gal-titre">Galerie — <span id="gal-compte"></span></div>
+        <div class="gal-titre">Galerie <span id="gal-compte"></span></div>
         <div class="gal-barre-actions">
           <button id="gal-nouveau" title="Créer un canvas vide et l'ouvrir">＋ Nouveau canvas</button>
-          <button id="gal-fermer" title="Fermer (Échap)">×</button>
+          <button id="gal-fermer" title="Revenir au document ouvert (Échap)">Retour au dessin</button>
         </div>
       </div>
       <!-- COPIE DE SECOURS (tas 2, A27b) : garnie par src/galerie.ts, et MASQUÉE

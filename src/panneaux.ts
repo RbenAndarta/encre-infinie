@@ -27,13 +27,36 @@
 /** Fermetures inscrites, dans l'ordre d'installation. Trois entrées, jamais
  * parcourues dans une frame : la liste est lue par Échap et par l'ouverture
  * d'un panneau, deux gestes d'interface. */
-const pleins: Array<() => boolean> = []
+const pleins: Array<(sortie: boolean) => boolean> = []
+/** Les panneaux pleins MODAUX au clavier (la Galerie) : ouverts, le clavier du
+ * dessin caché dessous ne doit plus rien recevoir. Lue à chaque touche, jamais
+ * par frame. */
+const gardesClavier: Array<() => boolean> = []
 
 /** Inscrit un panneau plein. Sa fonction doit être IDEMPOTENTE et rendre faux
  * quand il n'y avait rien à fermer — c'est ce booléen qui dit à Échap que la
- * touche a été consommée et qu'elle ne doit pas, en plus, désélectionner. */
-export function enregistrerPanneauPlein(fermer: () => boolean): void {
+ * touche a été consommée et qu'elle ne doit pas, en plus, désélectionner.
+ * `sortie` est vrai quand c'est l'UTILISATEUR qui quitte le panneau (Échap),
+ * faux quand un autre panneau lui fait place : seule la première rend le focus
+ * au bouton d'ouverture.
+ *
+ * `gardeClavier`, s'il est donné, dit si le panneau est ouvert et MODAL : le
+ * Studio a sa propre garde (`studioGardeClavier`, avec son levier de banc),
+ * l'Aide n'en a pas (elle se lit par-dessus le dessin et se referme à `?`). */
+export function enregistrerPanneauPlein(fermer: (sortie: boolean) => boolean, gardeClavier?: () => boolean): void {
   pleins.push(fermer)
+  if (gardeClavier !== undefined) gardesClavier.push(gardeClavier)
+}
+
+/**
+ * Un panneau plein modal est-il ouvert ? Même contrat que `studioGardeClavier`,
+ * et branchée aux MÊMES trois endroits (main.ts, tools.ts, palette.ts) : Suppr,
+ * ⌘Z, les lettres d'outil, la palette, et Échap qui tomberait sur un mode caché
+ * (le dégradé) n'atteignent plus le dessin qu'on ne voit pas.
+ */
+export function panneauPleinGardeClavier(): boolean {
+  for (const g of gardesClavier) if (g()) return true
+  return false
 }
 
 /**
@@ -42,13 +65,13 @@ export function enregistrerPanneauPlein(fermer: () => boolean): void {
  *  - « je m'ouvre, faites place » : l'appelant s'est déjà ouvert ou n'est pas
  *    encore ouvert, donc sa propre fermeture est un no-op — inutile de
  *    s'exclure de la liste, et une exception de moins à tenir juste ;
- *  - Échap : rend VRAI si quelque chose s'est fermé.
+ *  - Échap (`sortie` vrai) : rend VRAI si quelque chose s'est fermé.
  *
  * Ferme TOUT plutôt que le premier trouvé : si l'exclusion venait à être rompue
  * par un chemin futur, Échap ne laisserait pas un panneau vivant derrière lui.
  */
-export function fermerPanneauxPleins(): boolean {
+export function fermerPanneauxPleins(sortie = false): boolean {
   let ferme = false
-  for (const f of pleins) if (f()) ferme = true
+  for (const f of pleins) if (f(sortie)) ferme = true
   return ferme
 }

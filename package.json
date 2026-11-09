@@ -196,6 +196,7 @@
     "banc:image-document": "node bancs/banc-image-document.mjs",
     "banc:image-rendu": "node bancs/banc-image-rendu.mjs",
     "banc:galerie-verrou": "node bancs/banc-galerie-verrou.mjs",
+    "banc:galerie-plein-ecran": "node bancs/banc-galerie-plein-ecran.mjs",
     "banc:image-residence": "node bancs/banc-image-residence.mjs",
     "banc:image-geste": "node bancs/banc-image-geste.mjs",
     "banc:image-transform": "node bancs/banc-image-transform.mjs",

@@ -427,7 +427,7 @@ import {
 import { ACCENT_GPU, apparenceCourante, apparenceGeneration, apparenceSelfTest } from './theme'
 import { gestesSelfTest, tapVers } from './gestes'
 import { fermerMenuStudio, installStudio, isCourbeDragging, saboterGardeClavier, studioGardeClavier, toggleStudio } from './brushstudio'
-import { fermerPanneauxPleins } from './panneaux'
+import { fermerPanneauxPleins, panneauPleinGardeClavier } from './panneaux'
 import { sondePlacement } from './placement'
 import { fermerSousBarre, installerBarreEtroite, sondeBarre, sousBarreOuverte } from './barre-etroite'
 import { notationExposant, texteEchelle } from './echelle'
@@ -38298,6 +38298,13 @@ if (persist.enabled) {
     traits: () => strokes.filter((s) => !s.deleted).length,
     toast,
     fermerPopovers: () => togglePopover(null, false),
+    // Même porte que l'Aide (`aideRefusee`), posée sur l'ÉTAT (leçon 209).
+    refusOuverture: () =>
+      texteActif()
+        ? 'Terminez votre bloc de texte (Terminé ou Échap) avant d’ouvrir la Galerie'
+        : ajustActif()
+          ? 'Appliquez ou annulez le réglage avant d’ouvrir la Galerie'
+          : null,
   })
 } else {
   galerieIndisponible(
@@ -41435,6 +41442,16 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
+  // Échap sous la GALERIE plein écran la ferme, et rien d'autre — AVANT le pot
+  // de peinture en attente de son Worker et le vol entre repères, qui vivent
+  // DESSOUS : c'est elle qu'on voit, c'est elle que la touche quitte (il en
+  // fallait deux). Le remplissage et le vol continuent, visibles ; l'Échap
+  // suivant les arrête. Le reste du clavier : la garde plus bas.
+  if (e.key === 'Escape' && panneauPleinGardeClavier()) {
+    e.preventDefault()
+    fermerPanneauxPleins(true)
+    return
+  }
   /**
    * LE POT DE PEINTURE (T4) — Échap ANNULE le dépôt, pendant le glisser comme
    * pendant le calcul de la zone (spec § 1.2 et § 1.9). Pendant le GLISSER, le
@@ -41474,14 +41491,20 @@ window.addEventListener('keydown', (e) => {
    * n'ont jamais eu besoin de ce gestionnaire (nav du Studio, comportement
    * natif, `boutonAuClavier` en capture). Les outils au clavier ont la même
    * garde dans `tools.ts`.
+   *
+   * LA GALERIE PLEIN ÉCRAN a la même garde (`panneauPleinGardeClavier`) : sans
+   * elle, ⌫ effaçait la sélection du canvas caché, ⌘Z annulait un pas
+   * invisible, et Échap tombait d'abord sur le dégradé (il en fallait deux ou
+   * trois pour sortir). Son menu « ⋯ » prend Échap avant nous (galerie.ts, en
+   * capture) ; le second Échap arrive ici.
    */
-  if (studioGardeClavier()) {
+  if (studioGardeClavier() || panneauPleinGardeClavier()) {
     // Échap est DÉTERMINISTE sous la modale : le menu du bloc s'il est ouvert,
-    // sinon le Studio (« Terminé ») — jamais un état caché derrière lui
-    // (ajustement, région, plein écran : garde UI-2).
+    // sinon le panneau (« Terminé », « Retour au dessin ») — jamais un état
+    // caché derrière lui (ajustement, région, plein écran, dégradé : UI-2).
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (!fermerMenuStudio()) fermerPanneauxPleins()
+      if (!fermerMenuStudio()) fermerPanneauxPleins(true)
       return
     }
     if (!dansUnChamp(e)) return

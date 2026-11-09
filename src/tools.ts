@@ -13,6 +13,7 @@ import {
   type BrosseDef,
 } from './bibliotheque'
 import { ouvrirStudioSur, peindreGeometrie, studioGardeClavier, toggleStudio } from './brushstudio'
+import { panneauPleinGardeClavier } from './panneaux'
 import {
   ecrireFichierBrosses,
   EXT_BROSSE,
@@ -2565,8 +2566,9 @@ export class Tools {
       if (!kind) return
       // Le Studio de brosse est MODAL (UI-2) : il édite la brosse de son
       // ouverture, une touche ne lui en substitue pas une autre sous la main.
-      // Même garde que le gestionnaire de `main.ts` (`studioGardeClavier`).
-      if (studioGardeClavier()) return
+      // Même garde que le gestionnaire de `main.ts` (`studioGardeClavier`), et
+      // celle de la Galerie plein écran, qui cache l'outil qu'on changerait.
+      if (studioGardeClavier() || panneauPleinGardeClavier()) return
       // Verrou de geste (4.2) : ces touches étaient le dernier point d'entrée à
       // muter l'outil — donc la sélection, via `clearSelection` — sans le
       // porter. Même refus que ⌘Z et la barre de sélection.
