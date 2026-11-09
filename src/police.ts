@@ -695,7 +695,7 @@ export function lirePolice(octets: ArrayBuffer, prefixe: string): Police[] | Ref
   if (sig === TAG_WOFF || sig === TAG_WOF2) {
     return {
       erreur:
-        'fonte WOFF/WOFF2 (compressée) — non lue. Convertis-la en `.ttf`, ou dépose la version d’origine : la décompression est un second décodeur.',
+        'fonte WOFF/WOFF2 (compressée) — non lue. Convertissez-la en `.ttf`, ou déposez la version d’origine : la décompression est un second décodeur.',
     }
   }
   const bases: number[] = []

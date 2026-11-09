@@ -420,7 +420,7 @@ await jouer('MENU DE LOT, FUSION DE LOT, APLATIR (bloc 7, Calques T6)', async (j
       const e = ecart(avant, await capture(page, cdp))
       j.cas('(C) [T, M, S écrêté sur M] : refus qui nomme S, sa base et le geste ; ni document, ni sélection, ni rendu ne bougent', 'identique · 2 secondaires · « écrêté sur » + « Retire l’écrêtage » (jamais « fusionne d’abord », A62) · strict',
         { identique: memeDoc(docAvant, docApres), sec: docApres.secondaires.length, rendu: fmt(e), toast },
-        memeDoc(docAvant, docApres) && docApres.secondaires.length === 2 && /écrêté sur « Calque 3 »/.test(toast) && /Retire l’écrêtage de « Calque 4 »/.test(toast) && !/Fusionne d’abord/.test(toast) && strict(e))
+        memeDoc(docAvant, docApres) && docApres.secondaires.length === 2 && /écrêté sur « Calque 3 »/.test(toast) && /Retirez l’écrêtage de « Calque 4 »/.test(toast) && !/Fusionne d’abord/.test(toast) && strict(e))
       j.cas('(C) prémisse de la sonde : avant, le point est BLEU (S y est écrêté par M, absent là)', 'pas vert', vert(avant), !vert(avant).vert)
       // CONTRE-PREUVE : le débord que la garde empêche, produit sans fusion — S
       // glissé juste au-dessus de T, sa base devient T. La sonde doit virer au

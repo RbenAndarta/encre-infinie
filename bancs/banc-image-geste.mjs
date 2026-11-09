@@ -384,8 +384,8 @@ async function phaseRefus(j, page, tag) {
   await relacher(s, 380, 620, 'mouse')
   await frame(page, 3)
   const e2 = await etat(page)
-  j.cas(`${tag} · H · pendant un tracé, l'insertion est refusée et le dit`, '« Termine le geste » · 0 image', { toast: t2, images: e2.images.length - e0.images.length },
-    /Termine le geste/.test(t2) && e2.images.length === e0.images.length)
+  j.cas(`${tag} · H · pendant un tracé, l'insertion est refusée et le dit`, '« Terminez le geste » · 0 image', { toast: t2, images: e2.images.length - e0.images.length },
+    /Terminez le geste/.test(t2) && e2.images.length === e0.images.length)
   await page.keyboard.press('Meta+z') // le trait du refus
   await frame(page, 3)
 }

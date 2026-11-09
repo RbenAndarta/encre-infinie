@@ -207,7 +207,7 @@ async function texturePour(f: File): Promise<{ tex: Texture; w: number; h: numbe
 export async function chargerReference(f: File): Promise<{ ok: boolean; refus: string | null }> {
   if (hote === null) return { ok: false, refus: 'non installé' }
   if (hote.gesteActif()) {
-    const m = "Termine le geste avant d'importer une référence"
+    const m = "Terminez le geste avant d'importer une référence"
     hote.toast(m)
     return { ok: false, refus: m }
   }
@@ -290,7 +290,7 @@ export function fermerAjustement(): boolean {
 export function ouvrirAjustement(): void {
   if (sprite === null || rect === null || hote === null || elAjust === null) return
   if (hote.gesteActif()) {
-    hote.toast("Termine le geste avant d'ajuster la référence")
+    hote.toast("Terminez le geste avant d'ajuster la référence")
     return
   }
   ajuste = true

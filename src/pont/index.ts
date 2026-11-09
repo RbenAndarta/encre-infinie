@@ -220,7 +220,7 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
         return
       }
       if (m.v !== PONT_VERSION) {
-        renoncer(`Le serveur parle une autre version du protocole du pont (${m.v}) — mets à jour l’un des deux`)
+        renoncer(`Le serveur parle une autre version du protocole du pont (${m.v}) — mettez à jour l’un des deux`)
         fermerSocket(PONT_FERMETURE.protocole, 'version inconnue')
         return
       }
@@ -325,12 +325,12 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
        */
       if (ev.code === PONT_FERMETURE.jetonInvalide) {
         vivant = false
-        o.dire('Jeton refusé par le serveur — rouvre le lien d’appairage')
+        o.dire('Jeton refusé par le serveur — rouvrez le lien d’appairage')
         return
       }
       if (ev.code === PONT_FERMETURE.ongletDejaConnecte) {
         vivant = false
-        o.dire('Un autre onglet pilote déjà ce document — ferme-le, ou coupe son pilotage')
+        o.dire('Un autre onglet pilote déjà ce document — fermez-le, ou coupez son pilotage')
         return
       }
       if (ev.code === PONT_FERMETURE.coupeParUtilisateur) {
@@ -352,11 +352,11 @@ export function installerPont(api: EncreApi, o: OptionsPont): Pont {
        * peuvent l'appeler sans doubler le toast.
        */
       if (ev.code === PONT_FERMETURE.protocole) {
-        renoncer('Le pont parle un protocole incompatible avec le serveur — relance l’application, ou le serveur d’agent')
+        renoncer('Le pont parle un protocole incompatible avec le serveur — relancez l’application, ou le serveur d’agent')
         return
       }
       if (ev.code === PONT_FERMETURE.messageTropGros) {
-        renoncer('Un message du pilotage dépassait le plafond de 16 Mio — pilotage interrompu ; demande plus petit')
+        renoncer('Un message du pilotage dépassait le plafond de 16 Mio — pilotage interrompu ; demandez plus petit')
         return
       }
       /**

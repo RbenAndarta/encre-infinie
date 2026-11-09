@@ -3081,7 +3081,7 @@ export class Tools {
           ? 'Pas encore de grain sur un trait doux : il viendra en modulant sa COUVERTURE (le dessous se verra à travers).'
           : s.opacity >= 1
             ? ''
-            : 'Le grain ne s’applique qu’à l’encre OPAQUE — remonte l’opacité de la brosse à 100 %.'
+            : 'Le grain ne s’applique qu’à l’encre OPAQUE — remontez l’opacité de la brosse à 100 %.'
     f.grain.raisonCourte =
       s === null || kind === 'eraser'
         ? ''
@@ -3089,7 +3089,7 @@ export class Tools {
           ? 'Pas encore de grain sur un trait doux'
           : s.opacity >= 1
             ? ''
-            : 'Encre opaque seulement — remonte l’opacité à 100 %'
+            : 'Encre opaque seulement — remontez l’opacité à 100 %'
     f.durete.min = DURETE_DEF.min
     f.durete.max = DURETE_DEF.max
     f.durete.step = DURETE_DEF.step
@@ -4785,16 +4785,16 @@ export class Tools {
       const expF = this.rangeeMenu(corps, brosse ? `Partager la famille « ${nomF} »` : 'Partager la famille', partager('famille'))
       expF.disabled = nF === 0
       expF.title = !brosse
-        ? 'Choisis une brosse : sa famille sera partagée'
+        ? 'Choisissez une brosse : sa famille sera partagée'
         : nF === 0
-          ? `Aucune brosse perso dans « ${nomF} » — duplique une brosse pour en créer une`
+          ? `Aucune brosse perso dans « ${nomF} » — dupliquez une brosse pour en créer une`
           : `Les ${nF} brosse(s) perso de « ${nomF} », dans un fichier ${EXT_BROSSES}`
       const nT = this.persoAExporter('toutes').length
       const expT = this.rangeeMenu(corps, 'Partager mes brosses', partager('toutes'))
       expT.disabled = nT === 0
       expT.title = nT === 0
-        ? 'Aucune brosse perso à partager — duplique une brosse pour en créer une'
-        : `Tes ${nT} brosse(s) perso, dans un fichier ${EXT_BROSSES}`
+        ? 'Aucune brosse perso à partager — dupliquez une brosse pour en créer une'
+        : `Vos ${nT} brosse(s) perso, dans un fichier ${EXT_BROSSES}`
       m.appendChild(corps)
       m.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
       return
@@ -6198,7 +6198,7 @@ export class Tools {
     let nom: string
     let famille: string | null = null
     if (portee === 'brosse') {
-      if (!this.isBrush()) return non('Choisis une brosse à exporter : la gomme et les outils de sélection ne s’exportent pas')
+      if (!this.isBrush()) return non('Choisissez une brosse à exporter : la gomme et les outils de sélection ne s’exportent pas')
       const d = this.definitionExportee(this.tool as IdBrosse)
       if (d === null) return non('Cette brosse ne peut pas être exportée')
       defs = [d]
@@ -6209,8 +6209,8 @@ export class Tools {
       const ids = this.persoAExporter(portee)
       if (ids.length === 0) {
         return non(portee === 'famille'
-          ? 'Aucune brosse perso dans cette famille — duplique une brosse pour en créer une'
-          : 'Aucune brosse perso à exporter — duplique une brosse pour en créer une')
+          ? 'Aucune brosse perso dans cette famille — dupliquez une brosse pour en créer une'
+          : 'Aucune brosse perso à exporter — dupliquez une brosse pour en créer une')
       }
       defs = ids.map((id) => structuredClone(this.perso.get(id)!))
       if (portee === 'famille') {
@@ -6401,7 +6401,7 @@ export class Tools {
     const memes = [...this.perso.values()].filter((d) => d.nom === n)
     if (memes.length === 1) return memes[0]!.id
     if (memes.length > 1) {
-      return { refus: `« ${n} » est ambiguë : ${memes.length} brosses perso portent ce nom — désigne-la par son identifiant (${memes.map((d) => d.id).join(', ')})` }
+      return { refus: `« ${n} » est ambiguë : ${memes.length} brosses perso portent ce nom — désignez-la par son identifiant (${memes.map((d) => d.id).join(', ')})` }
     }
     const persos = [...this.perso.values()].map((d) => `« ${d.nom} »`)
     return {

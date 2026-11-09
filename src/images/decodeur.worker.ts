@@ -217,7 +217,7 @@ async function analyser(id: number, blob: Blob, formeLibre = false): Promise<Rep
     bm = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' })
   } catch {
     const fmt = type.slice(6).toUpperCase()
-    return { id, ok: false, raison: `ce navigateur ne sait pas lire ce ${fmt} — exporte-la en JPEG ou PNG` }
+    return { id, ok: false, raison: `ce navigateur ne sait pas lire ce ${fmt} — exportez-la en JPEG ou PNG` }
   }
   let vig: ImageBitmap | null = null
   try {

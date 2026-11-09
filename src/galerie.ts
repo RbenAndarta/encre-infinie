@@ -515,7 +515,7 @@ function supprimerBase(
       // adverse se fermera. Mais on ne peut pas l'AFFIRMER maintenant.
       rendre({
         ok: false,
-        erreur: 'une autre fenêtre garde ce document ouvert — ferme-la puis réessaie',
+        erreur: 'une autre fenêtre garde ce document ouvert — fermez-la puis réessayez',
       })
     }
     setTimeout(
@@ -752,7 +752,7 @@ function carte(e: DocEntree): HTMLElement {
   const sup = bouton(
     arme ? 'Confirmer' : 'Supprimer',
     estCourant
-      ? "Impossible : c'est le document ouvert — ouvre un autre document d'abord"
+      ? "Impossible : c'est le document ouvert — ouvrez un autre document d'abord"
       : arme
         ? 'Un second clic supprime définitivement ce document'
         : 'Supprimer ce document — un second clic confirmera',
@@ -766,7 +766,7 @@ function carte(e: DocEntree): HTMLElement {
       desarmerSuppr(false)
       supprArmee = e.id
       supprTimer = setTimeout(() => desarmerSuppr(), 4000)
-      hote?.toast(`Supprimer « ${e.nom} » définitivement ? Clique « Confirmer »`)
+      hote?.toast(`Supprimer « ${e.nom} » définitivement ? Cliquez « Confirmer »`)
       rendre()
     },
   )
@@ -894,7 +894,7 @@ function rendreSecours(): void {
       desarmerSuppr(false)
       supprArmee = CLEF_JET
       supprTimer = setTimeout(() => desarmerSuppr(), 4000)
-      hote?.toast(`Jeter la copie de secours de « ${c.nom} » ? Clique « Confirmer » — elle sera perdue`)
+      hote?.toast(`Jeter la copie de secours de « ${c.nom} » ? Cliquez « Confirmer » — elle sera perdue`)
       rendre()
     },
   )
@@ -913,7 +913,7 @@ function rendre(): void {
   compteEl.textContent = occupe
     ? 'changement de document…'
     : `${entrees.length} document${entrees.length > 1 ? 's' : ''}`
-  const lignes = ['Exporte régulièrement une copie en .encre.']
+  const lignes = ['Exportez régulièrement une copie en .encre.']
   if (!indexVivant) {
     lignes.push('⚠ Index de Galerie indisponible', '⚠ Changements du catalogue non enregistrés')
   }
@@ -938,7 +938,7 @@ function refuse(quoi: string): boolean {
     return true
   }
   if (hote.gesteActif()) {
-    hote.toast(`Termine le geste avant de ${quoi}`)
+    hote.toast(`Terminez le geste avant de ${quoi}`)
     return true
   }
   if (!indexVivant) {
@@ -986,7 +986,7 @@ async function basculer(base: string, cible: DocEntree | null, quoi: string): Pr
       await h.copieSecurite()
     } catch (err) {
       h.toast(
-        `La copie de sécurité a échoué — ${quoi} annulé, ton document est intact (${err instanceof Error ? err.message : String(err)})`,
+        `La copie de sécurité a échoué — ${quoi} annulé, votre document est intact (${err instanceof Error ? err.message : String(err)})`,
       )
       return false
     }
@@ -995,7 +995,7 @@ async function basculer(base: string, cible: DocEntree | null, quoi: string): Pr
     //      précédente, donc on n'a jamais un moteur sans base.
     const bilan = await h.changerBase(base)
     if (!bilan.ok) {
-      h.toast(`Ouverture impossible — ${bilan.erreur ?? 'raison inconnue'}. Tu es resté sur ton document.`)
+      h.toast(`Ouverture impossible — ${bilan.erreur ?? 'raison inconnue'}. Vous êtes resté sur votre document.`)
       return false
     }
     // 6. L'index suit seulement MAINTENANT : il ne doit jamais désigner comme
@@ -1198,7 +1198,7 @@ async function detruireDoc(e: DocEntree): Promise<void> {
           // l'utilisateur avec un document qu'il ne peut plus supprimer.
           hote?.toast(
             `Suppression annulée — la copie de secours a échoué (${err instanceof Error ? err.message : String(err)})` +
-              ` — jette la copie déjà en réserve (ligne « Copie de secours », en haut) pour faire de la place`,
+              ` — jetez la copie déjà en réserve (ligne « Copie de secours », en haut) pour faire de la place`,
           )
           return
         }
@@ -1266,7 +1266,7 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
     return
   }
   if (e.id === courantId) {
-    hote?.toast(`« ${e.nom} » est le document ouvert — ouvre-en un autre avant de le supprimer`)
+    hote?.toast(`« ${e.nom} » est le document ouvert — ouvrez-en un autre avant de le supprimer`)
     rendre()
     return
   }
@@ -1294,7 +1294,7 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
    */
   const ouvert = entrees.find((x) => x.id === courantId)
   if (ouvert !== undefined && ouvert.base === e.base && e.base !== '') {
-    hote?.toast(`« ${e.nom} » partage sa base avec le document ouvert — ouvre un autre document d'abord`)
+    hote?.toast(`« ${e.nom} » partage sa base avec le document ouvert — ouvrez un autre document d'abord`)
     rendre()
     return
   }
@@ -1304,7 +1304,7 @@ async function supprimerDoc(e: DocEntree): Promise<void> {
     // Base vide = rien à verrouiller (entrée sans base) : chemin d'avant.
     const libre = e.base === '' ? (await detruireDoc(e), true) : await sousVerrouEcriture(e.base, () => detruireDoc(e))
     if (!libre) {
-      hote?.toast(`« ${e.nom} » est ouvert dans un autre onglet — ferme-le, puis réessaie`)
+      hote?.toast(`« ${e.nom} » est ouvert dans un autre onglet — fermez-le, puis réessayez`)
     }
   } catch (err) {
     // ÉCHEC MUET (garde, round 1) : si `navigator.locks.request` REJETTE (API
@@ -1419,7 +1419,7 @@ async function restaurerCopie(): Promise<void> {
 async function jeterCopie(): Promise<void> {
   if (hote === null || occupe) return
   if (hote.gesteActif()) {
-    hote.toast('Termine le geste avant de jeter la copie de secours')
+    hote.toast('Terminez le geste avant de jeter la copie de secours')
     return
   }
   const c = secoursConnu
@@ -1456,7 +1456,7 @@ export function installGalerie(h: GalerieHote): void {
   }
   enregistrerPanneauPlein(closeGalerie)
   btnGalerie.disabled = false
-  btnGalerie.title = 'Galerie — tes documents (ouvrir, créer, dupliquer)'
+  btnGalerie.title = 'Galerie — vos documents (ouvrir, créer, dupliquer)'
   // Même câblage que les autres boutons de la barre haute : `stopPropagation`
   // parce qu'un tap d'interface ne doit jamais atteindre les filets
   // `window.pointer*` de main.ts (leçon n°70).

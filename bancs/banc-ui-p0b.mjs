@@ -48,7 +48,7 @@ import { appuyerTexte, ouvrirPellicule, ouvrirReperes } from './barre-pilote.mjs
 
 const W = 1320, H = 840
 const QUERY = process.env.BANC_QUERY ?? '?seed=300'
-const CONSIGNE = 'Glisse dans le sens de la traînée : la longueur règle la course'
+const CONSIGNE = 'Glissez dans le sens de la traînée : la longueur règle la course'
 
 /** Focus CLAVIER sur un élément : une vraie frappe d'abord (la modalité clavier
  * de Chrome), puis le focus demandé visible. Rend ce que la page en dit.
@@ -560,7 +560,7 @@ await jouer('BANC UI P0 (suite) — focus et frappe, flou de mouvement, clavier 
       }
       const mouvements = aideComplete.split('Pour le flou de mouvement,')[1] ?? ''
       const conseilAjustement = aideComplete.split('Pour le flou de mouvement,')[0] ?? ''
-      const detailsPatch = mouvements.includes('sens de la traînée') && /longueur règle la course/.test(mouvements) && !mouvements.includes('horizontalement') && conseilAjustement.includes('Glisse horizontalement')
+      const detailsPatch = mouvements.includes('sens de la traînée') && /longueur règle la course/.test(mouvements) && !mouvements.includes('horizontalement') && /Glissez? horizontalement/.test(conseilAjustement)
       const detailsBase = mouvementBase && /sens de la traînée/.test(aide2) && /longueur règle la course/.test(aide2)
       j.cas('2b · le détail du geste reste complet à son emplacement', 'consigne complète sur la base, ou déplacement vers l’Aide sur le patch', { aide: aide2, aideComplete },
         mouvementCourt ? detailsPatch : detailsBase)

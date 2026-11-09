@@ -328,7 +328,7 @@ async function placeRefusee(besoin: number): Promise<string | null> {
   if (e === null || e.quota === undefined || e.usage === undefined) return null
   const reste = Math.max(0, e.quota - e.usage)
   if (reste >= besoin + MARGE_DISQUE) return null
-  return `il faut ${taille(besoin + MARGE_DISQUE)}, il en reste ${taille(reste)} — libère de l’espace disque, puis réessaie`
+  return `il faut ${taille(besoin + MARGE_DISQUE)}, il en reste ${taille(reste)} — libérez de l’espace disque, puis réessayez`
 }
 
 export class MagasinImages {

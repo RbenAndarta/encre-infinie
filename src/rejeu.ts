@@ -336,9 +336,9 @@ export class Rejeu {
     const r = (long: string, court: string): { long: string; court: string } => ({ long, court })
     if (this.actif()) return r('Un rejeu est déjà en cours.', 'Rejeu déjà en cours')
     if (!this.hote.moteurChunke()) {
-      return r("Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1.", 'Moteur de repli · recharge sans ?legacy=1')
+      return r("Rejeu impossible en moteur de repli (?legacy=1) : il n'a pas de champ de chunks à reconstruire. Rechargez sans ?legacy=1.", 'Moteur de repli · rechargez sans ?legacy=1')
     }
-    if (this.hote.gesteActif()) return r('Terminez le geste avant de lancer le rejeu.', 'Termine le geste en cours')
+    if (this.hote.gesteActif()) return r('Terminez le geste avant de lancer le rejeu.', 'Terminez le geste en cours')
     // LA VACUITÉ SE PROUVE SUR LE DOCUMENT (leçon n°48). Un champ de chunks vide
     // ne dit rien du contenu — il dit que la vue est ailleurs.
     const vivants = this.hote.chronologie()

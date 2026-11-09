@@ -470,9 +470,9 @@ export class Exporteur {
       if (!b) {
         const m =
           d.cadre === 'region'
-            ? "Aucune région choisie — clique « Choisir une région » pour tirer un rectangle"
+            ? "Aucune région choisie — cliquez « Choisir une région » pour tirer un rectangle"
             : d.cadre === 'selection'
-              ? 'Aucune sélection — sélectionne des traits au lasso'
+              ? 'Aucune sélection — sélectionnez des traits au lasso'
               : 'Rien à exporter — aucune encre visible dans le document'
         return {
           w: 0, h: 0, cadreW: 0, cadreH: 0, resolution: 1, monde: null, octets: 0,
@@ -558,7 +558,7 @@ export class Exporteur {
         max >= 1
           ? `Redescendez à ×${Math.floor(max)}.`
           : "Même ×1 ne tient pas : réduisez la fenêtre du navigateur, ou exportez « Tout le dessin » à une taille choisie."
-      court = max >= 1 ? `Trop grand · redescends à ×${Math.floor(max)}` : 'Trop grand · réduis la fenêtre'
+      court = max >= 1 ? `Trop grand · redescendez à ×${Math.floor(max)}` : 'Trop grand · réduisez la fenêtre'
     } else {
       // `taille` EST le plus grand côté de l'image : la borne de côté vaut donc
       // `coteMax` tel quel, et celle de surface se résout en une ligne —
@@ -899,7 +899,7 @@ export class Exporteur {
     try {
       const n = new Set(besoins.map((b) => b.img)).size
       if (!d.silencieux) {
-        this.hote.toast(`Préparation de ${nb(n)} photo${n > 1 ? 's' : ''} à la densité du fichier… — pose le stylet un instant · Échap pour annuler`)
+        this.hote.toast(`Préparation de ${nb(n)} photo${n > 1 ? 's' : ''} à la densité du fichier… — posez le stylet un instant · Échap pour annuler`)
       }
       const lot = await this.hote.preparerPhotos(besoins, Math.max(0, echeance - performance.now()))
       if (typeof lot === 'string') return refuser(lot)
@@ -915,10 +915,10 @@ export class Exporteur {
           const a = lot.annulation()
           if (a !== null) return refuser(a)
           if (poseVue !== undefined && this.hote.rebasages() !== rebasages) {
-            return refuser('Export annulé : la toile a été recentrée pendant la préparation (origine flottante) — réessaie')
+            return refuser('Export annulé : la toile a été recentrée pendant la préparation (origine flottante) — réessayez')
           }
           if (this.hote.auRepos()) break
-          if (performance.now() >= echeance) return refuser('Export annulé : la toile n’a pas été au repos — réessaie, en posant le stylet un instant')
+          if (performance.now() >= echeance) return refuser('Export annulé : la toile n’a pas été au repos — réessayez, en posant le stylet un instant')
           await new Promise((ok) => setTimeout(ok, PAS_REPOS_MS))
         }
         return this.capturer({ ...d, photos: lot, poseVue: this.sabotageEpingle ? undefined : poseVue })

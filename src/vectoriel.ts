@@ -1242,14 +1242,14 @@ export function planifierVectoriel(
   const cmjn = inv.photosCmjn ?? []
   if (cmjn.length > 0) {
     avertir(
-      `${cmjn.map((n) => `« ${n} »`).join(', ')} ${cmjn.length > 1 ? 'sont' : 'est'} en CMJN — le ${fmt.nom} ne ${cmjn.length > 1 ? 'les ' : "l'"}écrit pas encore ; exporte en PNG ou en SVG.`,
+      `${cmjn.map((n) => `« ${n} »`).join(', ')} ${cmjn.length > 1 ? 'sont' : 'est'} en CMJN — le ${fmt.nom} ne ${cmjn.length > 1 ? 'les ' : "l'"}écrit pas encore ; exportez en PNG ou en SVG.`,
       `Photos CMJN absentes · ${nb(cmjn.length)}`,
     )
   }
   const nonPreparees = inv.photosNonPreparees ?? 0
   if (nonPreparees > 0) {
     avertir(
-      `${nb(nonPreparees)} photo${nonPreparees > 1 ? 's' : ''} posée${nonPreparees > 1 ? 's' : ''} ou modifiée${nonPreparees > 1 ? 's' : ''} pendant la préparation — absente${nonPreparees > 1 ? 's' : ''} du ${fmt.nom}, réessaie l'export.`,
+      `${nb(nonPreparees)} photo${nonPreparees > 1 ? 's' : ''} posée${nonPreparees > 1 ? 's' : ''} ou modifiée${nonPreparees > 1 ? 's' : ''} pendant la préparation — absente${nonPreparees > 1 ? 's' : ''} du ${fmt.nom}, réessayez l'export.`,
       `Photos absentes (modifiées pendant la préparation) · ${nb(nonPreparees)}`,
     )
   }

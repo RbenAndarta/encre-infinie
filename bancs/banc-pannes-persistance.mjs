@@ -315,9 +315,9 @@ await jouer('BANC DES PANNES DE PERSISTANCE — connexion perdue et ouverture bl
         )
         j.cas(
           'le message dit la VÉRITÉ : le travail est en file, il n’ordonne pas de recharger',
-          'texte mentionnant « ton travail », sans « n’est plus sauvegardé »',
+          'texte mentionnant « votre travail » ou « travail conservé », sans « n’est plus sauvegardé »',
           vu.texte,
-          /ton travail|travail conservé en file/i.test(vu.texte) && !/n'est plus sauvegardé/i.test(vu.texte),
+          /(ton|votre) travail|travail conservé/i.test(vu.texte) && !/n'est plus sauvegardé/i.test(vu.texte),
         )
         j.cas(
           'la base est ROUVERTE toute seule (une fois), pas laissée morte',

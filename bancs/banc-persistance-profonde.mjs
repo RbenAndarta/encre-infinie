@@ -339,7 +339,7 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
       j.cas(
         'B28 · l’état est ANNONCÉ — bandeau visible, écriture coupée (⌛ ROUGE ATTENDU sur l’arbre nu)',
         // Depuis T1b-2b (9a2336c, « sans prose ») le bandeau dit la forme COURTE
-        // (`main.ts`, « Document illisible · réimporte un .encre sain ») : c'est
+        // (`main.ts`, « Document illisible · réimportez un .encre sain ») : c'est
         // sa SORTIE (réimporter) qui est annoncée, plus le mot « préservés ».
         'bandeau visible qui dit la sortie (« préservés » ou « réimporte »), enabled=false',
         `visible ${bd.visible} · enabled ${String(ecr.enabled)} · « ${bd.texte.slice(0, 60)}… »`,
@@ -709,6 +709,16 @@ await jouer('BANC — persistance profonde (T5a, B28)', async (j) => {
         'lectureSeule=true, enabled=false, bandeau visible',
         `lectureSeule ${String(ecr.lectureSeule)} · enabled ${String(ecr.enabled)} · bandeau ${bd.visible}`,
         ecr.lectureSeule === true && ecr.enabled === false && bd.visible === true,
+      )
+      // La forme COURTE du bandeau (`causeSauvegarde`, main.ts) : la raison longue
+      // sert de CLÉ à sa table de motifs — au vouvoiement, « retire ?ro » était
+      // devenu « retirez ?ro » et le bandeau retombait en silence sur le générique
+      // (« Sauvegarde suspendue · exportez puis rechargez »).
+      j.cas(
+        'ro · le bandeau dit la sortie de la lecture seule, forme courte (⌛ ROUGE ATTENDU sur l’arbre nu)',
+        '« Lecture seule · retirez ?ro puis rechargez »',
+        bd.texte,
+        typeof bd.texte === 'string' && bd.texte.includes('Lecture seule · retirez ?ro puis rechargez'),
       )
       const avantGeste = await etatDoc(page)
       await geste(cdp, segment(300, 400, 900, 400), { type: 'pen' })

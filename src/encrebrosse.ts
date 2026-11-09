@@ -196,7 +196,7 @@ export async function lireFichierBrosses(donnees: Uint8Array | ArrayBuffer): Pro
   let magie = ''
   for (let i = 0; i < 8; i++) magie += String.fromCharCode(buf[i]!)
   if (magie === DOCUMENT_MAGIE) {
-    throw new ErreurFichierBrosses('document', 'C’est un DOCUMENT .encre, pas un fichier de brosses — ouvre-le depuis Partager → Document.')
+    throw new ErreurFichierBrosses('document', 'C’est un DOCUMENT .encre, pas un fichier de brosses — ouvrez-le depuis Partager → Document.')
   }
   if (magie !== BROSSES_MAGIE) {
     throw new ErreurFichierBrosses('magie', `Ce n’est pas un fichier de brosses (signature « ${magie} » au lieu de « ${BROSSES_MAGIE} »).`)
@@ -218,7 +218,7 @@ export async function lireFichierBrosses(donnees: Uint8Array | ArrayBuffer): Pro
   }
   const version = typeof m.version === 'number' && Number.isInteger(m.version) ? m.version : 0
   if (version > BROSSES_VERSION) {
-    throw new ErreurFichierBrosses('version', `Ce fichier de brosses a été écrit par une version plus récente (format v${version}, cette application lit jusqu’à v${BROSSES_VERSION}) — mets l’application à jour.`)
+    throw new ErreurFichierBrosses('version', `Ce fichier de brosses a été écrit par une version plus récente (format v${version}, cette application lit jusqu’à v${BROSSES_VERSION}) — mettez l’application à jour.`)
   }
   if (version < 1) {
     throw new ErreurFichierBrosses('format', `Fichier de brosses sans version lisible (« ${citer(m.version)} »).`)

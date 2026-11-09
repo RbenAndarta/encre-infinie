@@ -191,7 +191,7 @@ export function planifierPdf(inv: InventaireVectoriel, w: number, h: number): Pl
     hypothese:
       `≈ ${num(inv.pointsBruts * MS_PAR_POINT / 1000, 1)} s de génération. Page ${num(pw, 0)} × ${num(ph, 0)} pt (${num((pw / 72) * 2.54, 1)} × ${num((ph / 72) * 2.54, 1)} cm à ${num(dpi, 0)} dpi). Estimations mesurées au banc à ${OCTETS_PAR_POINT} octets et ${MS_PAR_POINT} ms par point, sur des documents de 1 000 à 100 000 traits.` +
       ((inv.photos ?? 0) > 0 ? ' Photos : les JPEG à leur taille d’origine ; les autres en pixels dégonflés, estimés sans décoder (le fichier juge sur les octets réels).' : ''),
-    sortie: 'Exporte « Vue actuelle » plutôt que tout le dessin — un cadre, une page.',
+    sortie: 'Exportez « Vue actuelle » plutôt que tout le dessin — un cadre, une page.',
   })
   if (plan.refus === null && s < 1) {
     plan.avertissements.push(

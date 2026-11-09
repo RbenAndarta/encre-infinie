@@ -977,7 +977,7 @@ export function installPalette(
     poserLectures(alertePalettes, ['⚠ Palettes illisibles', sourcePalettes === 'v1'
       ? 'Anciennes restaurées' : 'Couleurs par défaut',
       'Modifier remplace', 'Export avant'])
-    alertePalettes.title = 'Modifier remplace l’original. Exporte avant modification.'
+    alertePalettes.title = 'Modifier remplace l’original. Exportez avant modification.'
   }
   const paletteActive = (): PaletteRec =>
     palettes.find((p) => p.id === activePaletteId) ?? palettes[0]!

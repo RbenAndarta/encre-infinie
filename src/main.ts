@@ -2000,7 +2000,7 @@ window.addEventListener('keydown', (e) => {
   if (photoPastille !== null) cacherPastilleVerrou()
 }, { capture: true })
 /** Le toast d'O30, quand ⌘V n'a ni sélection ni image à coller. */
-const RIEN_A_COLLER = 'Rien à coller — copie une image (capture d’écran, « Copier l’image »), ou copie une sélection vers un calque (⌘C)'
+const RIEN_A_COLLER = 'Rien à coller — copiez une image (capture d’écran, « Copier l’image »), ou copiez une sélection vers un calque (⌘C)'
 /** Le toast « affichée à 4 096 px » n'est dit qu'une fois par session (spec § 1.5). */
 let plafondImageDit = false
 /** Sondes : la plus longue passe d'images depuis la dernière lecture ; les
@@ -11544,7 +11544,7 @@ function setModeLigne(on: boolean): void {
   toast(on
     ? (tools.isBrush()
         ? 'Mode ligne — chaque trait est une droite (A ou Échap pour sortir)'
-        : 'Mode ligne armé — il agira dès que tu reprends un pinceau (A pour l’éteindre)')
+        : 'Mode ligne armé — il agira dès que vous reprenez un pinceau (A pour l’éteindre)')
     : 'Mode ligne quitté')
 }
 
@@ -12720,24 +12720,31 @@ function rendreBandeau(): void {
  */
 function texteAffichagePerdu(alerte: boolean): string {
   const tete = '⚠ Affichage perdu'
-  if (alerte) return `${tete} · exporte puis recharge`
-  if (!persist.enabled) return `${tete} · enregistrement coupé · exporte puis recharge`
+  if (alerte) return `${tete} · exportez puis rechargez`
+  if (!persist.enabled) return `${tete} · enregistrement coupé · exportez puis rechargez`
   if (affichagePerdu === 'en vol') return `${tete} · enregistrement en cours`
-  if (affichagePerdu === 'echec') return `${tete} · écriture échouée · exporte puis recharge`
-  return `${tete} · recharge · dessin enregistré`
+  if (affichagePerdu === 'echec') return `${tete} · écriture échouée · exportez puis rechargez`
+  return `${tete} · rechargez · dessin enregistré`
 }
 
+/**
+ * ⚠️ LA RAISON SERT AUSSI DE CLÉ : ces motifs lisent les phrases de `persist.ts`
+ * et de `main.ts` (`passerEnLectureSeule`, `MESSAGE_OUVERTURE_BLOQUEE`…). Changer
+ * une phrase, c'est vérifier son motif ici. Les verbes acceptent les deux formes
+ * (« retire » / « retirez ») depuis le passage au vouvoiement : une phrase qui
+ * ne correspond plus retombe en silence sur le bandeau générique.
+ */
 function causeSauvegarde(raison: string): string {
   const r = raison.toLocaleLowerCase('fr')
-  if (/retire \?ro/.test(r)) return 'Lecture seule · retire ?ro puis recharge'
-  if (/lecture seule|autre onglet|verrou/.test(r)) return 'Lecture seule · ferme l’autre onglet puis recharge'
-  if (/version plus récente/.test(r)) return 'Version incompatible · mets l’application à jour'
-  if (/objet|étage|illisible|réimporte/.test(r)) return 'Document illisible · réimporte un .encre sain'
-  if (/ne répond pas/.test(r)) return 'Base muette · ferme les onglets puis recharge'
-  if (/reprendra de lui-même/.test(r)) return 'Base bloquée · ferme l’autre fenêtre'
-  if (/ferme les autres onglets/.test(r)) return 'Base bloquée · ferme les onglets puis recharge'
-  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible · exporte puis recharge'
-  return 'Sauvegarde suspendue · exporte puis recharge'
+  if (/retirez? \?ro/.test(r)) return 'Lecture seule · retirez ?ro puis rechargez'
+  if (/lecture seule|autre onglet|verrou/.test(r)) return 'Lecture seule · fermez l’autre onglet puis rechargez'
+  if (/version plus récente/.test(r)) return 'Version incompatible · mettez l’application à jour'
+  if (/objet|étage|illisible|réimportez?/.test(r)) return 'Document illisible · réimportez un .encre sain'
+  if (/ne répond pas/.test(r)) return 'Base muette · fermez les onglets puis rechargez'
+  if (/reprendra de lui-même/.test(r)) return 'Base bloquée · fermez l’autre fenêtre'
+  if (/fermez? les autres onglets/.test(r)) return 'Base bloquée · fermez les onglets puis rechargez'
+  if (/base|indexeddb|connexion|transaction|stockage/.test(r)) return 'Stockage indisponible · exportez puis rechargez'
+  return 'Sauvegarde suspendue · exportez puis rechargez'
 }
 
 /**
@@ -12779,7 +12786,7 @@ function annoncerBaseRevenue(raison: string): void {
   if (sauvegardeSuspendue === null || lectureSeule) return
   sauvegardeSuspendue = raison
   ecritureRefuseeMotif = null
-  montrerBandeau('⚠ Base revenue · sauvegarde suspendue · recharge', raison)
+  montrerBandeau('⚠ Base revenue · sauvegarde suspendue · rechargez', raison)
 }
 
 /**
@@ -12798,9 +12805,9 @@ function avertirEcritureRefusee(raison: string): void {
   const texte = /connexion à la base/.test(raison)
     ? ['⚠ Connexion fermée · réouverture automatique', 'Travail conservé en file']
     : /ne peuvent pas être enregistrés/.test(raison)
-      ? ['⚠ Aplats, images et traits doux non enregistrables', 'Exporte en .encre pour les conserver']
+      ? ['⚠ Aplats, images et traits doux non enregistrables', 'Exportez en .encre pour les conserver']
       : /document précédent/.test(raison)
-        ? ['⚠ Écriture du document précédent perdue', 'Ouvre ce document et vérifie']
+        ? ['⚠ Écriture du document précédent perdue', 'Ouvrez ce document et vérifiez']
         : ['⚠ Écriture refusée · travail conservé · reprise en file']
   // Une cause avec deux données garde deux lectures, jamais un paragraphe.
   montrerBandeau(texte.join('\n'), raison)
@@ -12879,7 +12886,7 @@ function leverSuspensionPanne(): void {
   // l'annonce et la lève — un fatal effacé en quelques dizaines de ms n'est pas
   // lu. On le REMPLACE par le transitoire, qui reste jusqu'au retour du calme.
   if (/avant la bascule/.test(motif)) {
-    montrerBandeau('⚠ Écritures perdues · ouvre et vérifie', motif)
+    montrerBandeau('⚠ Écritures perdues · ouvrez et vérifiez', motif)
   }
 }
 
@@ -14364,7 +14371,7 @@ const MAILLONS_MAX = 8
 function refusRegion(s: TraitRec): string | null {
   if (stack.verrouille(s.layerId)) return 'calque à plancher de verrou'
   if (s.region !== undefined && maillons(s.region).length >= MAILLONS_MAX) {
-    return 'ce morceau a été recoupé trop de fois — fusionne-le ou recommence'
+    return 'ce morceau a été recoupé trop de fois — fusionnez-le ou recommencez'
   }
   if (s.erase) return 'bande de gomme'
   if (estDoux(s)) return 'trait doux'
@@ -20055,14 +20062,14 @@ function autoPoser(px: number, py: number): void {
     // Un posé qui ne désigne rien ne peut pas régler un seuil : il le DIT
     // (leçon n°64), au lieu de laisser un glissement sans effet passer pour une
     // panne. La sélection est vidée, comme au clic dans le vide de la T3.
-    toast('Rien ici — pose la pointe sur un trait pour en faire la référence')
+    toast('Rien ici — posez la pointe sur un trait pour en faire la référence')
     return
   }
   const ref = pile[0]!
   // Une IMAGE (calque-image T2) n'a pas UNE couleur à prendre pour référence (la
   // lecture d'un texel est la pioche fine de T6) : refus DIT, rien de sélectionné.
   if (ref.forme === 'image') {
-    toast('Une image n’a pas une couleur de référence — pose la pointe sur un trait')
+    toast('Une image n’a pas une couleur de référence — posez la pointe sur un trait')
     return
   }
   autoRef = ref
@@ -21041,7 +21048,7 @@ function grouperSelection(): void {
   materializeSelection()
   const membres = [...selected].filter((s) => !s.deleted)
   if (membres.length < 2) {
-    toast('Sélectionne au moins deux traits à grouper')
+    toast('Sélectionnez au moins deux traits à grouper')
     return
   }
   const gid = nextGroupId++
@@ -22031,7 +22038,7 @@ function finirTapDeSelection(): void {
     // suivants se voient (les nœuds, la frontière) et n'ont plus rien à
     // annoncer — un message par tap serait du bruit sur un geste répété.
     if (ch === null) {
-      toast('Chemin ouvert : tape pour poser des sommets, le premier nœud ou ⏎ ferme, Échap annule')
+      toast('Chemin ouvert : tapez pour poser des sommets, le premier nœud ou ⏎ ferme, Échap annule')
     }
     return
   }
@@ -25487,7 +25494,7 @@ function tailleReelleImage(): void {
   for (const s of selected) if (!s.deleted && s.forme === 'image') im = s
   if (im === null || selected.size !== 1) {
     sealPendingSplitOp()
-    toast('Taille réelle : sélectionne une seule photo')
+    toast('Taille réelle : sélectionnez une seule photo')
     return
   }
   const s = im
@@ -25824,13 +25831,13 @@ function syncSimplify(): void {
   if (!document.getElementById('sel-simplify')?.classList.contains('ouvert')) return
   const cibles = traitsASimplifier()
   if (cibles.length === 0) {
-    poserLectures(lec, ['⚠ Aucun trait modifiable · sélectionne un trait'])
+    poserLectures(lec, ['⚠ Aucun trait modifiable · sélectionnez un trait'])
     return
   }
   if (simplifyTol === 0) {
     // NEUTRE = COURT-CIRCUIT (leçon n°76) : à 0 on ne fait pas tourner la
     // machinerie pour annoncer qu'elle ne fera rien.
-    poserLectures(lec, [`${cibles.length} trait(s)`, 'Tolérance nulle · augmente-la pour simplifier'])
+    poserLectures(lec, [`${cibles.length} trait(s)`, 'Tolérance nulle · augmentez-la pour simplifier'])
     return
   }
   const b = bilanSimplification(cibles, simplifyTol, SIMPLIFY_BUDGET_PTS)
@@ -28419,7 +28426,7 @@ function reprendreCouleurPrecedente(): void {
     r === 'reprise'
       ? 'Couleur précédente reprise'
       : r === 'ciblage'
-        ? 'Couleur précédente indisponible pendant un choix de couleur ciblé — referme le panneau d’abord'
+        ? 'Couleur précédente indisponible pendant un choix de couleur ciblé — refermez le panneau d’abord'
         : 'Pas de couleur précédente — l’historique est vide',
   )
 }
@@ -30906,15 +30913,15 @@ async function insererImages(fichiers: readonly File[], point: [number, number] 
   // AVANT tout le reste (garde T5, passe 2) : pendant l'ouverture, rien d'autre
   // n'est sûr à lire — le document n'est pas encore celui qu'on verra.
   if (!documentOuvert && !sabotageImage.insertionPendantOuverture) {
-    toast('Le document s’ouvre — réessaie dans un instant')
+    toast('Le document s’ouvre — réessayez dans un instant')
     return
   }
   if (rejeu !== null && rejeu.actif()) {
-    toast('Le film du dessin est en cours — arrête-le avant d’insérer une photo')
+    toast('Le film du dessin est en cours — arrêtez-le avant d’insérer une photo')
     return
   }
   if (gestureActive()) {
-    toast('Termine le geste avant d’insérer une photo')
+    toast('Terminez le geste avant d’insérer une photo')
     return
   }
   if (stack.count() + fichiers.length > MAX_LAYERS) {
@@ -30970,7 +30977,7 @@ async function insererImages(fichiers: readonly File[], point: [number, number] 
     return
   }
   if (gestureActive()) {
-    toast('Termine le geste avant d’insérer une photo')
+    toast('Terminez le geste avant d’insérer une photo')
     return
   }
   // LE DOCUMENT A CHANGÉ (garde T5, bloquant) : TOUTE la pose est refusée — un
@@ -32904,9 +32911,9 @@ app.canvas.addEventListener('webglcontextrestored', () => {
     // COUPE EXACTE : la lecture seule de la tranche 1 est levée — un morceau à
     // région part sur le disque avec sa chaîne (tranche 2, `FORME_TRAIT_REGION`).
     if (params.has('ro')) {
-      passerEnLectureSeule('lecture seule volontaire (?ro=1) — rien ne sera écrit ; retire ?ro=1 de l’adresse pour reprendre l’écriture')
+      passerEnLectureSeule('lecture seule volontaire (?ro=1) — rien ne sera écrit ; retirez ?ro=1 de l’adresse pour reprendre l’écriture')
     } else if (!(await prendreVerrouEcriture(ouverture.base))) {
-      passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
+      passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — fermez-le, puis « Recharger » pour reprendre la main')
     }
     try {
       appliquerBase(await persist.init(ouverture.base))
@@ -33236,8 +33243,8 @@ function appliquerBase(
     // seul, il dort ; accompagné, il part). Une bombe différée n'est pas une
     // suspension totale.
     persist.noeudsDirty = null
-    console.warn(`[encre] nœuds : ${ndPreserves} trait(s) d'étages inconnus — PRÉSERVÉS sur le disque, hors rendu ; réimporte un fichier .encre sain pour les retrouver`)
-    suspendreSauvegarde(`${ndPreserves} trait(s) d'étages inconnus sont préservés sur le disque — réimporte un fichier .encre sain pour les retrouver`)
+    console.warn(`[encre] nœuds : ${ndPreserves} trait(s) d'étages inconnus — PRÉSERVÉS sur le disque, hors rendu ; réimportez un fichier .encre sain pour les retrouver`)
+    suspendreSauvegarde(`${ndPreserves} trait(s) d'étages inconnus sont préservés sur le disque — réimportez un fichier .encre sain pour les retrouver`)
   }
   /**
    * LES OBJETS PRÉSERVÉS (T2) — le MÊME état, la même sortie (réimport d'un
@@ -33250,8 +33257,8 @@ function appliquerBase(
     persist.enabled = false
     persist.noeudsDirty = null // même bombe différée que ci-dessus (correctif B2)
     const msg = genreInconnuVu
-      ? `ce document a été écrit par une version plus récente de l’application : ${objetsPreserves} objet(s) qu’elle ne sait pas lire sont préservés sur le disque, et rien ne sera écrit — mets l’application à jour pour le rouvrir en entier`
-      : `${objetsPreserves} objet(s) illisible(s) (aplat ou image) sont préservés sur le disque, et rien ne sera écrit — réimporte un fichier .encre sain pour les retrouver`
+      ? `ce document a été écrit par une version plus récente de l’application : ${objetsPreserves} objet(s) qu’elle ne sait pas lire sont préservés sur le disque, et rien ne sera écrit — mettez l’application à jour pour le rouvrir en entier`
+      : `${objetsPreserves} objet(s) illisible(s) (aplat ou image) sont préservés sur le disque, et rien ne sera écrit — réimportez un fichier .encre sain pour les retrouver`
     console.warn(`[encre] ${msg}`)
     suspendreSauvegarde(msg)
   }
@@ -33580,7 +33587,7 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
   ) {
     toast(
       `Fusion impossible : « ${haut.name} » porte ${stack.fxDescription(id)}${stack.masqueDe(id).length > 0 ? ' (masqué)' : ''} et ` +
-        `« ${below.name} » ${stack.fxDescription(below.id)}${stack.masqueDe(below.id).length > 0 ? ' (masqué)' : ''} — fusionner changerait le dessin. Donne-leur les mêmes effets et le même masque, ou retire-les.`,
+        `« ${below.name} » ${stack.fxDescription(below.id)}${stack.masqueDe(below.id).length > 0 ? ' (masqué)' : ''} — fusionner changerait le dessin. Donnez-leur les mêmes effets et le même masque, ou retirez-les.`,
     )
     return null
   }
@@ -33687,8 +33694,8 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
   if (encreBas && bakeClip && (verrouillee ?? strokes.some((s) => s.layerId === id && !s.deleted && !s.erase && s.alphaLocked))) {
     toast(
       `Fusion impossible, le dessin changerait : « ${haut.name} » est écrêté et porte de l’encre posée sous Verrou alpha — ` +
-        'fusionné dans sa base, ce Verrou alpha n’aurait plus d’encre sur laquelle se poser. Retire son écrêtage ou son Verrou alpha' +
-        (combinable ? ', ou réunis-les avec « Combiner vers le bas (groupe) ».' : '.'),
+        'fusionné dans sa base, ce Verrou alpha n’aurait plus d’encre sur laquelle se poser. Retirez son écrêtage ou son Verrou alpha' +
+        (combinable ? ', ou réunissez-les avec « Combiner vers le bas (groupe) ».' : '.'),
     )
     return null
   }
@@ -33722,7 +33729,7 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
       const un = ecretes.length === 1
       toast(
         `Fusion impossible, le dessin changerait : ${noms} ${un ? 'est écrêté' : 'sont écrêtés'} sur « ${haut.name} », qui disparaîtrait dans la fusion — ` +
-          `${un ? 'son' : 'leur'} écrêtage déborderait sur l’encre d’autres calques. Retire l’écrêtage de ${noms}` +
+          `${un ? 'son' : 'leur'} écrêtage déborderait sur l’encre d’autres calques. Retirez l’écrêtage de ${noms}` +
           (combinable ? ' ou « Combiner vers le bas (groupe) ».' : '.'),
       )
       return null
@@ -33748,7 +33755,7 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
     toast(
       `Fusion impossible : avec cette fusion, « ${below.name} » dépasserait ${PLANCHERS_MAX} fusions avec du Verrou alpha ou de la gomme — ` +
         'le dessin changerait en dézoom. ' +
-        (combinable ? 'Réunis-les avec « Combiner vers le bas (groupe) ».' : 'Garde-les en deux calques.'),
+        (combinable ? 'Réunissez-les avec « Combiner vers le bas (groupe) ».' : 'Gardez-les en deux calques.'),
     )
     return null
   }
@@ -33780,16 +33787,16 @@ function planFusion(id: number, belowId: number, o?: { dessinerDansLaCible?: boo
   }
   if (fautes.length > 0) {
     // Le geste de chaque faute, au pronom quand il vaut pour toutes, au nom
-    // sinon (« remets « X » en Normal… et affiche le groupe de « Y » »).
+    // sinon (« remettez « X » en Normal… et affichez le groupe de « Y » »).
     const un = fautes.length === 1
     const geste = (fs: Faute[], seul: string, deux: string, nomme: (n: string) => string): string | null =>
       fs.length === 0 ? null : fs.length === fautes.length ? (un ? seul : deux) : nomme(fs[0]!.nom)
     const gestes = [
-      geste(fautes.filter((f) => f.neutraliser), 'remets-le en Normal, 100 %, visible',
-        'remets-les en Normal, 100 %, visibles', (n) => `remets « ${n} » en Normal, 100 %, visible`),
-      geste(fautes.filter((f) => f.oeil), 'affiche-le', 'affiche-les', (n) => `affiche « ${n} »`),
-      geste(fautes.filter((f) => f.groupe), 'affiche son groupe', 'affiche leurs groupes',
-        (n) => `affiche le groupe de « ${n} »`),
+      geste(fautes.filter((f) => f.neutraliser), 'remettez-le en Normal, 100 %, visible',
+        'remettez-les en Normal, 100 %, visibles', (n) => `remettez « ${n} » en Normal, 100 %, visible`),
+      geste(fautes.filter((f) => f.oeil), 'affichez-le', 'affichez-les', (n) => `affichez « ${n} »`),
+      geste(fautes.filter((f) => f.groupe), 'affichez son groupe', 'affichez leurs groupes',
+        (n) => `affichez le groupe de « ${n} »`),
     ].filter((g): g is string => g !== null).join(' et ')
     toast(
       `Fusion impossible, le dessin changerait : ${fautes.map((f) => `« ${f.nom} » ${f.dit.join(', ')}`).join(' ; ')}. ` +
@@ -33965,7 +33972,7 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
    */
   const lotOuvert = history.lotOuvert()
   if (lotOuvert !== null) {
-    toast(`Fusion impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — ferme-le d’abord`)
+    toast(`Fusion impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — fermez-le d’abord`)
     return null
   }
   const cibleId = lot[0]!
@@ -33991,7 +33998,7 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     const nomSource = stack.layers().find((l) => l.id === id)?.name ?? 'Calque'
     toast(
       `Fusion impossible, le dessin changerait : « ${nomSource} » est écrêté sur « ${base?.name ?? '?'} », qui n’est pas la base du calque fusionné. ` +
-        `Retire l’écrêtage de « ${nomSource} », ou réunis ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
+        `Retirez l’écrêtage de « ${nomSource} », ou réunissez ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
     )
     return null
   }
@@ -34015,7 +34022,7 @@ function fusionnerLot(ids: readonly number[], nom: string, apres?: (cibleId: num
     toast(
       `Fusion impossible, le dessin changerait : ${noms} ${un ? 'est écrêté' : 'sont écrêtés'} sur « ${t.name} », hors du lot — ` +
         `l’encre de « ${nomEtendue} » y étendrait ${un ? 'son' : 'leur'} écrêtage. ` +
-        `Ajoute ${noms} au lot, retire ${un ? 'son' : 'leur'} écrêtage, ou réunis ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
+        `Ajoutez ${noms} au lot, retirez ${un ? 'son' : 'leur'} écrêtage, ou réunissez ces calques dans un groupe (Grouper) au lieu de les fusionner.`,
     )
     return null
   }
@@ -34348,7 +34355,7 @@ const layerOps: LayerPanelHooks = {
     // un trait en cours changerait son calque sous lui. Refusé, et dit. Le menu
     // de lot, lui, ne s'ouvre pas pendant un geste.
     if (gestureActive()) {
-      toast('Fusion refusée pendant un geste — termine-le d’abord')
+      toast('Fusion refusée pendant un geste — terminez-le d’abord')
       return
     }
     fusionnerLot(ids, 'Fusion des calques')
@@ -34375,7 +34382,7 @@ const layerOps: LayerPanelHooks = {
     // Même règle que la fusion de lot : jamais en silence dans le lot de l'API.
     const lotOuvert = history.lotOuvert()
     if (lotOuvert !== null) {
-      toast(`Duplication impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — ferme-le d’abord`)
+      toast(`Duplication impossible : un lot d’annulation est ouvert (« ${lotOuvert} ») — fermez-le d’abord`)
       return
     }
     history.ouvrirLot('Duplication des calques')
@@ -34419,7 +34426,7 @@ const layerOps: LayerPanelHooks = {
     if (rec.assisted !== true) {
       // Le centre de la vue DANS LE NŒUD de la caméra (A74), comme le panneau.
       if (!reactiverDernierGuide(centreVueGuides())) {
-        toast('Aucun guide à suivre — allume une grille, une isométrie ou une perspective')
+        toast('Aucun guide à suivre — allumez une grille, une isométrie ou une perspective')
         return
       }
     }
@@ -34574,7 +34581,7 @@ const layerOps: LayerPanelHooks = {
     const g = stack.groups.get(gid)
     if (!g) return
     if (!g.visible) {
-      toast(`Aplatir impossible : le groupe « ${g.name} » est masqué — affiche-le d’abord`)
+      toast(`Aplatir impossible : le groupe « ${g.name} » est masqué — affichez-le d’abord`)
       return
     }
     const defaire = (): void => {
@@ -34836,12 +34843,12 @@ onPopoverChange(() => {
  */
 function enregistrerZone(): void {
   if (gestureActive()) {
-    toast('Termine le geste avant d’enregistrer la zone')
+    toast('Terminez le geste avant d’enregistrer la zone')
     return
   }
   let w = selLassoWorld
   if (w === null || w.length < 6) {
-    toast('Cette sélection n’a pas de contour — trace un lasso ou un rectangle pour pouvoir l’enregistrer comme zone')
+    toast('Cette sélection n’a pas de contour — tracez un lasso ou un rectangle pour pouvoir l’enregistrer comme zone')
     return
   }
   // Une zone est en unités de RACINE (son repère d'enregistrement,
@@ -34852,7 +34859,7 @@ function enregistrerZone(): void {
   if (selLassoNd !== 0) {
     const e = cheminVersEcran(w, selLassoNd)
     if (e === null) {
-      toast('Le contour de cette sélection est hors de vue — reviens vers lui pour l’enregistrer comme zone')
+      toast('Le contour de cette sélection est hors de vue — revenez vers lui pour l’enregistrer comme zone')
       return
     }
     const r = new Array<number>(e.length)
@@ -34884,7 +34891,7 @@ function enregistrerZone(): void {
   // enregistré — mieux vaut ça qu'une zone qui ne sélectionne rien et
   // disparaît au chargement suivant.
   if (z === null) {
-    toast('Ce contour se réduit à une ligne une fois simplifié — rien n’a été enregistré. Retrace la zone plus large.')
+    toast('Ce contour se réduit à une ligne une fois simplifié — rien n’a été enregistré. Retracez la zone plus large.')
     return
   }
   enregistrerZones()
@@ -34917,7 +34924,7 @@ function rechargerZone(id: number): void {
   const z = selectionParId(id)
   if (z === null) return
   if (!zoneDansLeReferentiel(z)) {
-    toast(`Zone « ${z.nom} » : le repère du dessin a changé depuis (rebasage d’origine) — elle ne désigne plus rien. Refais-la.`)
+    toast(`Zone « ${z.nom} » : le repère du dessin a changé depuis (rebasage d’origine) — elle ne désigne plus rien. Refaites-la.`)
     return
   }
   // En unités de RACINE (cf. `enregistrerZone`) : la racine est dans toute
@@ -34925,7 +34932,7 @@ function rechargerZone(id: number): void {
   // 10³⁰⁸) — un refus qui se DIT, comme les deux autres de cette fonction.
   const e = cheminVersEcran(z.poly, 0)
   if (e === null) {
-    toast(`Zone « ${z.nom} » : le zoom est trop profond pour la rejouer d’ici — dézoome pour la rappeler`)
+    toast(`Zone « ${z.nom} » : le zoom est trop profond pour la rejouer d’ici — dézoomez pour la rappeler`)
     return
   }
   selectByLasso(e)
@@ -35374,8 +35381,8 @@ app.ticker.add(() => {
         // A90 : un refus dû à un NŒUD habité a son propre texte — accuser
         // « ton encre fine » serait faux quand il n'y en a pas.
         rebaseRefusCause === 'noeud'
-          ? "Précision : ton dessin en profondeur est loin d'ici — rapproche-toi ou touche f"
-          : `Précision : ton encre fine (${texteEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Reviens vers elle : touche f`,
+          ? "Précision : votre dessin en profondeur est loin d'ici — rapprochez-vous ou appuyez sur f"
+          : `Précision : votre encre fine (${texteEchelle(maxDrawZoomDoc)}) est loin d'ici — le zoom est limité pour la protéger. Revenez vers elle : appuyez sur f`,
       )
     }
     // La butée de précision (`zoomAt`) n'existe qu'en état de refus ; son latch
@@ -35389,8 +35396,8 @@ app.ticker.add(() => {
       precisionAnnoncee = true
       toast(
         rebaseRefusCause === 'noeud'
-          ? "Zoom limité ici : ton dessin en profondeur est loin d'ici — rapproche-toi ou touche f"
-          : `Zoom limité ici : la précision de ton encre fine (${texteEchelle(maxDrawZoomDoc)}) ne va pas plus loin — reviens vers elle : touche f`,
+          ? "Zoom limité ici : votre dessin en profondeur est loin d'ici — rapprochez-vous ou appuyez sur f"
+          : `Zoom limité ici : la précision de votre encre fine (${texteEchelle(maxDrawZoomDoc)}) ne va pas plus loin — revenez vers elle : appuyez sur f`,
       )
     }
   } else {
@@ -36977,7 +36984,7 @@ async function preparerPhotos(cadre: ExportCadre, n: number, format: 'svg' | 'pd
   const echeance = performance.now() + 20000
   const abandons = preparationsExportAbandonnees
   const epoque = epoqueDocument
-  toast(`Préparation de ${n > 1 ? `${n} photos` : 'la photo'} pour le ${format === 'pdf' ? 'PDF' : 'SVG'}… — pose le stylet un instant · Échap pour annuler`)
+  toast(`Préparation de ${n > 1 ? `${n} photos` : 'la photo'} pour le ${format === 'pdf' ? 'PDF' : 'SVG'}… — posez le stylet un instant · Échap pour annuler`)
   const p = await preparerPhotosVectorielles(cadre, echeance, format, reduire)
   if (typeof p === 'string') return p
   preparationsExportEnVol++
@@ -36988,7 +36995,7 @@ async function preparerPhotos(cadre: ExportCadre, n: number, format: 'svg' | 'pd
     preparationsExportEnVol--
   }
   if (!memeRepere(p.rp, repereVectoriel(cadre))) {
-    return 'Export annulé : le cadre a bougé pendant la préparation des photos — réessaie, la vue immobile'
+    return 'Export annulé : le cadre a bougé pendant la préparation des photos — réessayez, la vue immobile'
   }
   // LA DÉCISION DE LA PRÉPARATION VOYAGE avec ses octets (garde T7b-2, majeur) :
   // l'écriture ne la recalcule pas — un trait tracé entre-temps ne fait plus
@@ -38018,7 +38025,7 @@ async function changerBaseDocument(base: string): Promise<{
    * retour : la sortie est « Recharger », comme au boot.
    */
   if (!lectureSeule && !(await prendreVerrouEcriture(base))) {
-    passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
+    passerEnLectureSeule('un autre onglet a la main sur ce document (lecture seule) — fermez-le, puis « Recharger » pour reprendre la main')
   }
   let data: Awaited<ReturnType<Persistence['init']>>
   try {
@@ -38038,7 +38045,7 @@ async function changerBaseDocument(base: string): Promise<{
       // on rouvre la précédente en lecteur aussi — la détenir sans l'écrire
       // serait un déni d'écriture (même règle qu'au chemin nominal).
       if (!lectureSeule && !(await prendreVerrouEcriture(precedente))) {
-        passerEnLectureSeule('un autre onglet a pris la main sur ce document (lecture seule) — ferme-le, puis « Recharger » pour reprendre la main')
+        passerEnLectureSeule('un autre onglet a pris la main sur ce document (lecture seule) — fermez-le, puis « Recharger » pour reprendre la main')
       }
       // Même règle qu'au chemin nominal : si la précédente se rouvre après une
       // panne, l'écriture repart sur ELLE, et le bandeau doit tomber.
@@ -38054,7 +38061,7 @@ async function changerBaseDocument(base: string): Promise<{
       suspendreSauvegarde('la base du document ne s’ouvre plus')
       return {
         ok: false,
-        erreur: `${err instanceof Error ? err.message : String(err)} — et la base précédente n'a pas pu être rouverte : l'enregistrement est SUSPENDU, recharge la page`,
+        erreur: `${err instanceof Error ? err.message : String(err)} — et la base précédente n'a pas pu être rouverte : l'enregistrement est SUSPENDU, rechargez la page`,
         traits: strokes.length,
         calques: stack.count(),
       }
@@ -38451,9 +38458,9 @@ installAjust({
     // R7 (G3a) : ouvrir un ajustement TERMINE le dégradé (Terminé implicite).
     degradeTerminerImplicite()
     return gestureActive()
-      ? 'Termine le geste avant d’ouvrir un ajustement'
+      ? 'Terminez le geste avant d’ouvrir un ajustement'
       : texteActif()
-        ? 'Termine ton bloc de texte (Terminé ou Échap) avant d’ouvrir un ajustement'
+        ? 'Terminez votre bloc de texte (Terminé ou Échap) avant d’ouvrir un ajustement'
         : null
   },
   toast,
@@ -38475,7 +38482,7 @@ installAjust({
       return null
     }
     if (!stack.effVisible(rec)) {
-      toast(`« ${rec.name} » est masqué — coche sa case pour voir l’ajustement`)
+      toast(`« ${rec.name} » est masqué — cochez sa case pour voir l’ajustement`)
       return null
     }
     /**
@@ -39074,7 +39081,7 @@ installTexte(
       // calque verrouillé ou invisible qui accepterait du texte serait une
       // exception à retenir, et un refus muet est indiscernable d'un bug.
       if (stack.isLocked(stack.activeId)) {
-        toast('Calque verrouillé — déverrouille-le pour y poser du texte')
+        toast('Calque verrouillé — déverrouillez-le pour y poser du texte')
         return -1
       }
       if (!stack.effVisible(stack.active)) {
@@ -39889,7 +39896,7 @@ async function attendreReposExport(echeance: number, abandons: number, epoque: n
     if (preparationsExportAbandonnees !== abandons) return EXPORT_ANNULE
     if (epoqueDocument !== epoque) return 'Export abandonné : le document a changé pendant la préparation des photos'
     if (sabotageImage.svgSansRepos || toileAuRepos()) return null
-    if (performance.now() >= echeance) return 'Export annulé : la toile n’a pas été au repos — réessaie, en posant le stylet un instant'
+    if (performance.now() >= echeance) return 'Export annulé : la toile n’a pas été au repos — réessayez, en posant le stylet un instant'
     await new Promise((ok) => setTimeout(ok, 16))
   }
 }
@@ -40166,7 +40173,7 @@ function rasteriserPhoto(
   cadre: ExportCadre,
 ): Promise<Blob> | string {
   const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl
-  if (gl.isContextLost()) return 'a échoué : le contexte WebGL est perdu — réessaie dans un instant'
+  if (gl.isContextLost()) return 'a échoué : le contexte WebGL est perdu — réessayez dans un instant'
   const d = 1 / pl.mat[0]
   const x0 = pl.mat[4]
   const y0 = pl.mat[5]
@@ -40191,7 +40198,7 @@ function rasteriserPhoto(
     const ecrite = dessinerImage(poste, s, cible, vue, { source, lw: n.lw, lh: n.lh, transparente: !opaque }, null, 1, null, poseImageVide())
     if (!ecrite) return 'a échoué : rien n’est tombé dans le cadre'
     const toile = app.renderer.texture.generateCanvas(cible) as HTMLCanvasElement
-    if (gl.isContextLost()) return 'a échoué : le contexte WebGL a été perdu pendant le rendu — réessaie dans un instant'
+    if (gl.isContextLost()) return 'a échoué : le contexte WebGL a été perdu pendant le rendu — réessayez dans un instant'
     return new Promise((ok, ko) => {
       toile.toBlob((b) => (b === null ? ko(new Error('encodage PNG impossible')) : ok(b)), 'image/png')
     })
@@ -40529,7 +40536,7 @@ async function exporterPdf(cadre: ExportCadre, fond: boolean, photos: PhotosPrep
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
   // Un JPEG en CMJN (T7b-2, § 9-2) : le refus de CETTE photo se dit au toast même.
   const cmjn = src.inventaire.photosCmjn ?? []
-  const refusCmjn = cmjn.length > 0 ? ` — ${cmjn.map((x) => `« ${x} »`).join(', ')} en CMJN, absente${cmjn.length > 1 ? 's' : ''} (exporte en PNG ou en SVG)` : ''
+  const refusCmjn = cmjn.length > 0 ? ` — ${cmjn.map((x) => `« ${x} »`).join(', ')} en CMJN, absente${cmjn.length > 1 ? 's' : ''} (exportez en PNG ou en SVG)` : ''
   toast(`${nom} — ${nTraits(plan.traits)}, ${(blob.size / 1048576).toFixed(2).replace('.', ',')} Mo${refusCmjn}`)
   for (const av of plan.avertissements) console.warn(`[encre] PDF : ${av}`)
   return { ok: true, refus: null, octets: blob.size, traits: plan.traits, ms, avertissements: plan.avertissements }
@@ -40827,7 +40834,7 @@ installAide()
  */
 function aideRefusee(): boolean {
   if (!texteActif() && !ajustActif()) return false
-  toast(texteActif() ? 'Pose ou annule le texte avant l’Aide' : 'Applique ou annule le réglage avant l’Aide')
+  toast(texteActif() ? 'Posez ou annulez le texte avant l’Aide' : 'Appliquez ou annulez le réglage avant l’Aide')
   return true
 }
 installerBulles(document, (cible) => {
@@ -41505,7 +41512,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     if (gestureActive()) return
     if (!hasSelection()) {
-      toast('Sélectionne des traits à grouper')
+      toast('Sélectionnez des traits à grouper')
       return
     }
     if (e.shiftKey) degrouperSelection()
@@ -42281,8 +42288,8 @@ function repereApi(r: Readonly<Repere>): RepereApi {
 function refusDeCalqueApi(layerId: number): string | null {
   const rec = stack.layers().find((l) => l.id === layerId)
   if (rec === undefined) return `Calque ${layerId} inconnu`
-  if (stack.isLocked(layerId)) return `Calque ${layerId} verrouillé — déverrouille-le pour y poser de l’encre`
-  if (!stack.effVisible(rec)) return `Calque ${layerId} masqué — rends-le visible pour y poser de l’encre`
+  if (stack.isLocked(layerId)) return `Calque ${layerId} verrouillé — déverrouillez-le pour y poser de l’encre`
+  if (!stack.effVisible(rec)) return `Calque ${layerId} masqué — rendez-le visible pour y poser de l’encre`
   return null
 }
 
@@ -43031,7 +43038,7 @@ const api = creerApi({
     const pontPortBrut = params.get('pontPort')
     const port = pontPortBrut === null ? undefined : Number(pontPortBrut)
     if (jeton === '') {
-      toast('Aucun jeton d’appairage — relance le serveur MCP et ouvre le lien qu’il donne')
+      toast('Aucun jeton d’appairage — relancez le serveur MCP et ouvrez le lien qu’il donne')
     } else {
       void import('./pont/index').then(({ installerPont }) => {
         /**
@@ -45259,7 +45266,7 @@ app.ticker.add(
     ici?: boolean
   }): { ok: true; id: number } | { ok: false; raison: string } => {
     const f = magasin.fiche(o.img)
-    if (f === null) return { ok: false, raison: 'original absent du magasin — importe-le d’abord' }
+    if (f === null) return { ok: false, raison: 'original absent du magasin — importez-le d’abord' }
     const m = o.m === undefined ? Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1) : Float64Array.from(o.m)
     const raison = raisonImageInvalide(f.img, f.w, f.h, m)
     if (raison !== null) return { ok: false, raison }

@@ -823,9 +823,9 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
     const temoinGeste = await toastVu(page)
     j.cas(
       'prémisse · le geste est RÉELLEMENT en vol — une commande déjà gardée depuis la 7.4 le dit',
-      'toast « Termine le geste avant de créer un document »',
+      'toast « Terminez le geste avant de créer un document »',
       temoinGeste.visible ? `« ${temoinGeste.texte} »` : 'aucun toast',
-      temoinGeste.visible === true && /Termine le geste/i.test(temoinGeste.texte),
+      temoinGeste.visible === true && /Terminez le geste/i.test(temoinGeste.texte),
     )
     const clicG1 = await cliquerSecours(page, 'Jeter')
     const clicG2 = await cliquerSecours(page, 'Confirmer')
@@ -834,12 +834,12 @@ await jouer('BANC — la copie de secours survit à la session, et la suppressio
     const reservePendantGeste = await info(page)
     j.cas(
       'C1 · « Confirmer » PENDANT un trait est REFUSÉ et NOMMÉ, la copie est intacte',
-      'toast « Termine le geste avant de jeter la copie de secours » ET la réserve toujours là',
+      'toast « Terminez le geste avant de jeter la copie de secours » ET la réserve toujours là',
       `clics ${clicG1}/${clicG2} · ${refusGeste.visible ? `« ${refusGeste.texte} »` : 'aucun toast'} · réserve ${JSON.stringify(reservePendantGeste)}`,
       clicG1 === true &&
         clicG2 === true &&
         refusGeste.visible === true &&
-        /Termine le geste/i.test(refusGeste.texte) &&
+        /Terminez le geste/i.test(refusGeste.texte) &&
         /copie de secours/i.test(refusGeste.texte) &&
         reservePendantGeste !== null &&
         reservePendantGeste.base === perdu.base,

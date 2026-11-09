@@ -1764,15 +1764,37 @@ async function ajustB2(page, cdp, j, width, height) {
   if (!decor) throw new Error('Prémisse calque mixte incomplète')
   const a = await page.evaluate(() => window.__encre.ajustOuvrir('hsb')); await attendre(page)
   const av = await alerteVisible(page, '#ajust-portee')
-  j.cas(`${width} · Ajustements exclusions avant Appliquer`, 'images et verrouillés ignorés, causes et sorties', { cible: a.cible, av }, av.visible && /1.*verrouill.*ignor.*déverrouille/i.test(av.texte) && /1.*image.*ignor.*effet/i.test(av.texte))
+  // Depuis image-T8b-2, les PHOTOS sont ajustées (« 1 trait(s) · 1 photo(s) ») : ce
+  // qui est ignoré, ce sont les verrouillés — et une photo à 8 opérations (plus bas).
+  j.cas(`${width} · Ajustements exclusions avant Appliquer`, 'trait et photo ajustés, verrouillés ignorés, cause et sortie', { cible: a.cible, av }, av.visible && /1 trait\(s\) · 1 photo\(s\)/.test(av.texte) && /1.*verrouill.*ignor.*déverrouillez/i.test(av.texte))
   await signauxB1(page, j, 'Ajustements exclusions', '#ajust-portee', width)
   if (await page.locator('#ajust-portee .ui-alerte').count()) await contrePreuveAlerte(page, j, 'Ajustements exclusions', '#ajust-portee', width)
   await mesureSurete(page, j, 'ajust-exclusions', '#ajust-barre', width, height)
+  // image-T8b-2 : une photo qui porte DÉJÀ 8 opérations (le plafond) est LAISSÉE,
+  // et la barre la NOMME avec sa sortie (« Pixelliser »). Une seconde photo, de
+  // contenu distinct (pas de dé-duplication), portée à 8 opérations par le crochet.
+  const huit = await page.evaluate(async () => {
+    const E = window.__encre
+    E.ajustAnnuler()
+    const c = document.createElement('canvas'); c.width = c.height = 16
+    const g = c.getContext('2d'); g.fillStyle = '#c08030'; g.fillRect(0, 0, 16, 16)
+    const r = await E.images.importer(c.toDataURL('image/png').split(',')[1], 'ajust-prose-8.png', 'image/png')
+    if (!r.ok) return { ok: false, raison: r.raison }
+    const p = E.poserImage({ img: r.img, ox: 40, oy: 0 })
+    if (!p.ok) return p
+    const im = E.strokes.filter(s => !s.deleted && s.forme === 'image').at(-1)
+    E.ajustementsPhotos([im.id], Array.from({ length: 8 }, () => ({ g: 'inverser' })))
+    return { ok: true, ops: E.strokes[im.id].ajustements?.length ?? 0 }
+  })
+  await page.evaluate(() => window.__encre.ajustOuvrir('hsb')); await attendre(page)
+  const av8 = await alerteVisible(page, '#ajust-portee')
+  j.cas(`${width} · Ajustements photo à 8 opérations laissée et nommée`, '8 ops · « 1 photo(s) à 8 ajustements laissée(s) · « Pixelliser » … »', { huit, av8 },
+    huit.ok && huit.ops === 8 && av8.visible && /1 photo\(s\) à 8 ajustements laissée\(s\).*Pixelliser/.test(av8.texte))
   await page.evaluate(() => { const E = window.__encre; E.ajustAnnuler(); E.fxMasquePoser([{ pts: [0,0,0.5,40,0,0.5], r: 10 }]); E.ajustOuvrir('blur') })
   await page.click('#ajust-m-inverser'); await attendre(page)
   const m = await page.evaluate(() => window.__encre.ajust().masque)
   const masque = await alerteVisible(page, '#ajust-masque-info')
-  j.cas(`${width} · Ajustements masque réel inversé`, '1 trait, inversion annoncée et sortie', { m, masque }, m.traits === 1 && m.inverse && masque.visible && /inversé.*inverse pour revenir/i.test(masque.texte))
+  j.cas(`${width} · Ajustements masque réel inversé`, '1 trait, inversion annoncée et sortie', { m, masque }, m.traits === 1 && m.inverse && masque.visible && /inversé.*inversez pour revenir/i.test(masque.texte))
   await signauxB1(page, j, 'Masque inversé', '#ajust-masque-info', width)
   const limites = await page.locator('#ajust-lecture').evaluate(root => ({
     lignes: [...root.querySelectorAll(':scope > *')].map(e => ({ texte: e.textContent.trim(), role: e.getAttribute('role'), alerte: e.classList.contains('ui-alerte') })),
@@ -1835,7 +1857,7 @@ async function portesAideActives(page, j, width) {
           toast: document.getElementById('toast').textContent,
         }))
         const actifAttendu = mode === 'texte' ? etat.composition : etat.effet
-        const toastAttendu = mode === 'texte' ? /Pose ou annule le texte/.test(etat.toast) : /Applique ou annule le réglage/.test(etat.toast)
+        const toastAttendu = mode === 'texte' ? /Posez ou annulez le texte/.test(etat.toast) : /Appliquez ou annulez le réglage/.test(etat.toast)
         j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode}`, 'Aide fermée, état actif et document inchangés', { avant, etat }, !etat.aide && actifAttendu && toastAttendu && etat.strokes === avant.strokes && etat.texte === avant.texte && etat.ajust === avant.ajust && (mode !== 'texte' || etat.texte === 'preuve'))
       } catch (e) {
         j.cas(`${width} · Porte Aide ${porte.nom} sous ${mode} prémisse`, 'bulle et lien d’Aide atteints', String(e).split('\n')[0], false)

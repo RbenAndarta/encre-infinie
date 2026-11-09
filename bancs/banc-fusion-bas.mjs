@@ -30,7 +30,7 @@
  *    dessous qui ne porte que des BANDES de gomme (sans encre au document),
  *    S10 dessus dans un GROUPE masqué ; une impasse refusée : S9 dessous dans
  *    un groupe masqué (l'œil d'un groupe ne se reprend pas — le refus dit
- *    « affiche son groupe », jamais « remets-le visible ») ;
+ *    « affichez son groupe », jamais « remettez-le visible ») ;
  *  - l'œil d'un groupe PARTAGÉ par les deux calques n'est pas une faute : il
  *    gouverne le fusionné comme il gouvernait les deux — S12 deux calques
  *    encrés, S13 un dessous vide à l'œil éteint ; le groupe RALLUMÉ après la
@@ -511,9 +511,9 @@ await jouer('BANC FUSIONNER VERS LE BAS — jamais de changement d’aspect sile
       ['S3', 'dessus encré masqué, dessous encré visible', { masqueHaut: true }, ['masqué']],
       ['S4', 'dessous encré masqué, dessus encré visible', { masqueBas: true }, ['masqué']],
       ['S9', 'dessous SANS encre dans un groupe masqué, dessus visible', { dessous: 'vide', groupe: 'dessous' },
-        ['groupe masqué', 'Affiche son groupe'], ['Combiner', 'Remets']],
+        ['groupe masqué', 'Affichez son groupe'], ['Combiner', 'Remettez']],
       ['S11', 'dessous encré à 50 % ET dessus en Multiplier — les deux nommés', { opaciteDessous: 0.5, mode: 'multiply' },
-        ['« Calque 3 » en Multiplier', '« Calque 2 » à 50 %', 'Remets-les']],
+        ['« Calque 3 » en Multiplier', '« Calque 2 » à 50 %', 'Remettez-les']],
     ]
     let avantB = null
     for (const [cle, titre, reglage, mots, interdits = []] of refus) {
@@ -647,12 +647,12 @@ await jouer('BANC FUSIONNER VERS LE BAS — jamais de changement d’aspect sile
         `max ≤ ${TOL}`, fmt(ea), strict(ea), { contrePreuve: true })
     }
     for (const [cle, titre, reglage, mots, interdits] of [
-      ['BR2', 'brouillon rendu à 50 % par l’appelant, cible NEUTRE encrée', { opaciteBrouillon: 0.5 }, ['50 %', 'Remets-le'], ['Combiner']],
+      ['BR2', 'brouillon rendu à 50 % par l’appelant, cible NEUTRE encrée', { opaciteBrouillon: 0.5 }, ['50 %', 'Remettez-le'], ['Combiner']],
       ['BR3', 'brouillon rendu à 50 % par l’appelant, cible VIDE', { opaciteBrouillon: 0.5, cibleEncre: false }, ['50 %'], ['Combiner']],
       ['BR6', 'brouillon rendu à 50 % par l’appelant, cible encrée à 60 % — seul le brouillon est nommé',
-        { opaciteBrouillon: 0.5, cibleOpacite: 0.6 }, ['50 %'], ['60 %', 'Remets-les', 'Combiner']],
-      ['BR4', 'brouillon neutre, cible ENCRÉE MASQUÉE après l’ouverture', { masquerCible: true }, ['« Calque 2 » masqué', 'Affiche-le'], ['Remets', 'Combiner']],
-      ['BR5', 'brouillon neutre, cible VIDE MASQUÉE après l’ouverture', { masquerCible: true, cibleEncre: false }, ['« Calque 2 » masqué', 'Affiche-le'], ['Remets', 'Combiner']],
+        { opaciteBrouillon: 0.5, cibleOpacite: 0.6 }, ['50 %'], ['60 %', 'Remettez-les', 'Combiner']],
+      ['BR4', 'brouillon neutre, cible ENCRÉE MASQUÉE après l’ouverture', { masquerCible: true }, ['« Calque 2 » masqué', 'Affichez-le'], ['Remettez', 'Combiner']],
+      ['BR5', 'brouillon neutre, cible VIDE MASQUÉE après l’ouverture', { masquerCible: true, cibleEncre: false }, ['« Calque 2 » masqué', 'Affichez-le'], ['Remettez', 'Combiner']],
     ]) {
       const { brouillon } = await sceneBrouillon(page, cdp, reglage)
       const avant = await capture(page, cdp)

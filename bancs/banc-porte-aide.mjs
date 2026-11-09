@@ -56,8 +56,8 @@ await jouer('porte de l’Aide commune (A85)', async (j) => {
           avant.ajust && JSON.parse(avant.reglage).h !== 0)
         await page.keyboard.press('?')
         const apres = await etat(page)
-        j.cas(`${w} · A1 · « ? » sous réglage : Aide fermée, refus dit`, 'Aide fermée · toast « Applique ou annule le réglage »',
-          apres, !apres.aide && /Applique ou annule le réglage/.test(apres.toast))
+        j.cas(`${w} · A1 · « ? » sous réglage : Aide fermée, refus dit`, 'Aide fermée · toast « Appliquez ou annulez le réglage »',
+          apres, !apres.aide && /Appliquez? ou annulez? le réglage/.test(apres.toast))
         await page.keyboard.press('Escape')
         const fin = await etat(page)
         // Échap annule le réglage : c'est sa fonction quand l'Aide n'est PAS
@@ -101,7 +101,7 @@ await jouer('porte de l’Aide commune (A85)', async (j) => {
         await page.evaluate(() => document.getElementById('aide-ouvrir')
           .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })))
         const e = await etat(page)
-        const refus = mode === 'réglage' ? /Applique ou annule le réglage/ : /Pose ou annule le texte/
+        const refus = mode === 'réglage' ? /Appliquez? ou annulez? le réglage/ : /Posez? ou annulez? le texte/
         j.cas(`${w} · B · bouton Aide sous ${mode} : refus dit, état gardé`, 'Aide fermée · toast · réglage/texte identiques',
           e, !e.aide && refus.test(e.toast) && e.reglage === avant.reglage && e.compo === avant.compo && e.ajust === avant.ajust && e.texte === avant.texte)
       }

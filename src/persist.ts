@@ -680,7 +680,7 @@ function fusionnerNoeuds(enBase: unknown, enMemoire: unknown): unknown {
  */
 export class OuvertureBloquee extends Error {}
 
-const MESSAGE_OUVERTURE_BLOQUEE = 'une autre fenêtre de ce canvas tient encore la base — ferme les autres onglets, puis « Recharger »'
+const MESSAGE_OUVERTURE_BLOQUEE = 'une autre fenêtre de ce canvas tient encore la base — fermez les autres onglets, puis « Recharger »'
 
 /** Le pire délai d'une ouverture SAINE, très au-delà : une ouverture ne lit rien
  * (la lecture des traits vient après, dans sa propre transaction). Au-delà, elle
@@ -694,7 +694,7 @@ const ATTENTE_OUVERTURE_MS = 10_000
  * `blocked`, lui, prouve une autre fenêtre : il garde `MESSAGE_OUVERTURE_BLOQUEE`.
  */
 const MESSAGE_SANS_REPONSE =
-  `la base ne répond pas depuis ${ATTENTE_OUVERTURE_MS / 1000} s (une autre fenêtre la tient peut-être) — ferme les autres onglets, puis « Recharger »`
+  `la base ne répond pas depuis ${ATTENTE_OUVERTURE_MS / 1000} s (une autre fenêtre la tient peut-être) — fermez les autres onglets, puis « Recharger »`
 
 /**
  * ⚠️ `onblocked` EST OBLIGATOIRE (11A-1, panne c). Sans lui, une ouverture
@@ -797,8 +797,8 @@ function openDb(name: string, version?: number, borne = true, revenue?: () => vo
  * (le nom technique entre parenthèses sert au diagnostic, pas au message). */
 function raisonEcriture(err: DOMException | null): string {
   const nom = err?.name ?? ''
-  if (nom === 'QuotaExceededError') return 'il n’y a plus de place sur le disque pour cette image — libère de l’espace, puis réessaie'
-  if (nom === 'UnknownError') return 'le navigateur a refusé d’écrire l’image sur le disque (espace insuffisant ?) — libère de la place, puis réessaie'
+  if (nom === 'QuotaExceededError') return 'il n’y a plus de place sur le disque pour cette image — libérez de l’espace, puis réessayez'
+  if (nom === 'UnknownError') return 'le navigateur a refusé d’écrire l’image sur le disque (espace insuffisant ?) — libérez de la place, puis réessayez'
   return `la base a refusé l’écriture de l’image${nom === '' ? '' : ` (${nom})`}`
 }
 
@@ -1293,7 +1293,7 @@ export class Persistence {
         if (bloquee) {
           console.warn('[encre] montée de la base BLOQUÉE par une autre fenêtre — rien ne s’écrit tant qu’elle la tient')
           this.annoncerPanne(
-            'une autre fenêtre de ce canvas tient la base : RIEN n’est enregistré tant qu’elle est ouverte — ferme-la, l’enregistrement reprendra de lui-même',
+            'une autre fenêtre de ce canvas tient la base : RIEN n’est enregistré tant qu’elle est ouverte — fermez-la, l’enregistrement reprendra de lui-même',
           )
         } else this.refuserMontee(err instanceof Error ? err.message : String(err))
         this.rouvrirApresMontee(gen, base, bloquee)
@@ -1415,7 +1415,7 @@ export class Persistence {
     // Message TRANSITOIRE, et il dit vrai : rien n'a été vidé, la file part au
     // prochain flush. C'est `onReprise` (sur le `complete` de ce flush-là) qui
     // l'effacera.
-    this.onEchec?.(`la connexion à la base s’est fermée (${quoi}) — elle se rouvre, ton travail est en file`)
+    this.onEchec?.(`la connexion à la base s’est fermée (${quoi}) — elle se rouvre, votre travail est en file`)
     const gen = this.generation
     const base = this.base
     openDb(base)
@@ -1785,7 +1785,7 @@ export class Persistence {
       try {
         tx = db.transaction('images', 'readwrite')
       } catch {
-        reject(new Error('la base a refusé l’écriture de l’image — recharge la page, puis réessaie'))
+        reject(new Error('la base a refusé l’écriture de l’image — rechargez la page, puis réessayez'))
         return
       }
       tx.objectStore('images').put(rec)
@@ -3325,17 +3325,17 @@ function refusBase(err: unknown, defaut: string): Error {
   const nom = err instanceof DOMException || err instanceof Error ? err.name : ''
   if (nom === 'QuotaExceededError') {
     return new Error(
-      'il n’y a plus de place pour la copie de secours — libère de l’espace disque, puis réessaie',
+      'il n’y a plus de place pour la copie de secours — libérez de l’espace disque, puis réessayez',
     )
   }
   if (nom === 'VersionError') {
     return new Error('ce document a été écrit par une version plus récente de l’application')
   }
   if (nom === 'InvalidStateError' || nom === 'TransactionInactiveError') {
-    return new Error('la connexion à la base a été fermée en cours de route — recharge la page, puis réessaie')
+    return new Error('la connexion à la base a été fermée en cours de route — rechargez la page, puis réessayez')
   }
   if (nom === 'UnknownError') {
-    return new Error('le navigateur a refusé d’écrire sur le disque (espace insuffisant ?) — libère de la place, puis réessaie')
+    return new Error('le navigateur a refusé d’écrire sur le disque (espace insuffisant ?) — libérez de la place, puis réessayez')
   }
   return new Error(nom === '' ? defaut : `${defaut} (${nom})`)
 }
@@ -3373,7 +3373,7 @@ function ouvrirSecours(): Promise<IDBDatabase> {
     req.onblocked = () => {
       if (regle) return
       regle = true
-      reject(new Error('la base de secours est tenue par une autre fenêtre — ferme les autres onglets'))
+      reject(new Error('la base de secours est tenue par une autre fenêtre — fermez les autres onglets'))
     }
   })
 }
@@ -3427,7 +3427,7 @@ function ouvrirSource(nom: string): Promise<IDBDatabase> {
     req.onblocked = () => {
       if (regle) return
       regle = true
-      reject(new Error(`la base « ${nom} » est tenue par une autre fenêtre — ferme-la puis réessaie`))
+      reject(new Error(`la base « ${nom} » est tenue par une autre fenêtre — fermez-la puis réessayez`))
     }
   })
 }

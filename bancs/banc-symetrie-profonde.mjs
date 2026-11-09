@@ -422,7 +422,7 @@ const toastTexte = (page) => page.evaluate(() => document.getElementById('toast'
 /** T1b garde cause + sortie dans la rangée live ; le détail du style se lit
  * dans l’Aide, au lieu de répéter un paragraphe dans le panneau. */
 const noteHorsPortee = (s) => /⚠\s*(?:trop loin|ailleurs dans le zoom)/i.test(s) || /HORS DE PORTÉE/i.test(s)
-const sortieGuideVisible = (s) => /rechoisis (?:le guide|«)/i.test(s)
+const sortieGuideVisible = (s) => /rechoisissez (?:le guide|«)/i.test(s)
 const noteAucuneReplique = (s) => /aucune réplique ici|rien n’est tracé ni répliqué|rien n'est tracé ni répliqué/i.test(s)
 const noteAssistance = (s) => /assistance conservée si active|assistance.{0,80}reste active/i.test(s)
 const aideGuidesTexte = (page) => page.evaluate(() => document.getElementById('aide-guides')?.textContent ?? '')
@@ -1097,7 +1097,7 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       const toastE = await toastTexte(page)
       j.cas(
         'trop loin · ×10²⁰ — le PREMIER relâché de l’épisode nomme le refus « Symétrie suspendue … trop loin », et annonce la sortie douce',
-        'toast « Symétrie suspendue … trop loin … rechoisis »',
+        'toast « Symétrie suspendue … trop loin … rechoisissez »',
         `toast « ${toastE.slice(0, 120)} »`,
         /sym/i.test(toastE) && /suspendue/i.test(toastE) && /trop loin/i.test(toastE) && /rechoisis/i.test(toastE),
       )
@@ -1138,7 +1138,7 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       const note30 = await lireNote(page)
       j.cas(
         'trop loin · ×10³⁰ — au relâché : l’original SEUL ; même épisode, le refus déjà dit ne relance PAS de toast ; la note le dit toujours',
-        'horsDePortee « loin » ; 1 trait ; aucun toast « suspendue » ; note « trop loin » et « Rechoisis »',
+        'horsDePortee « loin » ; 1 trait ; aucun toast « suspendue » ; note « trop loin » et « Rechoisissez »',
         `horsDePortee « ${g30.hors} » · ${neufs.length} trait(s) · toast « ${toast2.slice(0, 80)} » · note « ${note30.slice(0, 60)}… »`,
         g30.hors === 'loin' && neufs.length === 1 && !/suspendue/i.test(toast2) &&
           noteHorsPortee(note30) && /trop loin/i.test(note30) && sortieGuideVisible(note30) && noteAucuneReplique(note30),
@@ -1671,9 +1671,9 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       const detailAide = await aideGuidesTexte(page)
       j.cas(
         'rafale · toast, cause/sortie dans la rangée et détail du style dans l’Aide',
-        'toast « hors de portée … rechoisis Symétrie … style gardé » ; rangée cause/sortie ; Aide confirme le style gardé',
+        'toast « hors de portée … rechoisissez Symétrie … style gardé » ; rangée cause/sortie ; Aide confirme le style gardé',
         `toast « ${(transition[0] ?? '').slice(0, 110)} » · note « ${note} » · Aide « ${detailAide.slice(-180)} »`,
-        transition.length === 1 && /rechoisis « Symétrie »/i.test(transition[0]) && /style gardé/i.test(transition[0]) &&
+        transition.length === 1 && /rechoisissez « Symétrie »/i.test(transition[0]) && /style gardé/i.test(transition[0]) &&
           noteHorsPortee(note) && sortieGuideVisible(note) && noteAucuneReplique(note) &&
           /rechoisir le mode ramène.*gardant son style/i.test(detailAide),
       )
@@ -2246,7 +2246,7 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       const noteT = await lireNote(page)
       j.cas(
         `relecture · le nœud ${T} recréé ailleurs n’adopte PAS l’ancre orpheline : rien de tracé, la note le dit`,
-        'nd −2, 0 segment, rangée qui nomme la cause et « rechoisis le guide »',
+        'nd −2, 0 segment, rangée qui nomme la cause et « rechoisissez le guide »',
         `nd ${gT.nd} · ${trT.segs.length} seg. · note « ${noteT.slice(0, 80)} »`,
         gT.nd === -2 && trT.segs.length === 0 && noteHorsPortee(noteT) && sortieGuideVisible(noteT) && noteAucuneReplique(noteT),
       )

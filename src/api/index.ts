@@ -212,7 +212,7 @@ export function creerApi(hote: ApiHote): EncreApi {
      * rien à l'écran ne le disait : l'utilisateur cherchait un bouton qui
      * n'existe pas. Un état a un indicateur, une sortie, ET un chemin de retour.
      */
-    const retour = agents > 0 ? ' — recharge la page pour rebrancher un agent' : ''
+    const retour = agents > 0 ? ' — rechargez la page pour rebrancher un agent' : ''
     hote.toast(
       n > 0 || annule !== null || agents > 0
         ? `${tete}Pilotage coupé — ${n} commande(s) annulée(s)${suite}${retour}`

@@ -509,7 +509,7 @@ await jouer('BANC DU DÉGRADÉ AU DOCUMENT (G0)', async (j) => {
         `préservation ${ecF.e.preservation} · objets ${ecF.e.objetsPreserves} · inconnu ${ecF.e.genreInconnuVu} · enabled ${ecF.e.enabled} · aplats chargés ${ecF.aplats} · disque ${JSON.stringify(recF?.peinture)} · « ${ecF.bandeau.slice(0, 70)}… »`,
         ecF.e.preservation === true && ecF.e.objetsPreserves === 1 && ecF.e.genreInconnuVu === true && ecF.e.enabled === false &&
           // Le bandeau RÉSUME la cause « version plus récente » (`causeSauvegarde`).
-          ecF.aplats === 0 && recF?.peinture?.genre === 'motif-futur' && /Version incompatible · mets l’application à jour/.test(ecF.bandeau))
+          ecF.aplats === 0 && recF?.peinture?.genre === 'motif-futur' && /Version incompatible · mettez l’application à jour/.test(ecF.bandeau))
       // Le réimport du `.encre` sain est LA sortie de la préservation : la base revient.
       const sortie = await importerB64(page, b64)
       j.cas('P · sortie : le réimport du `.encre` sain rend le dégradé au bit et rallume l’écriture',
@@ -534,7 +534,7 @@ await jouer('BANC DU DÉGRADÉ AU DOCUMENT (G0)', async (j) => {
         `préservation ${ecE.e.preservation} · objets ${ecE.e.objetsPreserves} · inconnu ${ecE.e.genreInconnuVu} · enabled ${ecE.e.enabled} · aplats ${ecE.aplats} · illisibles ${ecE.e.peinturesIllisibles} · disque ${recE?.peinture?.etendue} · « ${ecE.bandeau.slice(0, 60)}… »`,
         ecE.e.preservation === true && ecE.e.objetsPreserves === 1 && ecE.e.genreInconnuVu === true && ecE.e.enabled === false &&
           ecE.aplats === 0 && ecE.e.peinturesIllisibles === 0 && recE?.peinture?.etendue === 'spirale' &&
-          /Version incompatible · mets l’application à jour/.test(ecE.bandeau))
+          /Version incompatible · mettez l’application à jour/.test(ecE.bandeau))
       const sortie2 = await importerB64(page, b64)
       j.cas('P · sortie : le réimport du `.encre` sain rend le dégradé et rallume l’écriture', 'ok · écriture allumée',
         `ok ${sortie2?.ok} · enabled ${(await page.evaluate(() => window.__encre.ecriture())).enabled}`,

@@ -1063,7 +1063,7 @@ export function installLayerPanel(
     const lib = (b: HTMLButtonElement, t: string): void => {
       b.querySelector('.lib')!.textContent = t
     }
-    const auMoinsDeux = 'Choisis au moins deux calques (⌘clic sur une autre rangée)'
+    const auMoinsDeux = 'Choisissez au moins deux calques (⌘clic sur une autre rangée)'
     lib(tousBtn, secondary.size > 0 ? 'Tout désélectionner' : 'Tout sélectionner')
     possible(
       tousBtn,
@@ -1468,7 +1468,7 @@ export function installLayerPanel(
       pinceCumul = 0
       pinceRefuse = pinceLot.length < 2
       if (pinceRefuse) {
-        hooks.onRefus('Pincer fusionne les calques choisis — choisis-en au moins deux (⌘clic ou balayage → sur une autre rangée)')
+        hooks.onRefus('Pincer fusionne les calques choisis — choisissez-en au moins deux (⌘clic ou balayage → sur une autre rangée)')
       } else {
         // Les centres, lus UNE fois (layout au repos) ; le centre du lot = leur moyenne.
         const vus: Array<{ el: HTMLElement; c: number }> = []

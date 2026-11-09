@@ -143,7 +143,7 @@ function appliquer(quoi: string, base: RegionEcran, dx: number, dy: number): voi
 export function ouvrirRegion(depart?: RegionEcran): void {
   if (el === null || hote === null) return
   if (hote.gesteActif()) {
-    hote.toast('Termine le geste avant de choisir une région')
+    hote.toast('Terminez le geste avant de choisir une région')
     return
   }
   // Un cadre de départ raisonnable : le centre de la fenêtre, aux deux tiers.
@@ -175,7 +175,7 @@ export function installRegion(h: RegionHote): void {
   }
   document.getElementById('region-valider')?.addEventListener('click', () => {
     if (rect.w < MIN_COTE || rect.h < MIN_COTE) {
-      hote?.toast(`Région trop petite (${Math.round(rect.w)} × ${Math.round(rect.h)} px) — tire un rectangle plus grand`)
+      hote?.toast(`Région trop petite (${Math.round(rect.w)} × ${Math.round(rect.h)} px) — tirez un rectangle plus grand`)
       return
     }
     const r = { ...rect }

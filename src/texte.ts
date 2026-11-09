@@ -1767,7 +1767,7 @@ function surTouche(e: KeyboardEvent): void {
       // d'AVANT, sous un bloc qui n'est pas encore posé : l'utilisateur croirait
       // annuler sa frappe.
       consommer()
-      hote?.toast('Termine ou annule le texte (Terminé / Échap) avant d’annuler')
+      hote?.toast('Terminez ou annulez le texte (Terminé / Échap) avant d’annuler')
       return
     }
     // Les autres raccourcis à commande passent : ils ne touchent pas au bloc.
@@ -1913,7 +1913,7 @@ export function ouvrirTexte(
 ): void {
   if (composition !== null) return
   if (hote !== null && hote.gesteActif()) {
-    hote.toast('Termine le geste avant d’ajouter du texte')
+    hote.toast('Terminez le geste avant d’ajouter du texte')
     return
   }
   // `centre` et le zoom sont dans les unités de `nd` (A53) : le posé du canevas
@@ -2093,8 +2093,8 @@ export function poserTexteApi(o: {
   // `texteActif()` et non `composition !== null` : le second RÉTRÉCIRAIT le
   // type de `composition` à `null` pour tout le reste de la fonction, et le
   // test qui suit l'ouverture ne compilerait plus.
-  if (texteActif()) return refus('verrou', 'une saisie de texte est déjà ouverte — pose-la ou annule-la d’abord')
-  if (hote !== null && hote.gesteActif()) return refus('verrou', 'termine le geste avant de poser du texte')
+  if (texteActif()) return refus('verrou', 'une saisie de texte est déjà ouverte — posez-la ou annulez-la d’abord')
+  if (hote !== null && hote.gesteActif()) return refus('verrou', 'terminez le geste avant de poser du texte')
   if (!policesPretes) return refus('interne', 'les polices ne sont pas encore chargées')
   if (o.texte.trim() === '') return refus('entree-invalide', 'texte vide')
   if (o.texte.length > TEXTE_MAX) {
@@ -2118,7 +2118,7 @@ export function poserTexteApi(o: {
   if (!Number.isFinite(px) || px < TEXTE_BORNES.taille.min || px > TEXTE_BORNES.taille.max) {
     return refus('entree-invalide',
       `corps de ${Math.round(px * 100) / 100} px de dessin, hors des bornes du texte [${TEXTE_BORNES.taille.min}, ${TEXTE_BORNES.taille.max}]` +
-      ` — le corps demandé est converti au zoom courant (×${Math.round(zoom * 1e6) / 1e6}) ; change la taille, ou zoome`)
+      ` — le corps demandé est converti au zoom courant (×${Math.round(zoom * 1e6) / 1e6}) ; changez la taille, ou zoomez`)
   }
   const avant: EtatTexte = { ...etat }
   try {
@@ -2261,7 +2261,7 @@ export function basculerTexte(): void {
     return
   }
   togglePopover('texte')
-  if (panneauOuvert) hote?.toast('Touche le canevas pour placer le texte · contours uniquement')
+  if (panneauOuvert) hote?.toast('Touchez le canevas pour placer le texte · contours uniquement')
 }
 
 // ──────────────────────────────── les commandes ──────────────────────────────
@@ -2337,7 +2337,7 @@ export function setCrenageTexte(v: number): void {
   const c = composition
   if (c === null) return
   if (c.caret <= 0 || c.caret >= c.texte.length) {
-    hote?.toast('Place le curseur ENTRE deux lettres pour les créner')
+    hote?.toast('Placez le curseur ENTRE deux lettres pour les créner')
     return
   }
   const b = borner(v, TEXTE_BORNES.crenage.min, TEXTE_BORNES.crenage.max)
@@ -2595,15 +2595,15 @@ function ennuis(mise: Mise, bref = false): string | null {
   const n = mise.absents
   if (n > 0) {
     bouts.push(
-      bref ? `⚠ ${n} absents · importe une fonte` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importe une police complète)`,
+      bref ? `⚠ ${n} absents · importez une fonte` : `${n} caractère${n > 1 ? 's' : ''} absent${n > 1 ? 's' : ''} de cette police (les fontes embarquées ne portent que le latin — importez une police complète)`,
     )
   }
   const a = p?.alerte() ?? null
   if (a !== null) {
     if (!bref) bouts.push(a)
     else {
-      if (/glyphe.*trop complexe/i.test(a)) bouts.push('⚠ Glyphes complexes · change de police')
-      if (/table de caractères démesurée/i.test(a)) bouts.push('⚠ Table de police trop grande · change de police')
+      if (/glyphe.*trop complexe/i.test(a)) bouts.push('⚠ Glyphes complexes · changez de police')
+      if (/table de caractères démesurée/i.test(a)) bouts.push('⚠ Table de police trop grande · changez de police')
     }
   }
   return bouts.length === 0 ? null : bouts.join(bref ? '\n' : ' · ')
@@ -2617,7 +2617,7 @@ function phrase(mise: Mise): readonly string[] {
   const annonce = ['À poser · contours non pleins']
   if (!policesPretes) return [...annonce, 'Chargement des polices…']
   const p = policeCourante()
-  if (p === null) return [...annonce, '⚠ Police illisible · importe une police']
+  if (p === null) return [...annonce, '⚠ Police illisible · importez une police']
   if (composition === null) return [...annonce, `${polices.length} police(s) disponible(s)`]
   // Même mise et même préchauffage que l’annonce précédente ; aucun deuxième composer.
   const mal = ennuis(mise, true)

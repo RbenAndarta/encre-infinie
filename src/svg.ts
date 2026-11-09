@@ -104,7 +104,7 @@ export function planifierSvg(inv: InventaireVectoriel): PlanVectoriel {
     octetsParSommet: OCTETS_PAR_SOMMET,
     budget: BUDGET_OCTETS,
     hypothese: `Estimation à ${OCTETS_PAR_POINT} octets par point, mesurée au banc sur des documents de 1 000 et 8 000 traits ; un dessin fait très zoomé produit une spline plus fine, donc un fichier plus gros.`,
-    sortie: 'Exporte « Vue actuelle » plutôt que tout le dessin, ou choisis le PNG.',
+    sortie: 'Exportez « Vue actuelle » plutôt que tout le dessin, ou choisissez le PNG.',
   })
 }
 

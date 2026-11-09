@@ -885,8 +885,8 @@ export function ancreRepliques(cam: Camera, nd: number): number[] | string {
   // Court (A74c) : Reda lit vite, et la sortie DOUCE — rechoisir le guide, qui
   // garde le style — passe avant « Réinitialiser », qui remet aussi l'usine.
   return pourquoiHors === 'loin'
-    ? 'Symétrie suspendue : centre hors de portée (trop loin) — rechoisis « Symétrie » dans Guides pour le ramener ici, style gardé'
-    : 'Symétrie suspendue : centre hors de portée (posé ailleurs dans le zoom) — rechoisis « Symétrie » dans Guides pour le ramener ici, style gardé'
+    ? 'Symétrie suspendue : centre hors de portée (trop loin) — rechoisissez « Symétrie » dans Guides pour le ramener ici, style gardé'
+    : 'Symétrie suspendue : centre hors de portée (posé ailleurs dans le zoom) — rechoisissez « Symétrie » dans Guides pour le ramener ici, style gardé'
 }
 
 /**
@@ -1677,9 +1677,9 @@ function signalerHors(h: Hors): void {
   // gardant son style (`setModeGuide`) ; « Réinitialiser » remet aussi l'usine.
   const nom = BOUTON_MODE[etat.mode]
   if (h === 'ailleurs') {
-    hote?.toast(`Guide hors de portée ici (centre posé ailleurs dans le zoom) — rechoisis « ${nom} » dans Guides pour le ramener, style gardé`)
+    hote?.toast(`Guide hors de portée ici (centre posé ailleurs dans le zoom) — rechoisissez « ${nom} » dans Guides pour le ramener, style gardé`)
   } else if (h === 'loin') {
-    hote?.toast(`Guide hors de portée ici (centre trop loin) — rechoisis « ${nom} » dans Guides pour le ramener, style gardé`)
+    hote?.toast(`Guide hors de portée ici (centre trop loin) — rechoisissez « ${nom} » dans Guides pour le ramener, style gardé`)
   }
   majPanneau()
 }
@@ -2037,7 +2037,7 @@ export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
     if (etat.pf.length >= PF_MAX) {
       // Un refus S'ANNONCE (règle UX de Reda) : sans ce mot, le troisième tap
       // sans effet passerait pour un bug de visée.
-      hote?.toast(`Trois points de fuite au maximum — retire-en un pour en poser un autre`)
+      hote?.toast(`Trois points de fuite au maximum — retirez-en un pour en poser un autre`)
       return true
     }
     const [wx, wy] = cam.screenToWorld(e.clientX, e.clientY)
@@ -2111,7 +2111,7 @@ function demarrer(e: PointerEvent, quoi: 'position' | 'rotation', cam: Camera): 
      */
     if (cam.node !== ndPrise) {
       fin()
-      hote?.toast('Glissement du guide arrêté : le zoom a changé d’étage — reprends le nœud')
+      hote?.toast('Glissement du guide arrêté : le zoom a changé d’étage — reprenez le nœud')
       return
     }
     cam.ecranVersNoeud(ev.clientX, ev.clientY, ndPrise)
@@ -2215,7 +2215,7 @@ function demarrerPF(e: PointerEvent, index: number, cam: Camera): void {
  * reposer un point coûte un tap, l'armement serait plus cher que l'erreur. */
 export function retirerPointFuite(): void {
   if (pfSelection < 0 || pfSelection >= etat.pf.length) {
-    hote?.toast('Aucun point de fuite sélectionné — touche-en un d’abord')
+    hote?.toast('Aucun point de fuite sélectionné — touchez-en un d’abord')
     return
   }
   etat.pf.splice(pfSelection, 1)
@@ -2242,7 +2242,7 @@ export function finGeste(): void {
 function refuse(quoi: string): boolean {
   if (hote === null) return true
   if (hote.gesteActif()) {
-    hote.toast(`Termine le geste avant de ${quoi}`)
+    hote.toast(`Terminez le geste avant de ${quoi}`)
     return true
   }
   return false
@@ -2342,7 +2342,7 @@ export function setModeGuide(m: GuideMode, centre?: CentreGuide): void {
   hote?.repeindre()
   hote?.enregistrer()
   majPanneau()
-  if (m === 'perspective' && modeAvant !== m && etat.pf.length === 0) hote?.toast('Touche le canevas pour poser un point de fuite · trois maximum')
+  if (m === 'perspective' && modeAvant !== m && etat.pf.length === 0) hote?.toast('Touchez le canevas pour poser un point de fuite · trois maximum')
 }
 
 /**
@@ -2521,8 +2521,8 @@ function majPanneau(): void {
 function note(): string {
   if (etat.mode === 'aucun') return 'Aucun guide'
   if (horsDePortee !== '') return horsDePortee === 'loin'
-    ? '⚠ Trop loin · rechoisis le guide'
-    : '⚠ Ailleurs dans le zoom · rechoisis le guide'
+    ? '⚠ Trop loin · rechoisissez le guide'
+    : '⚠ Ailleurs dans le zoom · rechoisissez le guide'
   if (estPerspective()) return 'Perspective : ' + etat.pf.length + ' point(s)'
   const deg = Math.round(((etat.angle * 180) / Math.PI) % 360)
   if (estGrille()) return `${BOUTON_MODE[etat.mode]} · ${etat.pas} unités · ${deg}°`

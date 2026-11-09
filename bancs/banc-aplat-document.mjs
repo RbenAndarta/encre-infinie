@@ -88,7 +88,7 @@ const docEtat = (page) =>
 /**
  * LE BANDEAU ENTIER, lu dans la page : depuis `causeSauvegarde` (main.ts), la
  * ligne VISIBLE résume la cause (« Version incompatible · mets l’application à
- * jour », « Base bloquée · ferme l’autre fenêtre ») et la cause ENTIÈRE est son
+ * jour », « Base bloquée · fermez l’autre fenêtre ») et la cause ENTIÈRE est son
  * infobulle (`title`). Les oracles de ce banc cherchaient les mots de la cause
  * dans la seule ligne visible : rouges depuis le résumé, sur HEAD comme ailleurs
  * (dette nommée au 07/11). Ils lisent désormais les deux, séparés par « — ».

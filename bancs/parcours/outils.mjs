@@ -1635,7 +1635,7 @@ export const PARCOURS = {
    * D92 — le bandeau a deux niveaux. PROUVE, avec l'instrument de
    * `banc-ecriture-refusee` (avortement de transaction = quota ; refus
    * d'ouverture = panne fatale) : (1) un refus repris affiche le message
-   * transitoire « … reprise … ton travail est là » PUIS il s'efface seul ;
+   * transitoire « … travail conservé · reprise … » PUIS il s'efface seul ;
    * (2) une panne fatale ÉCRASE un transitoire en cours ; (3) après le fatal,
    * de nouveaux traits ne le remplacent pas par un transitoire.
    */
@@ -1652,7 +1652,7 @@ export const PARCOURS = {
       await tracerLot(page, cdp, 6, 300, 260)
       const g1 = await guetterBandeau(page, 3400)
       const tx = await transactions(page)
-      j.cas('(1) un refus REPRIS : le transitoire s’affiche, dit « reprise / ton travail est là »…', 'bandeau vu, texte transitoire, un ABORT au journal', `repos ${repos.visible} · vu ${JSON.stringify(g1.vu)} · ABORT ${tx.some((t) => t.etat === 'ABORT')}`, repos.visible === false && g1.vu !== null && /repris/i.test(g1.vu.texte) && /ton travail est là/i.test(g1.vu.texte) && tx.some((t) => t.etat === 'ABORT'))
+      j.cas('(1) un refus REPRIS : le transitoire s’affiche, dit « reprise / travail conservé »…', 'bandeau vu, texte transitoire, un ABORT au journal', `repos ${repos.visible} · vu ${JSON.stringify(g1.vu)} · ABORT ${tx.some((t) => t.etat === 'ABORT')}`, repos.visible === false && g1.vu !== null && /repris/i.test(g1.vu.texte) && /travail conservé/i.test(g1.vu.texte) && tx.some((t) => t.etat === 'ABORT'))
       j.cas('(1bis) … puis il S’EFFACE tout seul', 'final masqué', JSON.stringify(g1.final), g1.final.visible === false)
       // (2) quatre refus d'affilée (le transitoire tient), puis la panne fatale.
       await armerSabotage(page, 4)

@@ -6936,7 +6936,7 @@
       <!-- LE BOUTON CARRÉ (TL2) : la pipette, comme chez Procreate — allumé tant
            qu'elle est armée (Échap ou une prise la désarment). Le Studio s'ouvre
            d'un tap sur la carte active de la bibliothèque. -->
-      <button id="btn-modify" title="Pipette — touche la toile pour prendre une couleur (⌥ + clic). Échap pour sortir" aria-label="Pipette" aria-pressed="false">
+      <button id="btn-modify" title="Pipette — touchez la toile pour prendre une couleur (⌥ + clic). Échap pour sortir" aria-label="Pipette" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="10" height="10" rx="2"/></svg>
       </button>
       <input type="range" id="curseur-opacite" title="Opacité de la brosse — glisser" min="0.05" max="1" step="0.05" />
@@ -7134,7 +7134,7 @@
         <input id="act-image-fichier-entree" type="file" accept="image/*" multiple hidden />
         <input id="act-image-photo-entree" type="file" accept="image/*" multiple hidden />
         <input id="act-image-camera-entree" type="file" accept="image/*" capture="environment" hidden />
-        <button id="act-texte" class="ui-rangee ui-lien" title="Ouvre le panneau Texte ; touche le canevas pour placer le bloc (Échap pour sortir)"><span class="ui-libelle">Ajouter du texte</span><span aria-hidden="true">›</span></button>
+        <button id="act-texte" class="ui-rangee ui-lien" title="Ouvre le panneau Texte ; touchez le canevas pour placer le bloc (Échap pour sortir)"><span class="ui-libelle">Ajouter du texte</span><span aria-hidden="true">›</span></button>
       </div>
       <!-- TOILE (TB) : le guide de dessin comme dans Procreate (Actions › Toile)
            — l'interrupteur dit si un guide est allumé et l'éteint, la rangée
@@ -7253,7 +7253,7 @@
             <button class="ui-aide-lien" data-ui-aide="aide-partager-reference">Lire dans l’Aide ›</button>
           </div>
         </div>
-        <button id="ref-importer" class="pop-action sobre" title="Afficher une image sous ton dessin pour la décalquer">
+        <button id="ref-importer" class="pop-action sobre" title="Afficher une image sous votre dessin pour la décalquer">
           ▣ Importer une image…
         </button>
         <input id="ref-fichier" type="file" accept="image/*" hidden />
@@ -7376,7 +7376,7 @@
             <h3 class="ui-titre" id="pref-titre-gestes" tabindex="-1">Contrôles gestuels</h3>
             <button class="ui-info" data-ui-info aria-label="Aide : Contrôles gestuels" aria-expanded="false" aria-controls="pref-bulle-gestes">ⓘ</button>
           <div class="ui-bulle" id="pref-bulle-gestes" role="note" hidden>
-            <span class="ui-bulle-texte">Écran tactile ou trackpad requis. En cas de ⚠, désactive le frottement.</span>
+            <span class="ui-bulle-texte">Écran tactile ou trackpad requis. En cas de ⚠, désactivez le frottement.</span>
             <button class="ui-aide-lien" data-ui-aide="aide-pref-gestes">Lire dans l’Aide ›</button>
           </div>
           </div>
@@ -7472,7 +7472,7 @@
         <button id="ajust-curves" class="pop-action" title="Graphe à 11 nœuds, courbes Gamma / R / V / B, histogramme pondéré par l’encre du calque">
           Courbes
         </button>
-        <button id="ajust-gradient" class="pop-action" title="La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou un dégradé à toi">
+        <button id="ajust-gradient" class="pop-action" title="La couleur de chaque trait remplacée par celle d’un dégradé, à sa clarté — 8 préréglages ou votre propre dégradé">
           Carte de dégradé
         </button>
         <hr class="exp-sep" />
@@ -7480,7 +7480,7 @@
         <button id="ajust-blur" class="pop-action" title="Flou gaussien du calque actif — rayon en unités de dessin, donc le flou suit le dessin quand on zoome">
           Flou gaussien
         </button>
-        <button id="ajust-motion" class="pop-action" title="Flou de mouvement — glisse sur le canvas dans la direction voulue : le geste donne la direction ET la course">
+        <button id="ajust-motion" class="pop-action" title="Flou de mouvement — glissez sur le canvas dans la direction voulue : le geste donne la direction ET la course">
           Flou de mouvement
         </button>
         <button id="ajust-sharpen" class="pop-action" title="Renforce les transitions clair/sombre — masque flou, rayon en pixels d’écran">
@@ -7700,7 +7700,7 @@
         <button id="gd-points" title="Points — le quadrillage de carnet à points, aux intersections de la grille">
           Points
         </button>
-        <button id="gd-perspective" title="Perspective — pose jusqu'à 3 points de fuite en touchant le canevas">
+        <button id="gd-perspective" title="Perspective — posez jusqu'à 3 points de fuite en touchant le canevas">
           Perspective
         </button>
       </div>
@@ -7710,7 +7710,7 @@
              l'état vide est nommé plutôt que laissé muet. -->
         <div id="gd-persp-bloc" style="display: none">
           <p class="sel-rgl-note" id="gd-pf-compte"></p>
-          <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touche un nœud pour le sélectionner)">
+          <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touchez un nœud pour le sélectionner)">
             ✕ Retirer le point sélectionné
           </button>
 
@@ -7785,7 +7785,7 @@
       <div class="panneau-corps">
         <div id="tx-vide">
 
-          <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvre une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
+          <button id="tx-ajouter" class="pop-action" title="Voie de secours : ouvrez une boîte de saisie au CENTRE DE LA VUE, sans avoir à viser">
             + Ajouter du texte (au centre de la vue)
           </button>
         </div>
@@ -7981,10 +7981,10 @@
              sélectionner, pas après. « Automatic » (T6) a rejoint la liste au
              prix annoncé : un bouton ici, une ligne dans SEL_MODES. -->
         <div id="sel-modes">
-          <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (repose la pointe sur le dernier nœud pour continuer)">
+          <button id="btn-sel-mode-lasso" title="Lasso — tracé à main levée (reposez la pointe sur le dernier nœud pour continuer)">
             Lasso
           </button>
-          <button id="btn-sel-mode-polygonal" title="Polygone — un tap = un sommet ; tape le premier nœud ou ⏎ pour fermer, Échap pour annuler">
+          <button id="btn-sel-mode-polygonal" title="Polygone — un tap = un sommet ; tapez le premier nœud ou ⏎ pour fermer, Échap pour annuler">
             Polygone
           </button>
           <button id="btn-sel-mode-rect" title="Rectangle — ⇧ carré, ⌥ depuis le centre">
@@ -7995,7 +7995,7 @@
           </button>
           <button
             id="btn-sel-mode-auto"
-            title="Automatique — pose la pointe sur un trait (il devient la référence), glisse horizontalement pour régler le seuil de distance de couleur. Sélectionne des TRAITS, pas des régions."
+            title="Automatique — posez la pointe sur un trait (il devient la référence), glissez horizontalement pour régler le seuil de distance de couleur. Sélectionnez des TRAITS, pas des régions."
           >
             Automatique
           </button>
@@ -8316,7 +8316,7 @@
             <p>Si le fichier de palettes est illisible, une ancienne liste lisible est restaurée ; à défaut, les couleurs par défaut sont utilisées. L’original reste intact jusqu’à la prochaine modification ou activation de palette réussie, qui le remplace. Exporter les palettes récupérées avant de les modifier permet de les garder.</p>
           </section>
           <section id="aide-texte" tabindex="-1"><h3>Texte et espacement</h3><p>
-            <b>Clique sur le canevas</b> pour poser le texte là où tu veux. Un bloc
+            <b>Cliquez sur le canevas</b> pour poser le texte là où vous voulez. Un bloc
             se pose en <b>contours</b> : chaque lettre devient des traits
             ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
             comme le reste du dessin.
@@ -8332,7 +8332,7 @@
           </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucun contour : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite un contour incomplet.</p>
 <p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
           <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
-            <b>Touche le canevas</b> pour poser un point de fuite (3 au maximum),
+            <b>Touchez le canevas</b> pour poser un point de fuite (3 au maximum),
             un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
             horizontale par le premier point, puis la droite qui joint les deux
             premiers.
@@ -8365,7 +8365,7 @@
           </section>
           <section id="aide-ajustements" tabindex="-1"><h3>Ajustements et masque</h3>
         <p class="sel-rgl-note aj-moitie">
-          <b>Corrections</b> — sur les traits : la couleur de tes traits est
+          <b>Corrections</b> — sur les traits : la couleur de vos traits est
           réécrite, donc <b>nette à tout zoom</b>, annulable à l’identique, exportée juste.
         </p>        <p class="sel-rgl-note aj-moitie">
           <b>Effets</b> — rendus à une échelle donnée : un flou ne se
@@ -8375,10 +8375,10 @@
           son calcul.
         </p>
             <p>Un ajustement porte sur le calque actif. Appliquer garde les réglages ; sortir sans Appliquer les annule. Les traits verrouillés ignorés sont comptés dans la barre.</p>
-            <p>Glisse horizontalement sur le canevas pour régler le canal choisi. Pour le flou de mouvement, glisse dans le sens de la traînée : sa longueur règle la course.</p>
+            <p>Glissez horizontalement sur le canevas pour régler le canal choisi. Pour le flou de mouvement, glissez dans le sens de la traînée : sa longueur règle la course.</p>
             <p>Sans masque, l’effet porte sur tout le calque. Peindre limite l’effet à la zone peinte ; Gomme retire l’effet de cette zone. Inverser porte l’effet hors de cette zone. Échap revient au réglage.</p>
-            <p>Courbes : l’histogramme montre l’avant de l’ajustement. Carte de dégradé : tape la bande pour ajouter un point, une pastille pour changer sa couleur, relâche dehors pour retirer.</p>
-            <p>Les longueurs affichées en pixels suivent le zoom courant. L’unité entre parenthèses est celle du dessin conservée dans le document ; hors d’échelle, dézoome pour régler.</p>
+            <p>Courbes : l’histogramme montre l’avant de l’ajustement. Carte de dégradé : tapez la bande pour ajouter un point, une pastille pour changer sa couleur, relâchez dehors pour retirer.</p>
+            <p>Les longueurs affichées en pixels suivent le zoom courant. L’unité entre parenthèses est celle du dessin conservée dans le document ; hors d’échelle, dézoomez pour régler.</p>
           </section>
           <section id="aide-selection-halo" tabindex="-1"><h3>Halo d’affichage</h3>
             <p>Le halo adoucit le bord affiché de la frontière. Il ne change ni l’encre ni ce qui est sélectionné : un trait est pris ou il ne l’est pas.</p>
@@ -8421,7 +8421,7 @@
             <p>⌘Z / ⇧⌘Z, ou toucher à deux doigts pour annuler et à trois pour rétablir. Maintenir enchaîne la rafale. Les gestes tactiles demandent un écran tactile ou un trackpad ; leurs actions se règlent dans Préférences › Contrôles gestuels.</p>
           </section>
           <section id="aide-galerie" tabindex="-1"><h3>Galerie et sauvegarde</h3>
-            <p>Exporte régulièrement une copie en .encre, même si le navigateur accepte le stockage persistant. Si le stockage n’est pas garanti, le navigateur peut effacer les documents pour libérer de la place. Un index indisponible laisse le document ouvert mais ne retient pas les changements du catalogue.</p>
+            <p>Exportez régulièrement une copie en .encre, même si le navigateur accepte le stockage persistant. Si le stockage n’est pas garanti, le navigateur peut effacer les documents pour libérer de la place. Un index indisponible laisse le document ouvert mais ne retient pas les changements du catalogue.</p>
             <p>« Modifié » est la dernière écriture disque connue de la Galerie, actualisée à l’ouverture du panneau et lors d’un changement de document. Une carte sans base ne peut pas être ouverte. Des cartes qui partagent leur base désignent le même dessin : supprimer l’une ne retire que sa ligne du catalogue.</p>
             <p>La dernière suppression est gardée dans le secours ; la suivante la remplace. Restaurer crée un nouveau document et garde la réserve. Jeter efface définitivement la réserve après confirmation. Son compteur inclut les enregistrements effacés qui sont purgés au chargement.</p>
             <div id="gal-details-index"></div>
@@ -8445,7 +8445,7 @@
           </section>
           <section id="aide-pref-gestes" tabindex="-1">
             <h3>Contrôles gestuels</h3>
-            <p class="note">Chaque toucher à deux, trois, quatre ou cinq doigts déclenche une seule action. Effacer par frottement utilise trois doigts. Si Vider le calque est aussi attribué au toucher à trois doigts, les mêmes doigts effacent qu’ils bougent ou non : désactive le frottement ou choisis une autre action.</p>
+            <p class="note">Chaque toucher à deux, trois, quatre ou cinq doigts déclenche une seule action. Effacer par frottement utilise trois doigts. Si Vider le calque est aussi attribué au toucher à trois doigts, les mêmes doigts effacent qu’ils bougent ou non : désactivez le frottement ou choisissez une autre action.</p>
             <p class="note">Ces gestes demandent un écran tactile ou un trackpad. Le navigateur ne fournit pas ici le double-tap, la pression latérale ni le survol du stylet, ou le compagnon à un doigt. Le menu Copier/Coller au balayage à trois doigts n’est pas livré dans cette tranche.</p>
             <p class="note">Formes automatiques : tenir la pointe immobile en fin de trait remplace le tracé par une ligne, une ellipse ou un rectangle. Maintien fixe l’attente ; Tremblement fixe le mouvement toléré en pixels d’écran. Échap annule le trait. Les réglages valent pour les traits suivants : celui en cours garde ses seuils de départ.</p>
           </section>
@@ -8533,7 +8533,7 @@
               <dd>Carré · cercle parfait</dd>
               <dt>⌥ pendant un rectangle / une ellipse</dt>
               <dd>Tracer depuis le CENTRE (à presser après le posé)</dd>
-              <dt>repose la pointe sur le dernier nœud</dt>
+              <dt>reposez la pointe sur le dernier nœud</dt>
               <dd>Continuer un lasso qu'on vient de lever</dd>
               <dt>mode Polygone</dt>
               <dd>Un tap = un sommet</dd>
@@ -8687,7 +8687,7 @@
         <div class="ui-entete">
           <h3 class="ui-titre">Choisir une action</h3>
           <button class="ui-info" data-ui-info aria-label="Aide : choix du QuickMenu" aria-expanded="false" aria-controls="qm-bulle">ⓘ</button>
-          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintiens un secteur pour changer son action.<br>Survole un choix pour lire son effet.</span></div>
+          <div class="ui-bulle" id="qm-bulle" role="note" hidden><span class="ui-bulle-texte">Maintenez un secteur pour changer son action.<br>Survolez un choix pour lire son effet.</span></div>
         </div>
         <div id="qm-actions"></div>
       </div>

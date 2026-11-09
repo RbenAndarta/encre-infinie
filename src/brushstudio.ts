@@ -1803,7 +1803,7 @@ function construireSections(): void {
         rangeeEchelle.classList.toggle('hors-outil', !utile)
         rangeeEchelle.title = utile
           ? ''
-          : 'Sans effet avec la gomme au passage (Pixel) : elle efface l’encre sans jamais désigner de trait. Passe la gomme en « Trait entier » pour filtrer par échelle.'
+          : 'Sans effet avec la gomme au passage (Pixel) : elle efface l’encre sans jamais désigner de trait. Passez la gomme en « Trait entier » pour filtrer par échelle.'
         if (utile) rangeeEchelle.removeAttribute('aria-disabled')
         else rangeeEchelle.setAttribute('aria-disabled', 'true')
         et.disabled = !utile
@@ -1815,7 +1815,7 @@ function construireSections(): void {
 
   ajouterSection('stabilisation', 'Stabilisation', (host) => {
     titre(host, 'Stabilisation', 'Trois façons de calmer la main, et toutes retardent la pointe : de la stabilité contre de la latence, chiffrée sous les curseurs.')
-    const c = curseur(host, 'Lissage', 'StreamLine — tire la ligne vers la moyenne du geste (appliqué au rendu)', (v) => t().setFacet('streamline', v))
+    const c = curseur(host, 'Lissage', 'StreamLine — tirez la ligne vers la moyenne du geste (appliqué au rendu)', (v) => t().setFacet('streamline', v))
     // Le Lissage est de la FORME (le reste de la section, des tables d'entrée de l'outil).
     const noteLissage = sousLibelle(host, '')
     const filtre = curseur(host, 'Filtre de mouvement', 'Écrête les tremblements sans moyenner : le geste voulu passe entier. Indépendant de la vitesse. Agit à la saisie : définitif.', (v) => setReglage('filtre', v))
@@ -2030,8 +2030,8 @@ function construireSections(): void {
       // remède compris (A82 n°3 — la couper à sa première proposition perdait
       // « remonte l'opacité à 100 % »), la raison entière en infobulle.
       const message = f.grain.raisonCourte === '' ? '' : f.durete.actif
-        ? '⚠ Trait doux · choisis une brosse opaque'
-        : '⚠ Encre opaque · remonte l’opacité à 100 %'
+        ? '⚠ Trait doux · choisissez une brosse opaque'
+        : '⚠ Encre opaque · remontez l’opacité à 100 %'
       if (pourquoi.textContent !== message) pourquoi.textContent = message
       const alerte = f.grain.raisonCourte !== ''
       if (pourquoi.classList.contains('ui-alerte') !== alerte) pourquoi.classList.toggle('ui-alerte', alerte)

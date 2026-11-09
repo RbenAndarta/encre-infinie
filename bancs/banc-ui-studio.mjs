@@ -1078,8 +1078,8 @@ await jouer('Brush Studio — sans prose (UI-1), plein écran (UI-2)', async (j)
       await section(page, 'Grain')
       const refus = await page.evaluate(() => [...document.querySelectorAll('#studio-reglages .sous-libelle')]
         .filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent.trim()))
-      j.cas('(X) A82 n°3 : le refus du grain, en une ligne, garde son REMÈDE', '« … remonte l’opacité à 100 % »', refus.join(' | ') || 'aucun',
-        refus.some((t) => /remonte l’opacité à 100 %/.test(t) && t.length <= BORNE))
+      j.cas('(X) A82 n°3 : le refus du grain, en une ligne, garde son REMÈDE', '« … remontez l’opacité à 100 % »', refus.join(' | ') || 'aucun',
+        refus.some((t) => /remontez l’opacité à 100 %/.test(t) && t.length <= BORNE))
       await fermerStudio(page)
       // n°4 — l'aperçu de la dynamique de couleur n'est plus rangé sous « Pression → couleur ».
       await page.evaluate(() => window.__encre.tools.choisirBrosse('pen'))

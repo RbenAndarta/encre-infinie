@@ -508,7 +508,7 @@ function predefinis(): Predefini[] {
       cle: 'session',
       icone: '🏠',
       nom: 'Session',
-      aide: "La vue par laquelle tu as ouvert ce document (remise à zéro à chaque ouverture)",
+      aide: "La vue par laquelle vous avez ouvert ce document (remise à zéro à chaque ouverture)",
       aller: () => {
         if (poseSession === null) {
           hote?.toast('Pas encore de pose de session')
@@ -533,7 +533,7 @@ function predefinis(): Predefini[] {
 function refuse(quoi: string): boolean {
   if (hote === null) return true
   if (hote.gesteActif()) {
-    hote.toast(`Termine le geste avant de ${quoi}`)
+    hote.toast(`Terminez le geste avant de ${quoi}`)
     return true
   }
   return false
@@ -701,7 +701,7 @@ export function ajouterDossier(): DossierRepere | null {
   dossiers.push(d)
   dossierNeuf = d.id
   hote.enregistrer()
-  hote.toast(`Dossier « ${d.nom} » créé — glisse des repères dedans`)
+  hote.toast(`Dossier « ${d.nom} » créé — glissez des repères dedans`)
   rendre()
   return d
 }

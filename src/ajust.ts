@@ -801,7 +801,7 @@ const AJUST_DEFS = {
         min: 0,
         max: 60,
         unite: ' px',
-        titre: 'Longueur de la trainée, réglée en px à l’écran au zoom courant et gardée en unités de DESSIN — glisse sur le canvas dans la direction voulue',
+        titre: 'Longueur de la trainée, réglée en px à l’écran au zoom courant et gardée en unités de DESSIN — glissez sur le canvas dans la direction voulue',
       },
       {
         clef: 'angle',
@@ -891,8 +891,8 @@ const AJUST_DEFS = {
       { clef: 'falloff', nom: 'Fall off', min: 0, max: 100, unite: ' %', titre: 'Distance radiale avant que l’effet ne commence (0 = immédiat) — régime Perspective' },
       { clef: 'displace', nom: 'Displace', min: 0, max: 1, unite: '', titre: '0 = Perspective (radial autour du point focal), 1 = Displace (uniforme et directionnel)' },
       { clef: 'angle', nom: 'Direction', min: -180, max: 180, unite: '°', titre: 'Direction de la séparation — régime Displace seul' },
-      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — pose-le en le glissant sur le canvas' },
-      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — pose-le en le glissant sur le canvas' },
+      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — posez-le en le glissant sur le canvas' },
+      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Position du point focal — posez-le en le glissant sur le canvas' },
     ],
     onglets: [],
     neutre: (r: Reglage) => fxNeutre('chroma', r),
@@ -910,8 +910,8 @@ const AJUST_DEFS = {
       { clef: 'amount', nom: 'Amount', min: 0, max: 100, unite: ' %', titre: 'Longueur de la trainée — elle croît avec la distance au disque' },
       { clef: 'directionnel', nom: 'Directional', min: 0, max: 1, unite: '', titre: '0 = Positional (rayonne dans toutes les directions), 1 = Directional (le long d’un axe)' },
       { clef: 'angle', nom: 'Direction', min: -180, max: 180, unite: '°', titre: 'Axe de la trainée — régime Directional seul' },
-      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — pose-la en glissant le disque' },
-      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — pose-la en glissant le disque' },
+      { clef: 'foyerX', nom: 'Foyer X', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — posez-la en glissant le disque' },
+      { clef: 'foyerY', nom: 'Foyer Y', min: -100000, max: 100000, unite: ' u', continu: true, titre: 'Origine du rayonnement — posez-la en glissant le disque' },
     ],
     onglets: [],
     neutre: (r: Reglage) => fxNeutre('persp', r),
@@ -2042,7 +2042,7 @@ function majDisque(force = false): void {
  * gardée ici parce que `majMasque` doit pouvoir la REMETTRE. Déclarée AVANT son
  * lecteur : une constante de module lue par une fonction d'interface est le
  * couloir même de la leçon n°11, et le typecheck ne le voit pas. */
-const AIDE_REGLER = 'Glisse horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.'
+const AIDE_REGLER = 'Glissez horizontalement sur le canvas pour régler le canal choisi. Échap = annuler.'
 
 /**
  * LA CONSIGNE DU GESTE 2D (A26, atelier S1 : les reflets). Le Flou de mouvement
@@ -2054,7 +2054,7 @@ const AIDE_REGLER = 'Glisse horizontalement sur le canvas pour régler le canal 
  * dans la ligne d'aide ; posée par la CAPACITÉ `geste2D`, jamais par le nom de
  * l'effet.
  */
-const CONSIGNE_GESTE_2D = 'Glisse dans le sens de la traînée : la longueur règle la course'
+const CONSIGNE_GESTE_2D = 'Glissez dans le sens de la traînée : la longueur règle la course'
 
 /** La ligne d'aide du sous-mode « Régler » pour l'effet OUVERT. */
 function aideRegler(): string {
@@ -2099,7 +2099,7 @@ function majMasque(): void {
     poserLectures(masqueInfoEl, m.traits.length === 0
       ? ['Calque entier']
       : [`Masque : ${m.traits.length} trait(s)`, m.inverse
-        ? '⚠ Masque inversé · inverse pour revenir'
+        ? '⚠ Masque inversé · inversez pour revenir'
         : 'Zone peinte'])
   }
   if (aideEl !== null) {
@@ -2131,7 +2131,7 @@ export function ajustSousMode(m: AjustSousMode): void {
     return
   }
   if (m === 'gomme' && hote.masqueLire(cible.layerId).traits.length === 0) {
-    hote.toast('Rien à gommer — peins d’abord une zone (sans masque, l’effet porte partout)')
+    hote.toast('Rien à gommer — peignez d’abord une zone (sans masque, l’effet porte partout)')
     return
   }
   if (m === sousMode) return
@@ -2141,8 +2141,8 @@ export function ajustSousMode(m: AjustSousMode): void {
   geste?.fin()
   sousMode = m
   majMasque()
-  if (m === 'peindre') hote.toast('Peins la zone qui recevra l’effet · Échap pour régler')
-  if (m === 'gomme') hote.toast('Gomme la zone qui perdra l’effet · Échap pour régler')
+  if (m === 'peindre') hote.toast('Peignez la zone qui recevra l’effet · Échap pour régler')
+  if (m === 'gomme') hote.toast('Gommez la zone qui perdra l’effet · Échap pour régler')
 }
 
 /**
@@ -2288,7 +2288,7 @@ export function ouvrirAjust(quoi: AjustEffet = 'hsb'): void {
     if (nom !== null) nom.textContent = `Calque « ${c.nom} »`
     poserLectures(porteeEl, [
       `${c.nbTraits} trait(s)${(c.photos ?? 0) > 0 ? ` · ${c.photos} photo(s)` : ''}`,
-      ...(c.verrouilles > 0 ? [`⚠ ${c.verrouilles} verrouillés ignorés · déverrouille pour inclure`] : []),
+      ...(c.verrouilles > 0 ? [`⚠ ${c.verrouilles} verrouillés ignorés · déverrouillez pour inclure`] : []),
       // Le PLAFOND des photos (image-T8b-2) : nommé, avec la sortie.
       ...((c.imagesIgnorees ?? 0) > 0 ? [`⚠ ${c.imagesIgnorees} photo(s) à 8 ajustements laissée(s) · « Pixelliser » (bientôt) pour continuer`] : []),
       ...(voieR() !== null ? ['Calque entier'] : []),
@@ -2495,7 +2495,7 @@ function echelleGeste(k: AjustCanalDef): number | null {
  * DIT — un posé sans effet ni message serait indiscernable d'une panne (leçon
  * n°64). La lecture le dit aussi, tant que la vue reste là (`majLecture`). */
 function horsEchelle(): true {
-  hote?.toast('Trop profond pour régler cette longueur à l’écran — dézoome un peu : la valeur posée est gardée')
+  hote?.toast('Trop profond pour régler cette longueur à l’écran — dézoomez un peu : la valeur posée est gardée')
   lectureSale = true
   return true
 }
@@ -3314,7 +3314,7 @@ function majLecture(): void {
       ecrireLecture(0, 'Couleurs inversées')
       ecrireLecture(1, 'Appliquer : garder · Annuler : revenir')
     }
-    ecrireLecture(2, identite ? 'Aperçu : avant · relâche pour revoir' : '')
+    ecrireLecture(2, identite ? 'Aperçu : avant · relâchez pour revoir' : '')
     return
   }
   let ligne = 0
@@ -3338,14 +3338,14 @@ function majLecture(): void {
       const px = v / mpp
       txt = mpp > 0 && Number.isFinite(px)
         ? `${k.nom} ${`${v > 0 ? '+' : ''}${Math.round(px)}`.padStart(4, '\u2007')}${k.unite} écran (${fxLongueur(v)} u)`
-        : `⚠ ${k.nom} hors d’échelle · dézoome pour régler`
+        : `⚠ ${k.nom} hors d’échelle · dézoomez pour régler`
     }
     ecrireLecture(ligne++, k.clef === canal ? `▸ ${txt}` : txt, txt.startsWith('⚠'))
   }
   const rendu = def().voie === 'R'
   ecrireLecture(ligne++, rendu ? 'Effet pixel · non rendu en vue dense' : '')
   ecrireLecture(ligne++, rendu ? 'Effet pixel · grain visible à fort zoom' : '')
-  ecrireLecture(ligne, identite ? 'Aperçu : avant · relâche pour revoir' : '')
+  ecrireLecture(ligne, identite ? 'Aperçu : avant · relâchez pour revoir' : '')
   const k = canalDef(canal)
   if (k !== null) {
     // La jauge d'un canal écran se place en px, comme son glissé ; un rayon
@@ -3530,7 +3530,7 @@ function saisirBande(ev: PointerEvent): void {
   }
   if (idx === -1) {
     if (degrade.length >= DEGRADE_MAX) {
-      hote?.toast(`${DEGRADE_MAX} points au maximum — retires-en un pour en poser un autre`)
+      hote?.toast(`${DEGRADE_MAX} points au maximum — retirez-en un pour en poser un autre`)
       return
     }
     // Le point neuf prend la couleur que la rampe a DÉJÀ à cet endroit : poser
@@ -3782,7 +3782,7 @@ function saisirGraphe(ev: PointerEvent): void {
   }
   if (idx === -1) {
     if (liste.length >= NOEUDS_MAX) {
-      hote?.toast(`${NOEUDS_MAX} nœuds au maximum — retires-en un pour en poser un autre`)
+      hote?.toast(`${NOEUDS_MAX} nœuds au maximum — retirez-en un pour en poser un autre`)
       return
     }
     // Poser un nœud SUR la courbe (pas à la hauteur du tap) : le tap ajoute un
