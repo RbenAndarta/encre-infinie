@@ -72,7 +72,12 @@ const NOUVEAUX = ['btn-sel-valider', 'btn-sel-annuler', 'btn-sel-plus', 'btn-sel
   'btn-sel-ajuster', 'btn-sel-taille-reelle', 'btn-sel-interpolation',
   // Barre à deux étages (habillage Procreate) : Enregistrer ♡ (le geste de « Zone… »)
   // et Désélectionner (le chemin de ⇧⌘A), à l'étage du bas.
-  'btn-sel-enregistrer', 'btn-sel-deselect']
+  'btn-sel-enregistrer', 'btn-sel-deselect',
+  // Image-T8a (`b5040ad`) : Désaturer et Atténuer, les deux bascules NON
+  // destructives de la photo de mise en place (montrées seulement avec une photo
+  // dans la sélection, comme Taille réelle). Posées sans toucher à ce
+  // recensement : le cas 1 les disait « inconnus » depuis.
+  'btn-sel-desaturer', 'btn-sel-attenuer']
 
 /** Le recensement complet de `#selection-bar`, par NOM. Un bouton ajouté à la
  * barre sans passer par ici se nomme au cas 1 au lieu de faire tomber un
@@ -264,7 +269,7 @@ await jouer('BANC DEUX BARRES — une barre par outil, l’ancien modal en préf
       const manquants = ATTENDUS.filter((k) => !inventaire.includes(k))
       const inconnus = inventaire.filter((k) => !ATTENDUS.includes(k))
       const arrivees = NOUVEAUX.filter((k) => inventaire.includes(k))
-      j.cas(`1 · les ${AVANT.length} boutons d’avant sont TOUS là, plus les ${NOUVEAUX.length} arrivées (Valider, Annuler, Plus, Zone ; Ciseaux, Cutter de la TB ; Ajuster, Taille réelle, Interpolation de T6) — et AUCUN inconnu`,
+      j.cas(`1 · les ${AVANT.length} boutons d’avant sont TOUS là, plus les ${NOUVEAUX.length} arrivées (Valider, Annuler, Plus, Zone ; Ciseaux, Cutter de la TB ; Ajuster, Taille réelle, Interpolation de T6 ; Enregistrer, Désélectionner ; Désaturer, Atténuer de T8a) — et AUCUN inconnu`,
         `${AVANT.length} + ${NOUVEAUX.length} = ${ATTENDUS.length}, aucun id perdu, aucun id de trop`,
         { dom: inventaire.length, manquants, inconnus, arrivees },
         inventaire.length === ATTENDUS.length && manquants.length === 0
