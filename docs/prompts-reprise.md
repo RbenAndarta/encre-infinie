@@ -1,5 +1,23 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-15 (~15:15) — V1 RÉVISÉE PAR REDA (lasso et lame « parfaits », A99, texte plein) : pointe vague10-theme = 042a303 ; 4180 = 042a303
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 15:15 en tête de `docs/prompts-reprise.md` — V1 révisée : lasso exact à allumer par défaut. »
+>
+> **Décisions de Reda (15/11 après-midi, après avoir vu les images)** — quatre choses REVIENNENT dans la V1 : (1) « la coupe au lasso doit être parfaite » → la coupe exacte (`?coupe=exacte`) devient le DÉFAUT ; il l'a testée sur 4180 à la Wacom : « c'est parfait » ; (2) la LAME « parfaite » aussi (après l'allumage du lasso) ; (3) le fond qui disparaît en vue dense d'un étage profond (A99 a2-2) : « on corrige » ; (4) le texte posé en LETTRES PLEINES. Le reste du parcage tient (dégradé G4+, ColorDrop T9, image T8d/T9, A97c). Session en Fable 5.2, effort high. Pièces : `docs/atelier/lasso-parfait/`.
+>
+> **Livré** : A109 (042a303) — encre fantôme après un lasso annulé sur un morceau coupé, signalée par Reda ; banc `banc:lasso-annule`, leçon n°245.
+>
+> **EN VOL (worktrees, rien de committé)** :
+> - `coupe-v1` (agent `impl-coupe`) → tranche « 4-export » : les morceaux coupés s'exportent en SVG (`clipPath` pair-impair) et PDF (`W* n`). Garde PASSÉE (0 bloquant, 0 majeur) ; l'agent corrige 3 mineurs (devis SVG qui sous-compte, `majorantDevis`, couverture du banc) puis je reporte. ⚠️ jointure à la main dans `__encre.regionsSabotage` (mon `annuleAuChamp` + son `exportSansRegion`). État des lieux et rapport : scratchpad de session `coupe/` (volatil — recopier ce qui compte au report).
+> - `texte-plein` (agent `impl-texte-plein`) → texte posé en aplats (module `src/glyphe-plein.ts`, règle « pair-impair sur l'arbre d'inclusion »), aperçu plein, curseurs Opacité et Épaisseur retirés ; il finit la bascule « Contour » (attribut, éteinte par défaut — arbitrage du lead) et intègre le verdict provisoire de la garde, puis écrit « FIGÉ » ; la garde relit l'état figé. Dette à nommer : le texte plein DISPARAÎT du rejeu vidéo (le rejeu saute les aplats).
+>
+> **Suite du lasso jusqu'à l'allumage par défaut** (ordre) : report de 4-export → plafond de 64 traits à cheval relevé pour les attentes par région, et un morceau sous plafond jugé sur son encre VISIBLE (A110 a) → booléens Ajouter / Retirer / Intersecter / Inverser par chaînes de régions (A110 b) → repli classique DIT pour les traits refusés (translucide, doux, Alpha Lock, épaisseur verrouillée ; le Surligneur exact est un vrai chantier : à trancher avec Reda) → zoom profond après une coupe (contour en f64, cas 7 de `banc:coupe-exacte`) → pot de peinture (barrière = le morceau, pas le parent) → tranche « rejeu : morceaux coupés et aplats » → mesure du coût GPU sur l'Air → allumage (`?coupe=classique` en secours, a39 allumé ET éteint) → lame. Puis A99 a2-2 (agent à lancer dès qu'une place se libère ; 2 agents au plus).
+>
+> **Outil de recette du lasso** : série de lassos aléatoires enchaînés avec oracle au pixel (« aucune encre noire dans le lasso, aucune teinte dehors ») — script dans le scratchpad de session `lasso/fuzz-lasso.mjs` ; à verser en banc avec la tranche du plafond.
+>
+> **KO ouverts** : A106 (overlays-zoom cas d), A107 (banc:texte zigzag), A108 (banc:api P5), A110 (lasso exact : plafond 64, booléens, replis muets), A111 (banc:lasso-profond 127/2, identique à la base), A100-A104 ; A55/A77 à mesurer en vrai Chrome. Toujours dû avant le gate : passage de chaque outil en vrai Chrome, console propre, dossier des 10 minutes.
+
 > # ⚑ 2026-11-15 (~08:15) — FOCUS V1, régime économe : pointe vague10-theme = 83f7dad ; 4180 = 83f7dad ; dossier renommé « Encre infinie »
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
