@@ -114,6 +114,10 @@ export const sabotageRegions = {
    * avant le correctif du 15/11 (`restorePreviewParent`) : le parent reparaît entier, et
    * `banc:lasso-annule` DOIT rougir. */
   annuleAuChamp: false,
+  /** Le juge du lasso ne lit plus son BORD dans l'encre (passe 3 de `jugerCorps`) : un
+   * petit lasso posé dans l'épaisseur d'un trait ne prend plus rien, comme avant le
+   * 15/11 — `banc:lasso-epaisseur` DOIT rougir. */
+  sansBordLasso: false,
 }
 
 const VS = `#version 300 es

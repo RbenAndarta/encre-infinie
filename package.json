@@ -70,6 +70,7 @@
     "banc:a39-moteur": "node bancs/banc-a39-moteur.mjs",
     "banc:coupe-exacte": "node bancs/banc-coupe-exacte.mjs",
     "banc:lasso-annule": "node bancs/banc-lasso-annule.mjs",
+    "banc:lasso-epaisseur": "node bancs/banc-lasso-epaisseur.mjs",
     "banc:coupe-disque": "node bancs/banc-coupe-disque.mjs",
     "banc:coupe-cout": "node bancs/banc-coupe-cout.mjs",
     "banc:coupe-conso": "node bancs/banc-coupe-conso.mjs",
