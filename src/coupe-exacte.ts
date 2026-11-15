@@ -110,6 +110,10 @@ export const sabotageRegions = {
   exceptionUneFois: false,
   /** Coupe le filet `prerender` : contre-preuve du précédent. */
   sansFilet: false,
+  /** Un morceau à région dont l'attente est ANNULÉE retourne au champ de chunks, comme
+   * avant le correctif du 15/11 (`restorePreviewParent`) : le parent reparaît entier, et
+   * `banc:lasso-annule` DOIT rougir. */
+  annuleAuChamp: false,
 }
 
 const VS = `#version 300 es

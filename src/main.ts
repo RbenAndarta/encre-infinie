@@ -22413,7 +22413,23 @@ function restorePreviewParent(s: StrokeRec): void {
   // (`appendStroke`) : symétrique de l'invalidation de `beginPreviewSplit`,
   // exactement comme `restoreStroke` répond à `removeStroke`.
   tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
-  if (useChunks && !s.thicknessLocked && !estDoux(s)) {
+  /**
+   * LA PORTE DU CHAMP EST CELLE DU MONTAGE (`mountStroke`, `processMountQueue`) — et
+   * elle ne l'était pas : il manquait ici `aRegion` et `loupe`.
+   *
+   * UN MORCEAU À RÉGION (coupe exacte) ne vit JAMAIS au champ : le champ ne connaît pas
+   * son pochoir, il y serait cuit ENTIER. Depuis la recoupe (tranche 2), un morceau peut
+   * être mis en attente par un second lasso ; annulé (Échap, désélection, changement
+   * d'outil), il retournait au champ, et le trait PARENT reparaissait tout entier —
+   * de l'encre FANTÔME, que le document ne contient pas et qu'aucun lasso ne prend
+   * (signalé par Reda le 15/11 : « prend seulement le premier trait » ; mesuré,
+   * `banc:lasso-annule` : 32 240 px d'encre à la place d'une moitié partie). Il
+   * retourne donc à son MESH encadré, comme tout ce qui vit hors du champ.
+   *
+   * UN TRAIT SOUS LOUPE est ré-ancré : sa géométrie n'est plus dans le repère que le
+   * champ attend (cf. `mountStroke`). Même porte, même raison.
+   */
+  if (useChunks && !s.thicknessLocked && !s.loupe && !estDoux(s) && (!aRegion(s) || sabotageRegions.annuleAuChamp)) {
     const field = stack.fieldFor(s.layerId, s.nd ?? 0)
     if (!field.has(s.id)) {
       const opts = tessOptionsFor(s)
@@ -22424,7 +22440,8 @@ function restorePreviewParent(s: StrokeRec): void {
   } else if (!s.mesh) {
     s.epoch = epoch
     mountStroke(s)
-    if (s.mesh) mounted.push(s)
+    // Jamais deux fois dans `mounted` (garde du 15/11) : la forme de `poserLoupe`.
+    if (s.mesh && mounted.indexOf(s) < 0) mounted.push(s)
   }
   camera.dirty = true
 }
@@ -44043,11 +44060,12 @@ app.ticker.add(
   },
   /** CONTRE-PREUVE (hors production) : le test de région éteint — `banc:a39-moteur`
    * en coupe exacte doit alors rougir (chaque morceau montre le parent entier). */
-  regionsSabotage: (on: boolean | { exception?: boolean; sansFilet?: boolean }) => {
+  regionsSabotage: (on: boolean | { exception?: boolean; sansFilet?: boolean; annuleAuChamp?: boolean }) => {
     if (typeof on === 'boolean') sabotageRegions.sansTest = on
     else {
       sabotageRegions.exceptionUneFois = on.exception === true
       sabotageRegions.sansFilet = on.sansFilet === true
+      sabotageRegions.annuleAuChamp = on.annuleAuChamp === true
     }
     camera.dirty = true
   },
