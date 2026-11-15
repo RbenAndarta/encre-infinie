@@ -218,10 +218,36 @@ const MOT_ACCUEIL = 'Texte'
 const VOILE_ACCUEIL = 0.28
 
 let composition: Composition | null = null
+/**
+ * LA VERSION DES CRÉNAGES (A117, garde) — la clef que lit le cache de mise en
+ * page de l'aperçu (`miseDessin`), à la place d'une chaîne reconstruite à chaque
+ * frame. Chaque écrivain EN PLACE de `crenages` l'incrémente : `setCrenageTexte`,
+ * `viderAccueil`, `resetTexte` ; les deux qui REMPLACENT la table (`ouvrirTexte`,
+ * `decalerCrenages`) changent aussi son identité, que le cache compare.
+ */
+let crenVersion = 0
 
 // ───────────────────────────── l'état du module ──────────────────────────────
 
 const gfx = new Graphics()
+/**
+ * LE CORPS DU TEXTE (A117) — le voile du mot d'accueil, les glyphes (pleins ou en
+ * contour) et le souligné, dans un Graphics À PART, SOUS la boîte. Sa géométrie
+ * est construite UNE fois par état du texte, en px de DESSIN (origine = le coin
+ * de la boîte), et c'est son TRANSFORM qui suit la caméra : un pan ou un zoom
+ * ne retriangule plus rien (mesuré, frame de pan, médiane : 8 → 1,6 ms à 300
+ * signes, 18 → 1,7 ms à 1 000 — le niveau d'un mot). Hors de la garde du tracé (une boîte ouverte à ×1 regardée à ×10⁸), il
+ * repasse en coordonnées ÉCRAN reconstruites par frame, rognées — le chemin
+ * d'avant (`corpsMode = 'ecran'`).
+ */
+const gfxCorps = new Graphics()
+/**
+ * LE CURSEUR (A117), dans son propre Graphics, AU-DESSUS de la boîte : son
+ * clignement (toutes les 530 ms) ne redessine que lui — avant, il reconstruisait
+ * tout l'aperçu, glyphes compris (mesuré, pire frame sur 1,6 s boîte immobile :
+ * 22 → 4 ms à 300 signes, 43 → 4 ms à 1 000).
+ */
+const gfxCurseur = new Graphics()
 let hote: TexteHote | null = null
 let panneauOuvert = false
 /** Rayon de SAISIE d'un nœud, en px écran — la valeur du socle de guides. */
@@ -1077,10 +1103,10 @@ function traitsDuBloc(): TraitTexte[] {
  * le curseur (et son clignotement), et le repère écran.
  */
 let memo: {
+  /** La mise en page tracée (A117) — l'objet du cache, donc toute recomposition. */
+  mise: Mise
   texte: string
-  caret: number
   vierge: boolean
-  cligne: boolean
   bx: number
   by: number
   bl: number
@@ -1109,10 +1135,29 @@ let memo: {
 let tvX = 0
 let tvY = 0
 let tvZ = 1
+/**
+ * La clef de la vue posée (A117, garde : coût de repos) — le nœud de la boîte,
+ * celui de la caméra et sa pose LOCALE, la clef des mémos de ce fichier (leçon
+ * n°179). Même clef, même vue : un nœud est immuable (`Noeud` en lecture seule,
+ * remplacé par un objet neuf quand la racine se recentre — et la pose locale de
+ * la caméra bouge alors avec lui). Hors du nœud de la caméra, `poserVue`
+ * parcourt et ALLOUE la chaîne : au repos, plus rien de tel.
+ */
+const tvCle = { nd: Number.NaN, node: Number.NaN, x: Number.NaN, y: Number.NaN, z: Number.NaN, ok: false }
 /** Faux si le nœud de la boîte n'est pas dans la chaîne de la caméra, ou si son
  * zoom déborde : l'appelant s'abstient (rien n'est tracé, rien n'est visé). */
 function poserVueTexte(cam: Camera, nd: number): boolean {
-  if (!cam.poserVue(nd) || !Number.isFinite(cam.vueZoom)) return false
+  // La pose locale : à son propre nœud, `poserVue` recopie trois champs.
+  cam.poserVue(cam.node)
+  const k = tvCle
+  if (k.nd === nd && k.node === cam.node && k.x === cam.vueX && k.y === cam.vueY && k.z === cam.vueZoom) return k.ok
+  k.nd = nd
+  k.node = cam.node
+  k.x = cam.vueX
+  k.y = cam.vueY
+  k.z = cam.vueZoom
+  k.ok = cam.poserVue(nd) && Number.isFinite(cam.vueZoom)
+  if (!k.ok) return false
   tvX = cam.vueX
   tvY = cam.vueY
   tvZ = cam.vueZoom
@@ -1138,9 +1183,22 @@ const triRogne: number[] = []
 
 /** Empreinte des réglages pour le mémo — dérivée de la STRUCTURE, jamais d'une
  * seconde énumération qui oublierait le champ suivant (leçon n°79). */
+const CLES_REGLAGES = Object.keys(VALIDE) as (keyof EtatTexte)[]
+/** Les valeurs d'où sort `reglagesEmpreinte` (A117, garde : coût de repos) — la
+ * chaîne n'est reconstruite que si l'une d'elles a changé. */
+const reglagesVus: unknown[] = []
+let reglagesEmpreinte = ''
 function empreinteReglages(): string {
+  let pareil = reglagesVus.length === CLES_REGLAGES.length
+  for (let i = 0; pareil && i < CLES_REGLAGES.length; i++) pareil = reglagesVus[i] === etat[CLES_REGLAGES[i]!]
+  if (pareil) return reglagesEmpreinte
   let out = ''
-  for (const clef of Object.keys(VALIDE) as (keyof EtatTexte)[]) out += `${String(etat[clef])}|`
+  for (let i = 0; i < CLES_REGLAGES.length; i++) {
+    const v = etat[CLES_REGLAGES[i]!]
+    reglagesVus[i] = v
+    out += `${String(v)}|`
+  }
+  reglagesEmpreinte = out
   return out
 }
 
@@ -1149,9 +1207,11 @@ export const texteStats = {
   rebuilds: 0,
   dernierMs: 0,
   pireMs: 0,
-  /** Îlots de glyphe (un extérieur et ses trous) remplis à la dernière frame. */
+  /** Îlots de glyphe (un extérieur et ses trous) remplis au dernier tracé du
+   * corps (A117 : le corps n'est retracé que quand son contenu change, ou à
+   * chaque frame hors de la garde du tracé). */
   ilots: 0,
-  /** Contours de glyphe tracés à la dernière frame (attribut Contour). */
+  /** Contours de glyphe tracés au dernier tracé du corps (attribut Contour). */
   contours: 0,
   /** Coût de la DERNIÈRE composition (mise en page seule), en ms. */
   miseMs: 0,
@@ -1190,6 +1250,17 @@ export const texteStats = {
 
 export function texteOverlay(): Graphics {
   return gfx
+}
+
+/** Le corps du texte (A117) — à ranger SOUS `texteOverlay()` dans le groupe des
+ * surcouches, et dans leur liste de visibilité (captures). */
+export function texteCorpsOverlay(): Graphics {
+  return gfxCorps
+}
+
+/** Le curseur du texte (A117) — à ranger AU-DESSUS de `texteOverlay()`. */
+export function texteCurseurOverlay(): Graphics {
+  return gfxCurseur
 }
 
 /**
@@ -1317,82 +1388,238 @@ const REPERE_MIN_PX = 3
  * CHAQUE frame par le ticker (le motif de `dessinerGuides`) : elle sort sur une
  * comparaison quand aucune composition n'est ouverte, et sur le mémo au repos.
  */
-export function dessinerTexte(cam: Camera): void {
-  const c = composition
-  if (c === null) {
-    if (memo !== null) {
-      gfx.clear()
-      memo = null
-    }
-    return
-  }
-  const m = memo
-  const reglages = empreinteReglages()
-  // La pose LOCALE de la caméra (cf. `memo.cx`) : à son propre nœud, `poserVue`
-  // recopie trois champs, sans parcours ni allocation.
-  cam.poserVue(cam.node)
-  const camX = cam.vueX
-  const camY = cam.vueY
-  const camZ = cam.vueZoom
+/** La mise en page de l'APERÇU, en cache (A117) : une frame de pan ne recompose
+ * plus le bloc. Clef = tout ce dont `composer` dépend — le texte, les réglages,
+ * les crénages (leur table ET sa version : `crenVersion`), la colonne, la fonte.
+ * Au repos, une suite de comparaisons — aucune allocation. */
+let miseCle: { texte: string; reglages: string; crenTable: Map<number, number>; cren: number; colonne: number; police: Police | null } | null = null
+let miseCache: Mise = MISE_VIDE
+function miseDessin(c: Composition, reglages: string, p: Police | null): Mise {
+  const colonne = c.bl * c.zoomBase
+  const k = miseCle
   if (
-    m !== null &&
-    m.texte === c.texte &&
-    m.caret === c.caret &&
-    m.vierge === c.vierge &&
-    m.cligne === caretVisible &&
-    m.bx === c.bx &&
-    m.by === c.by &&
-    m.bl === c.bl &&
-    m.reglages === reglages &&
-    m.crenages === c.crenages.size &&
-    m.couleur === couleurLue &&
-    m.cx === camX &&
-    m.cy === camY &&
-    m.zoom === camZ &&
-    m.node === cam.node &&
-    m.nd === c.nd &&
-    m.cangle === cam.angle &&
-    m.vw === cam.viewW &&
-    m.vh === cam.viewH
+    k !== null && k.texte === c.texte && k.reglages === reglages && k.crenTable === c.crenages && k.cren === crenVersion &&
+    k.colonne === colonne && k.police === p
   ) {
-    return
+    return miseCache
   }
-  // Le nœud de la boîte hors de la chaîne de la caméra (on a dézoomé au-dessus
-  // de lui) : rien n'est tracé — caché, pas faux ; il revient avec la caméra.
-  // Le mémo nul redemande le tracé à la frame où il redevient joignable.
-  if (!poserVueTexte(cam, c.nd)) {
-    if (memo !== null) {
-      gfx.clear()
-      memo = null
+  miseCache = composer(c.texte, colonne, p)
+  miseCle = { texte: c.texte, reglages, crenTable: c.crenages, cren: crenVersion, colonne, police: p }
+  return miseCache
+}
+
+/**
+ * L'ÉTAT DU CORPS (A117). `cle` : le contenu que `gfxCorps` porte (la mise en page
+ * — donc le texte, les réglages, la colonne, la fonte —, la couleur, le voile) ;
+ * `mode` : `local` (géométrie en px de dessin, transform = caméra) ou `ecran`
+ * (géométrie reconstruite par frame, transform identité) ; la pose caméra et
+ * celle de la boîte sont retenues dans les deux modes — au repos, `majCorps` sort
+ * sur leur comparaison. `wC`/`wS` : les largeurs locales du contour et du souligné
+ * (plancher d'écran compris). `rebuilds` : le compteur de TRAVAIL (tracés du corps),
+ * l'instrument qui prouve qu'un pan ou un clignement ne retriangule rien.
+ */
+const corps = {
+  cle: null as null | { mise: Mise; couleur: string; vierge: boolean; reglages: string; wC: number; wS: number },
+  mode: 'local' as 'local' | 'ecran',
+  cx: 0, cy: 0, zoom: 0, node: 0, angle: 0, vw: 0, vh: 0, bx: 0, by: 0, nd: 0, zb: 0,
+  rebuilds: 0,
+}
+
+/** CONTRE-PREUVES de banc (`texteOps.sabotage`, A117) : `corpsSansTransform` — le
+ * corps garde la pose de son dernier tracé (le pan et la rotation doivent
+ * rougir) ; `sansPlancher` — contour et souligné de l'aperçu sans leur minimum à
+ * l'écran (le cas du dézoom doit rougir). */
+export const sabotageTexte = { corpsSansTransform: false, sansPlancher: false }
+
+/**
+ * LES PLANCHERS À L'ÉCRAN de l'aperçu (garde A117, arbitrage du lead) : le
+ * contour 0,5 px, le souligné 1 px — ceux du chemin d'avant (`max(… × ech, …)`).
+ * En mode local la largeur est en px de DESSIN et le transform la multiplie par
+ * `ech` : le plancher s'y écrit `plancher / q`, `q` la puissance de 2 juste sous
+ * `ech`. À l'écran : entre le plancher et son double, jamais dessous ; et le
+ * corps n'est retracé qu'au changement d'OCTAVE de zoom, pas à chaque frame —
+ * seulement là où le plancher l'emporte (le dézoom), ailleurs `q` ne compte pas.
+ * La marge 10⁻⁹ absorbe un `ech` à un ulp sous une puissance de 2 (à ×1 après un
+ * aller-retour de zoom) : sans elle, le souligné y doublerait.
+ */
+const PLANCHER_CONTOUR = 0.5
+const PLANCHER_SOULIGNE = 1
+function octaveSous(ech: number): number {
+  return 2 ** Math.floor(Math.log2(ech) + 1e-9)
+}
+
+/** La projection boîte → écran de `majCorps`/`majCurseur`, sans fermeture
+ * allouée par frame (garde A117) : la caméra et la composition sont posées par
+ * l'appelant juste avant. */
+let projCam: Camera | null = null
+let projC: Composition | null = null
+function pxBoite(X: number, Y: number): number {
+  const c = projC!
+  return ecranTexteX(projCam!, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+}
+function pyBoite(X: number, Y: number): number {
+  const c = projC!
+  return ecranTexteY(projCam!, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+}
+const idX = (X: number): number => X
+const idY = (_X: number, Y: number): number => Y
+
+function majCorps(cam: Camera, c: Composition, mise: Mise, p: Police | null, reglages: string, camX: number, camY: number, camZ: number): void {
+  const k = corps.cle
+  const memeContenu = k !== null && k.mise === mise && k.couleur === couleurLue && k.vierge === c.vierge && k.reglages === reglages
+  // AU REPOS — contenu, caméra et boîte inchangés : le Graphics porte déjà tout
+  // (son transform en local, sa géométrie en écran). Une suite de comparaisons,
+  // aucun calcul ni allocation (garde A117).
+  if (
+    memeContenu && corps.cx === camX && corps.cy === camY && corps.zoom === camZ &&
+    corps.node === cam.node && corps.angle === cam.angle && corps.vw === cam.viewW && corps.vh === cam.viewH &&
+    corps.bx === c.bx && corps.by === c.by && corps.nd === c.nd && corps.zb === c.zoomBase
+  ) return
+  corps.cx = camX
+  corps.cy = camY
+  corps.zoom = camZ
+  corps.node = cam.node
+  corps.angle = cam.angle
+  corps.vw = cam.viewW
+  corps.vh = cam.viewH
+  corps.bx = c.bx
+  corps.by = c.by
+  corps.nd = c.nd
+  corps.zb = c.zoomBase
+  const zb = c.zoomBase
+  const ech = tvZ / zb
+  const largeurD = c.bl * zb
+  const hauteurD = Math.max(mise.hauteur, etat.taille)
+  const marge = etat.taille
+  projCam = cam
+  projC = c
+  const px = pxBoite
+  const py = pyBoite
+  /**
+   * LA BOÎTE ÉLARGIE d'un corps (une lettre de débord de chaque côté) tient-elle
+   * dans la garde du tracé ? Alors le transform porte la géométrie locale : son
+   * erreur Float32 au bord vaut |coord écran| × 2⁻²⁴ ≤ 10⁶ × 6·10⁻⁸ ≈ 0,06 px.
+   * Sinon (A53), le chemin d'avant : écran, rogné, par frame.
+   */
+  const local =
+    pointTracable(px(-marge, -marge), py(-marge, -marge)) &&
+    pointTracable(px(largeurD + marge, -marge), py(largeurD + marge, -marge)) &&
+    pointTracable(px(largeurD + marge, hauteurD + marge), py(largeurD + marge, hauteurD + marge)) &&
+    pointTracable(px(-marge, hauteurD + marge), py(-marge, hauteurD + marge))
+  if (local) {
+    // Les largeurs LOCALES (px de dessin) : celle de la pose, relevée au plancher
+    // d'écran de son octave de zoom — 0 pour un attribut éteint, que l'octave ne
+    // fasse rien retracer.
+    const q = octaveSous(ech)
+    const wC = !etat.contour ? 0 : sabotageTexte.sansPlancher ? etat.epaisseur : Math.max(etat.epaisseur, PLANCHER_CONTOUR / q)
+    const wS0 = !etat.souligne || p === null ? 0 : Math.max(p.souligneEpaisseur * (etat.taille / p.upem), 1)
+    const wS = sabotageTexte.sansPlancher || wS0 === 0 ? wS0 : Math.max(wS0, PLANCHER_SOULIGNE / q)
+    const retrace = !memeContenu || k === null || corps.mode !== 'local' || k.wC !== wC || k.wS !== wS
+    if (retrace) {
+      gfxCorps.clear()
+      tracerCorps(gfxCorps, c, mise, p, idX, idY, 1, Infinity, Infinity, true, wC, wS)
+      corps.cle = { mise, couleur: couleurLue, vierge: c.vierge, reglages, wC, wS }
+      corps.mode = 'local'
+      corps.rebuilds++
+    }
+    // La pose de la boîte à l'écran, depuis SON nœud (A53) : la même expression
+    // que `px(0, 0)`, et la rotation du canevas — `ecranTexteX/Y` est la
+    // rotation de Pixi (x' = x cos − y sin, y' = x sin + y cos).
+    if (retrace || !sabotageTexte.corpsSansTransform) {
+      gfxCorps.position.set(px(0, 0), py(0, 0))
+      gfxCorps.scale.set(ech)
+      gfxCorps.rotation = cam.angle
     }
     return
   }
-  const t0 = performance.now()
+  // Hors de la garde (A53) : la géométrie est celle de CETTE pose — retracée.
+  gfxCorps.clear()
+  gfxCorps.position.set(0, 0)
+  gfxCorps.scale.set(1)
+  gfxCorps.rotation = 0
+  tracerCorps(gfxCorps, c, mise, p, px, py, ech, cam.viewW, cam.viewH, false, 0, 0)
+  corps.cle = { mise, couleur: couleurLue, vierge: c.vierge, reglages, wC: 0, wS: 0 }
+  corps.mode = 'ecran'
+  corps.rebuilds++
+}
+
+/** Mémo du CURSEUR (A117) : ce que `gfxCurseur` porte. */
+let curseurMemo: {
+  visible: boolean; caret: number; mise: Mise; bx: number; by: number; nd: number; zb: number
+  cx: number; cy: number; zoom: number; node: number; angle: number; vw: number; vh: number
+} | null = null
+
+function majCurseur(cam: Camera, c: Composition, mise: Mise, p: Police | null, camX: number, camY: number, camZ: number): void {
+  // Aucun curseur sur un mot sélectionné : c'est le voile qui le dit.
+  const visible = caretVisible && p !== null && !c.vierge
+  const m = curseurMemo
+  if (
+    m !== null && m.visible === visible && m.caret === c.caret && m.mise === mise && m.bx === c.bx && m.by === c.by &&
+    m.nd === c.nd && m.zb === c.zoomBase && m.cx === camX && m.cy === camY && m.zoom === camZ && m.node === cam.node &&
+    m.angle === cam.angle && m.vw === cam.viewW && m.vh === cam.viewH
+  ) return
+  gfxCurseur.clear()
+  if (visible && p !== null) {
+    projCam = cam
+    projC = c
+    const px = pxBoite
+    const py = pyBoite
+    const s = etat.taille / p.upem
+    const i = Math.min(c.caret, mise.caretX.length - 1)
+    const cxD = mise.caretX[i] ?? 0
+    const l = mise.caretLigne[i] ?? 0
+    const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
+    const y1 = etat.ligneBase + l * hL
+    const y2 = y1 + hL
+    if (segmentGarde(gfxCurseur, px(cxD, y1), py(cxD, y1), px(cxD, y2), py(cxD, y2), cam.viewW, cam.viewH)) {
+      gfxCurseur.stroke({ color: XBOITE, width: 2, alpha: 1 })
+    }
+  }
+  curseurMemo = {
+    visible, caret: c.caret, mise, bx: c.bx, by: c.by, nd: c.nd, zb: c.zoomBase,
+    cx: camX, cy: camY, zoom: camZ, node: cam.node, angle: cam.angle, vw: cam.viewW, vh: cam.viewH,
+  }
+}
+
+/** Vide les trois Graphics de l'aperçu et leurs mémos — la sortie commune. */
+function viderApercu(): void {
   gfx.clear()
+  gfxCorps.clear()
+  gfxCurseur.clear()
+  memo = null
+  corps.cle = null
+  curseurMemo = null
+  miseCle = null
+  miseCache = MISE_VIDE
+  projCam = null
+  projC = null
+  tvCle.nd = Number.NaN
+}
+
+/**
+ * LE CORPS DU TEXTE dans `g` (A117) : le voile du mot d'accueil, les glyphes et
+ * le souligné. `px/py` projettent un point de la mise en page (px de dessin,
+ * origine boîte) dans le repère de `g` :
+ *  - `local` (le cas courant) — l'identité : la géométrie reste en px de DESSIN,
+ *    et c'est le TRANSFORM de `gfxCorps` qui la porte à l'écran ; les épaisseurs
+ *    sont celles de la POSE (contour : `etat.epaisseur` ; souligné :
+ *    `max(épaisseur de la fonte × s, 1)`, la valeur d'`aplatsDuBloc`), relevées
+ *    au plancher d'écran de l'aperçu (`wContour`, `wSouligne`, `majCorps`) ;
+ *  - sinon — l'écran, rogné à la garde du tracé (A53), le chemin d'avant au bit.
+ * Les compteurs `texteStats.ilots/contours` disent ce que ce tracé a posé.
+ */
+function tracerCorps(
+  g: Graphics, c: Composition, mise: Mise, p: Police | null,
+  px: (X: number, Y: number) => number, py: (X: number, Y: number) => number,
+  ech: number, w: number, h: number, local: boolean,
+  /** En `local` : les largeurs du contour et du souligné (px de dessin, plancher
+   * d'écran compris — `majCorps`). Ignorées hors local. */
+  wContour: number, wSouligne: number,
+): void {
   texteStats.ilots = 0
   texteStats.contours = 0
-  const p = policeCourante()
-  const mise = miseCourante()
-  // Le zoom du nœud de la boîte sur celui de l'ouverture : à la racine,
-  // `cam.zoom / c.zoomBase`, au bit.
-  const ech = tvZ / c.zoomBase
   const s = p === null ? 0 : etat.taille / p.upem
-  // Un point de la mise en page (px de dessin, origine boîte) → l'écran, depuis
-  // le nœud de la boîte (A53).
-  const px = (X: number, Y: number): number => ecranTexteX(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
-  const py = (X: number, Y: number): number => ecranTexteY(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
-  /**
-   * LA GARDE DU TRACÉ (A53, `trace.ts`) : une boîte ouverte à ×1 et regardée à
-   * ×10⁸ a ses glyphes à des centaines de millions de px, et son souligné ou
-   * son contour (qui suivent le zoom) aussi épais. Un îlot hors garde est rempli
-   * par ses triangles rognés à la fenêtre, un contour hors garde est rogné ; une
-   * épaisseur ne dépasse jamais deux diagonales de la vue (au-delà, elle
-   * couvrirait déjà tout ce que la vue montre de son trait). Dans la garde, un
-   * remplissage par îlot, ses trous retranchés — ou le contour d'avant, au bit.
-   */
-  const w = cam.viewW
-  const h = cam.viewH
-  const LARGEUR_MAX = 2 * Math.hypot(w, h)
+  const LARGEUR_MAX = local ? Infinity : 2 * Math.hypot(w, h)
 
   // ——— LE MOT D'ACCUEIL SÉLECTIONNÉ : un voile par ligne, SOUS les glyphes.
   // Mêmes bornes verticales que le curseur (`ligneBase + l · hL`, hauteur hL),
@@ -1408,10 +1635,10 @@ export function dessinerTexte(cam: Camera): void {
       const x2 = li.x0 + li.largeur
       const q = [px(li.x0, y1), py(li.x0, y1), px(x2, y1), py(x2, y1), px(x2, y2), py(x2, y2), px(li.x0, y2), py(li.x0, y2)]
       if (!tousTracables(q, 4)) continue
-      gfx.moveTo(q[0]!, q[1]!)
-      for (let i = 1; i < 4; i++) gfx.lineTo(q[i * 2]!, q[i * 2 + 1]!)
-      gfx.closePath()
-      gfx.fill({ color: XBOITE, alpha: VOILE_ACCUEIL })
+      g.moveTo(q[0]!, q[1]!)
+      for (let i = 1; i < 4; i++) g.lineTo(q[i * 2]!, q[i * 2 + 1]!)
+      g.closePath()
+      g.fill({ color: XBOITE, alpha: VOILE_ACCUEIL })
     }
   }
 
@@ -1421,8 +1648,8 @@ export function dessinerTexte(cam: Camera): void {
     const tol = TOL_DESSIN / s
     const e = contourEcran
     for (const pose of mise.poses) {
-      const g = glyphePlein(p, pose.gid, tol)
-      for (const ct of g.contours) {
+      const gp = glyphePlein(p, pose.gid, tol)
+      for (const ct of gp.contours) {
         const n = ct.length >> 1
         if (n < 3) continue
         e.length = n * 2
@@ -1433,15 +1660,15 @@ export function dessinerTexte(cam: Camera): void {
           e[i * 2 + 1] = py(X, Y)
         }
         if (tousTracables(e, n)) {
-          gfx.moveTo(e[0]!, e[1]!)
-          for (let i = 1; i < n; i++) gfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
-        } else tracerPolyligneRognee(gfx, e, n, false, w, h)
+          g.moveTo(e[0]!, e[1]!)
+          for (let i = 1; i < n; i++) g.lineTo(e[i * 2]!, e[i * 2 + 1]!)
+        } else tracerPolyligneRognee(g, e, n, false, w, h)
         texteStats.contours++
       }
     }
-    gfx.stroke({
+    g.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
-      width: Math.min(Math.max(etat.epaisseur * ech, 0.5), LARGEUR_MAX),
+      width: local ? wContour : Math.min(Math.max(etat.epaisseur * ech, 0.5), LARGEUR_MAX),
       alpha: 1,
     })
   } else if (p !== null && mise.poses.length > 0) {
@@ -1468,31 +1695,31 @@ export function dessinerTexte(cam: Camera): void {
     const anneau = (r: number): void => {
       const e = anneauxEcran[r]!
       const n = e.length >> 1
-      gfx.moveTo(e[0]!, e[1]!)
-      for (let i = 1; i < n; i++) gfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
-      gfx.closePath()
+      g.moveTo(e[0]!, e[1]!)
+      for (let i = 1; i < n; i++) g.lineTo(e[i * 2]!, e[i * 2 + 1]!)
+      g.closePath()
     }
     for (const pose of mise.poses) {
-      const g = glyphePlein(p, pose.gid, tol)
-      for (let k = 0; k < g.ilots.length; k++) {
-        const il = g.ilots[k]!
+      const gp = glyphePlein(p, pose.gid, tol)
+      for (let k = 0; k < gp.ilots.length; k++) {
+        const il = gp.ilots[k]!
         // Anneau 0 = l'extérieur, 1… = ses trous, dans leurs tampons.
-        let garde = versEcran(g.contours[il.ext]!, pose, 0)
-        for (let t = 0; t < il.trous.length && garde; t++) garde = versEcran(g.contours[il.trous[t]!]!, pose, t + 1)
+        let garde = versEcran(gp.contours[il.ext]!, pose, 0)
+        for (let t = 0; t < il.trous.length && garde; t++) garde = versEcran(gp.contours[il.trous[t]!]!, pose, t + 1)
         if (garde) {
           // L'extérieur rempli, puis ses trous retranchés (`cut` les attache au
           // DERNIER remplissage — d'où un `fill` par îlot).
           anneau(0)
-          gfx.fill(remplissage)
+          g.fill(remplissage)
           if (il.trous.length > 0) {
             for (let t = 0; t < il.trous.length; t++) anneau(t + 1)
-            gfx.cut()
+            g.cut()
           }
         } else {
           // HORS DE LA GARDE (A53 : une boîte ouverte à ×1 regardée à ×10⁸) :
           // les TRIANGLES de l'îlot, chacun rogné à la fenêtre — convexes, donc
           // sans trou à retrancher ; ceux qui sortent de la vue ne posent rien.
-          const tri = trianglesGlyphe(g)[k]!
+          const tri = trianglesGlyphe(gp)[k]!
           const q = triEcran
           let pose3 = false
           for (let i = 0; i < tri.indices.length; i += 3) {
@@ -1505,12 +1732,12 @@ export function dessinerTexte(cam: Camera): void {
             }
             const m = rognerPolygone(q, 3, w, h, triRogne)
             if (m < 3) continue
-            gfx.moveTo(triRogne[0]!, triRogne[1]!)
-            for (let j = 1; j < m; j++) gfx.lineTo(triRogne[j * 2]!, triRogne[j * 2 + 1]!)
-            gfx.closePath()
+            g.moveTo(triRogne[0]!, triRogne[1]!)
+            for (let j = 1; j < m; j++) g.lineTo(triRogne[j * 2]!, triRogne[j * 2 + 1]!)
+            g.closePath()
             pose3 = true
           }
-          if (pose3) gfx.fill(remplissage)
+          if (pose3) g.fill(remplissage)
         }
         texteStats.ilots++
       }
@@ -1520,14 +1747,75 @@ export function dessinerTexte(cam: Camera): void {
     const yU = -p.souligneY * s
     for (const l of mise.lignes) {
       if (l.largeur <= 0) continue
-      segmentGarde(gfx, px(l.x0, l.y + yU), py(l.x0, l.y + yU), px(l.x0 + l.largeur, l.y + yU), py(l.x0 + l.largeur, l.y + yU), w, h)
+      segmentGarde(g, px(l.x0, l.y + yU), py(l.x0, l.y + yU), px(l.x0 + l.largeur, l.y + yU), py(l.x0 + l.largeur, l.y + yU), w, h)
     }
-    gfx.stroke({
+    g.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
-      width: Math.min(Math.max(p.souligneEpaisseur * s * ech, 1), LARGEUR_MAX),
+      width: local ? wSouligne : Math.min(Math.max(p.souligneEpaisseur * s * ech, 1), LARGEUR_MAX),
       alpha: 1,
     })
   }
+}
+
+export function dessinerTexte(cam: Camera): void {
+  const c = composition
+  if (c === null) {
+    if (memo !== null || corps.cle !== null || curseurMemo !== null) viderApercu()
+    return
+  }
+  const reglages = empreinteReglages()
+  // La pose LOCALE de la caméra (cf. `memo.cx`) : à son propre nœud, `poserVue`
+  // recopie trois champs, sans parcours ni allocation.
+  cam.poserVue(cam.node)
+  const camX = cam.vueX
+  const camY = cam.vueY
+  const camZ = cam.vueZoom
+  // Le nœud de la boîte hors de la chaîne de la caméra (on a dézoomé au-dessus
+  // de lui) : rien n'est tracé — caché, pas faux ; il revient avec la caméra.
+  // Les mémos nuls redemandent le tracé à la frame où il redevient joignable.
+  if (!poserVueTexte(cam, c.nd)) {
+    if (memo !== null || corps.cle !== null || curseurMemo !== null) viderApercu()
+    return
+  }
+  const p = policeCourante()
+  const mise = miseDessin(c, reglages, p)
+  // Le corps (glyphes) et le curseur ont chacun LEUR mémo (A117) : un pan ne
+  // déplace que le transform du corps, un clignement ne redessine que le curseur.
+  majCorps(cam, c, mise, p, reglages, camX, camY, camZ)
+  majCurseur(cam, c, mise, p, camX, camY, camZ)
+  const m = memo
+  if (
+    m !== null &&
+    m.mise === mise &&
+    m.texte === c.texte &&
+    m.vierge === c.vierge &&
+    m.bx === c.bx &&
+    m.by === c.by &&
+    m.bl === c.bl &&
+    m.reglages === reglages &&
+    m.crenages === c.crenages.size &&
+    m.couleur === couleurLue &&
+    m.cx === camX &&
+    m.cy === camY &&
+    m.zoom === camZ &&
+    m.node === cam.node &&
+    m.nd === c.nd &&
+    m.cangle === cam.angle &&
+    m.vw === cam.viewW &&
+    m.vh === cam.viewH
+  ) {
+    return
+  }
+  const t0 = performance.now()
+  gfx.clear()
+  // Un point de la mise en page (px de dessin, origine boîte) → l'écran, depuis
+  // le nœud de la boîte (A53).
+  const px = (X: number, Y: number): number => ecranTexteX(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  const py = (X: number, Y: number): number => ecranTexteY(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
+  // La garde du tracé (A53, `trace.ts`) : la boîte, le repère et les nœuds hors
+  // garde sont rognés à la fenêtre ou omis.
+  const w = cam.viewW
+  const h = cam.viewH
 
   // ——— LA BOÎTE : l'indicateur du mode (règle UX de Reda) ———
   const largeurD = c.bl * c.zoomBase
@@ -1630,27 +1918,15 @@ export function dessinerTexte(cam: Camera): void {
       .stroke({ color: 0xffffff, width: 1.5 })
   }
 
-  // ——— LE CURSEUR ——— (aucun sur un mot sélectionné : c'est le voile qui le dit)
-  if (caretVisible && p !== null && !c.vierge) {
-    const i = Math.min(c.caret, mise.caretX.length - 1)
-    const cxD = mise.caretX[i] ?? 0
-    const l = mise.caretLigne[i] ?? 0
-    const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
-    const y1 = etat.ligneBase + l * hL
-    const y2 = y1 + hL
-    if (segmentGarde(gfx, px(cxD, y1), py(cxD, y1), px(cxD, y2), py(cxD, y2), w, h)) {
-      gfx.stroke({ color: XBOITE, width: 2, alpha: 1 })
-    }
-  }
+  // (Le CURSEUR vit dans `gfxCurseur`, `majCurseur` — A117.)
 
   texteStats.rebuilds++
   texteStats.dernierMs = +(performance.now() - t0).toFixed(3)
   if (texteStats.dernierMs > texteStats.pireMs) texteStats.pireMs = texteStats.dernierMs
   memo = {
+    mise,
     texte: c.texte,
-    caret: c.caret,
     vierge: c.vierge,
-    cligne: caretVisible,
     bx: c.bx,
     by: c.by,
     bl: c.bl,
@@ -1981,7 +2257,8 @@ function reveillerCaret(): void {
 function battre(): void {
   if (composition === null) return
   caretVisible = !caretVisible
-  memo = null
+  // Pas de `memo = null` (A117) : la boîte ne dépend pas du clignement ; le
+  // curseur le lit dans SON mémo (`majCurseur`, champ `visible`).
   hote?.repeindre()
 }
 
@@ -1998,6 +2275,7 @@ function decalerCrenages(depuis: number, delta: number): void {
     else neuf.set(i + delta, v)
   }
   c.crenages = neuf
+  crenVersion++
 }
 
 /** Le mot d'accueil sélectionné s'efface devant la première frappe. */
@@ -2005,6 +2283,7 @@ function viderAccueil(c: Composition): void {
   c.texte = ''
   c.caret = 0
   c.crenages.clear()
+  crenVersion++
   c.vierge = false
 }
 
@@ -2229,8 +2508,8 @@ function fermerComposition(): void {
     cligneTimer = null
   }
   caretVisible = true
-  memo = null
-  gfx.clear()
+  // Les trois Graphics de l'aperçu et leurs mémos (A117 : corps, boîte, curseur).
+  viderApercu()
   /**
    * LE REPÈRE MEURT AVEC SA COMPOSITION (constat n°20, leçon n°49).
    *
@@ -2866,6 +3145,7 @@ export function setCrenageTexte(v: number): void {
   const b = borner(v, TEXTE_BORNES.crenage.min, TEXTE_BORNES.crenage.max)
   if (b === 0) c.crenages.delete(c.caret)
   else c.crenages.set(c.caret, b)
+  crenVersion++
   memo = null
   hote?.repeindre()
   majPanneau()
@@ -2879,6 +3159,7 @@ export function resetTexte(): void {
   Object.assign(etat, USINE)
   etat.policeCle = cle
   composition?.crenages.clear()
+  crenVersion++
   apresReglage()
   hote?.toast('Style de texte réinitialisé')
 }
@@ -3163,6 +3444,8 @@ export function installTexte(
 ): void {
   hote = h
   gfx.label = 'texte'
+  gfxCorps.label = 'texte-corps'
+  gfxCurseur.label = 'texte-curseur'
   elPanneau = document.getElementById('texte')
   if (elPanneau === null) {
     console.warn('[encre] Texte : coquille absente du DOM')
@@ -3334,8 +3617,14 @@ export function texteLecture(): {
     rebuilds: number
     dernierMs: number
     pireMs: number
-    /** Îlots remplis à la dernière frame (`texteStats.ilots`). */
+    /** Îlots remplis au dernier tracé du corps (`texteStats.ilots`). */
     ilots: number
+    /** Tracés du CORPS depuis le chargement (A117) — un pan ou un clignement ne
+     * doit pas le faire monter, la boîte gardée dans la garde du tracé. */
+    corpsRebuilds: number
+    /** `local` : géométrie en px de dessin, transform = caméra ; `ecran` : hors
+     * garde, retracé par frame. */
+    corpsMode: 'local' | 'ecran'
     /** Contours tracés à la dernière frame, en contour (`texteStats.contours`). */
     contours: number
     /** Abscisse du repère de largeur d'encre TRACÉ (px de dessin), ou `null`
@@ -3401,6 +3690,8 @@ export function texteLecture(): {
       dernierMs: texteStats.dernierMs,
       pireMs: texteStats.pireMs,
       ilots: texteStats.ilots,
+      corpsRebuilds: corps.rebuilds,
+      corpsMode: corps.mode,
       contours: texteStats.contours,
       repereEncre: texteStats.repereEncre,
     },
@@ -3449,6 +3740,12 @@ export const texteBanc = {
   contour: (v: boolean): void => setContourTexte(v),
   crenage: (v: number): void => setCrenageTexte(v),
   reset: (): void => resetTexte(),
+  /** Les contre-preuves de l'aperçu (`sabotageTexte`, A117) — banc seulement. */
+  sabotage: (cle: keyof typeof sabotageTexte, v: boolean): void => {
+    sabotageTexte[cle] = v
+    corps.cle = null
+    hote?.repeindre()
+  },
   /** Charge les fontes embarquées et rend la main quand elles sont lisibles :
    * le banc doit pouvoir ATTENDRE, pas deviner. */
   pretes: (): Promise<void> => chargerEmbarquees(),

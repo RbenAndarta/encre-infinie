@@ -622,14 +622,18 @@ export async function lettresPleines(j) {
         const img = await capture(page)
         const r = await page.evaluate(() => {
           const E = window.__encre
-          const g = E.surcouches?.().texte ?? null
+          // La boîte ET le corps du texte (A117 : les glyphes vivent dans leur
+          // propre Graphics) — chacun lu PAR NOM, s'il existe.
+          const S = E.surcouches?.() ?? {}
           let max = 0, nonFinis = 0
-          for (const i of g?.context?.instructions ?? []) for (const q of i.data?.path?.instructions ?? []) for (const v of q.data) {
-            if (typeof v !== 'number') continue
-            if (!Number.isFinite(v)) nonFinis++
-            else max = Math.max(max, Math.abs(v))
+          for (const g of [S.texte, S.texteCorps]) {
+            for (const i of g?.context?.instructions ?? []) for (const q of i.data?.path?.instructions ?? []) for (const v of q.data) {
+              if (typeof v !== 'number') continue
+              if (!Number.isFinite(v)) nonFinis++
+              else max = Math.max(max, Math.abs(v))
+            }
           }
-          return { ilots: E.texte().overlay.ilots, max, nonFinis, zoom: E.camera.zoom }
+          return { ilots: E.texte().overlay.ilots, mode: E.texte().overlay.corpsMode ?? null, max, nonFinis, zoom: E.camera.zoom }
         })
         const px = pixel(img, p.x, p.y)
         await page.evaluate(([x, y]) => { const c = window.__encre.camera; c.zoomAtDirect(x, y, 1 / 5e4) }, [p.x, p.y])
@@ -645,6 +649,278 @@ export async function lettresPleines(j) {
         'pixel ≈ papier · coordonnées finies', { px: surTrou.px.join(','), ilots: surTrou.ilots, max: +surTrou.max.toExponential(2), nonFinis: surTrou.nonFinis },
         ecart(surTrou.px, papier) <= TOL && surTrou.nonFinis === 0 && surTrou.max <= 1e6 + 64)
       j.cas('F · zéro erreur page', 'aucune', erreurs.length === 0 ? 'aucune' : erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ H. A117 — L'APERÇU NE SE RETRACE PLUS À CHAQUE PAN NI À CHAQUE CLIGNEMENT :
+   *    le corps (glyphes) est construit une fois en px de dessin et suit la caméra
+   *    par son transform ; le curseur vit dans son propre Graphics. Prouvé au
+   *    COMPTEUR de travail ET à l'écran (les sondes recalculées après chaque
+   *    mouvement de caméra tombent sur l'encre et sur les trous) — sur un « B »,
+   *    ASYMÉTRIQUE (deux trous inégaux, un dos plat) : une rotation de mauvais
+   *    signe, ou une pose qui ne suit pas, déplace ses sondes hors de l'encre ═══ */
+  {
+    const { page, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
+    try {
+      await page.evaluate(async () => { const E = window.__encre; await E.texteOps.pretes(); E.texteOps.reset() })
+      const papier = rgb(await page.evaluate(() => window.__encre.layers.background.color))
+      const [wx, wy] = await page.evaluate(() => window.__encre.camera.screenToWorld(560, 420))
+      // SOULIGNÉ : il vit dans le corps transformé lui aussi (A117) — la sonde
+      // du milieu de son trait doit voir l'encre après chaque mouvement.
+      await page.evaluate(() => window.__encre.texteOps.souligne(true))
+      await composerGlyphe(page, 'B', TAILLE, wx, wy)
+      await frame(page, 3)
+      const lireO = () => page.evaluate(() => window.__encre.texte().overlay)
+      /** Le milieu du souligné à l'écran (px de dessin → écran par la vue du nœud). */
+      const sondeSouligne = () => page.evaluate(([sy, t, upem]) => {
+        const E = window.__encre
+        const k = E.texte().composition
+        const l = k.lignesPos[0]
+        const cam = E.camera
+        cam.poserVue(k.nd)
+        const X = l.x0 + l.largeur / 2, Y = l.y - sy * (t / upem)
+        const wx = k.bx + X / k.zoomBase, wy = k.by + Y / k.zoomBase
+        return [(wx - cam.vueX) * cam.vueZoom * cam.cosA - (wy - cam.vueY) * cam.vueZoom * cam.sinA + cam.viewW / 2,
+          (wx - cam.vueX) * cam.vueZoom * cam.sinA + (wy - cam.vueY) * cam.vueZoom * cam.cosA + cam.viewH / 2]
+      }, [FONTE.souligneY, TAILLE, FONTE.upem])
+      const couleur = [28, 28, 30]
+      /** Le PIVOT des zooms et rotations : HORS du glyphe, 150 px à sa droite —
+       * tourner autour d'un point de l'encre laisserait ce point en place quel que
+       * soit le signe. */
+      const pivotDe = (sd) => [sd.encre[0].x + 150, sd.encre[0].y]
+      const tourner = (pivot, a) => page.evaluate(([x, y, a]) => {
+        const c = window.__encre.camera
+        const [wx, wy] = c.screenToWorld(x, y)
+        c.setAngleAround(a, x, y, wx, wy)
+      }, [...pivot, a])
+      /** Les 30 frames de pan de H, et le verdict à l'écran sur les sondes recalculées. */
+      const panner = async () => {
+        for (let i = 0; i < 30; i++) {
+          await page.evaluate(() => window.__encre.camera.panDirect(3, -2))
+          await frame(page, 1)
+        }
+        await frame(page, 2)
+        const sd = await sondesEcran(page, SONDES.B, TAILLE)
+        const img = await capture(page)
+        const su = await sondeSouligne()
+        return { sd, img, v: lire(img, sd, couleur, papier), souligne: pixel(img, su[0], su[1]) }
+      }
+      const o0 = await lireO()
+      const disponible = o0.corpsRebuilds !== undefined
+      if (!disponible) {
+        j.cas('H · A117 · le compteur de tracés du corps existe', '`overlay.corpsRebuilds` lu', 'absent (arbre d’avant A117)', false)
+      } else {
+        // ── 30 frames de PAN : le corps ne se retrace pas, son transform suit.
+        const sd0 = await sondesEcran(page, SONDES.B, TAILLE)
+        const pan = await panner()
+        const o1 = await lireO()
+        j.cas('H · A117 · 30 frames de pan : le corps n’est PAS retracé (transform seul), et l’aperçu est juste à l’écran',
+          'corpsRebuilds inchangé · mode local · encre ≈ couleur, deux trous ≈ papier aux sondes RECALCULÉES · souligné encré',
+          { rebuilds: [o0.corpsRebuilds, o1.corpsRebuilds], mode: o1.corpsMode, ...pan.v, souligne: pan.souligne.join(',') },
+          o1.corpsRebuilds === o0.corpsRebuilds && o1.corpsMode === 'local' && pan.v.encreOk && pan.v.trousOk && ecart(pan.souligne, couleur) <= TOL)
+        // CONTRE-PREUVE : les sondes d'AVANT le pan (90 px plus loin) ne doivent
+        // plus voir l'encre — sinon l'écran ne dit rien du mouvement.
+        const vStale = lire(pan.img, sd0, couleur, papier)
+        j.cas('CP · « les sondes d’avant le pan voient encore l’encre »', 'encre ≈ couleur aux anciennes sondes', vStale.encre, vStale.encreOk, { contrePreuve: true })
+        // ── ZOOM ×1,7 puis ROTATION du canevas de 30°, autour d'un pivot HORS du
+        // glyphe : toujours sans retracé, et le « B » (et son souligné) là où la
+        // caméra les met — une rotation de signe faux le jetterait ~250 px plus loin.
+        const pivot = pivotDe(pan.sd)
+        await page.evaluate(([x, y]) => { window.__encre.camera.zoomAtDirect(x, y, 1.7) }, pivot)
+        await frame(page, 3)
+        await tourner(pivot, Math.PI / 6)
+        await frame(page, 3)
+        const o2 = await lireO()
+        const sd2 = await sondesEcran(page, SONDES.B, TAILLE)
+        const imgRot = await capture(page, 'texte-plein-a117-rotation')
+        const vRot = lire(imgRot, sd2, couleur, papier)
+        const su2 = await sondeSouligne()
+        const pxSu2 = pixel(imgRot, su2[0], su2[1])
+        j.cas('H · A117 · zoom ×1,7 et canevas tourné de 30° autour d’un pivot hors du glyphe : sans retracé, encre, trous et souligné où la caméra les met',
+          'corpsRebuilds inchangé · encre ≈ couleur, deux trous ≈ papier · souligné encré',
+          { rebuilds: o2.corpsRebuilds, mode: o2.corpsMode, ...vRot, souligne: pxSu2.join(','), sonde: su2.map((v) => Math.round(v)) },
+          o2.corpsRebuilds === o0.corpsRebuilds && o2.corpsMode === 'local' && vRot.encreOk && vRot.trousOk && ecart(pxSu2, couleur) <= TOL)
+        // Retour à l'angle 0 autour du MÊME pivot : le « B » revient où le zoom
+        // l'a mis, dans la vue (les contre-preuves plus bas s'y jouent).
+        await tourner(pivot, 0)
+        await frame(page, 3)
+        // ── LE CLIGNEMENT : boîte immobile, 1,6 s réelles = 3 battements.
+        const avantCl = await lireO()
+        // Le curseur DOIT clignoter, dans SON Graphics : relevé toutes les 100 ms,
+        // il passe par « tracé » et « vide » (sinon la mesure ne prouverait rien).
+        const etatsCurseur = new Set()
+        for (let t = 0; t < 16; t++) {
+          await pause(page, 100)
+          await frame(page, 1)
+          etatsCurseur.add(await page.evaluate(() => (window.__encre.surcouches().texteCurseur?.context?.instructions?.length ?? -1) > 0))
+        }
+        const apresCl = await lireO()
+        j.cas('H · A117 · 1,6 s de clignement, boîte immobile : le curseur clignote dans SON Graphics, ni le corps ni la boîte ne sont retracés',
+          'curseur vu tracé ET vide · corpsRebuilds et rebuilds (boîte) inchangés',
+          { corps: [avantCl.corpsRebuilds, apresCl.corpsRebuilds], boite: [avantCl.rebuilds, apresCl.rebuilds], curseur: [...etatsCurseur] },
+          etatsCurseur.has(true) && etatsCurseur.has(false) && apresCl.corpsRebuilds === avantCl.corpsRebuilds && apresCl.rebuilds === avantCl.rebuilds)
+        // GARDE DE PRÉMISSE : le compteur VOIT un vrai changement de contenu.
+        await page.evaluate(() => window.__encre.texteOps.taper('x'))
+        await frame(page, 3)
+        const apresFrappe = await lireO()
+        j.cas('H · A117 · prémisse — une frappe RETRACE le corps (le compteur n’est pas aveugle)',
+          'corpsRebuilds + 1', { avant: apresCl.corpsRebuilds, apres: apresFrappe.corpsRebuilds },
+          apresFrappe.corpsRebuilds === apresCl.corpsRebuilds + 1)
+        // ── CONTRE-PREUVES DU DÉFAUT (garde A117) : le corps qui GARDE la pose de son
+        // dernier tracé (`corpsSansTransform`) doit faire rougir le pan ET la rotation.
+        // Le « B » est d'abord RECENTRÉ (`panDirect(d)` décale le contenu de −d ; le
+        // pan de 90 px qui suit doit le garder dans la vue — prémisse vérifiée plus
+        // bas). Le sabotage retrace le corps
+        // à la pose courante, puis le fige.
+        const sdC = await sondesEcran(page, SONDES.B, TAILLE)
+        await page.evaluate(([dx, dy]) => window.__encre.camera.panDirect(dx, dy), [sdC.encre[0].x - 600, sdC.encre[0].y - 400])
+        await frame(page, 3)
+        await page.evaluate(() => window.__encre.texteOps.sabotage('corpsSansTransform', true))
+        await frame(page, 3)
+        const panS = await panner()
+        /** Une contre-preuve qui tombe parce que ses sondes sont HORS de la vue ne
+         * prouverait rien : la prémisse le vérifie, sondes du souligné comprises. */
+        const dansLaVue = (pts) => pts.every(([x, y]) => x >= 70 && x <= 1270 && y >= 110 && y <= 790)
+        const pointsDe = async (sd) => [...sd.encre, ...sd.trous].map((q) => [q.x, q.y]).concat([await sondeSouligne()])
+        const ptsPan = await pointsDe(panS.sd)
+        const vuePan = dansLaVue(ptsPan)
+        j.cas('CP · sabotage `corpsSansTransform` — « le pan reste juste à l’écran »',
+          'encre, trous et souligné justes aux sondes recalculées', { ...panS.v, souligne: panS.souligne.join(',') },
+          panS.v.encreOk && panS.v.trousOk && ecart(panS.souligne, couleur) <= TOL, { contrePreuve: true })
+        await page.evaluate(() => window.__encre.texteOps.sabotage('corpsSansTransform', true)) // retracé ici, figé ici
+        await frame(page, 3)
+        const sdS = await sondesEcran(page, SONDES.B, TAILLE)
+        await tourner(pivotDe(sdS), Math.PI / 6)
+        await frame(page, 3)
+        const sdS2 = await sondesEcran(page, SONDES.B, TAILLE)
+        const imgS = await capture(page)
+        const vS = lire(imgS, sdS2, couleur, papier)
+        const suS = await sondeSouligne()
+        const pxSuS = pixel(imgS, suS[0], suS[1])
+        j.cas('CP · sabotage `corpsSansTransform` — « la rotation reste juste à l’écran »',
+          'encre, trous et souligné justes aux sondes recalculées', { ...vS, souligne: pxSuS.join(',') },
+          vS.encreOk && vS.trousOk && ecart(pxSuS, couleur) <= TOL, { contrePreuve: true })
+        const ptsRot = await pointsDe(sdS2)
+        const vueRot = dansLaVue(ptsRot)
+        const arrondis = (pts) => pts.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(' ')
+        j.cas('H · A117 · prémisse des deux contre-preuves : leurs sondes (encre, trous, souligné) sont DANS la vue',
+          'x ∈ [70, 1270] · y ∈ [110, 790]', { pan: vuePan, rotation: vueRot, ptsPan: arrondis(ptsPan), ptsRot: arrondis(ptsRot) }, vuePan && vueRot)
+        await page.evaluate(() => { const E = window.__encre; E.texteOps.sabotage('corpsSansTransform', false); E.camera.setAngle(0) })
+        await frame(page, 3)
+      }
+      j.cas('H · zéro erreur page', 'aucune', erreurs.length === 0 ? 'aucune' : erreurs, erreurs.length === 0)
+    } finally {
+      await fermer()
+    }
+  }
+
+  /* ══ H2. A117, garde — LE PLANCHER À L'ÉCRAN DE L'APERÇU AU DÉZOOM : contour
+   *    (0,5 px) et souligné (1 px), comme le chemin d'avant. Des apostrophes
+   *    soulignées en Contour : leur encre est loin au-dessus du souligné, la
+   *    sonde du souligné ne lit que lui. Lu sur les INSTRUCTIONS du Graphics du
+   *    corps × son échelle monde (ce qui part au GPU) ET à l'écran ═══ */
+  {
+    const { page, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
+    try {
+      await page.evaluate(async () => { const E = window.__encre; await E.texteOps.pretes(); E.texteOps.reset() })
+      const papier = rgb(await page.evaluate(() => window.__encre.layers.background.color))
+      const [wx, wy] = await page.evaluate(() => window.__encre.camera.screenToWorld(560, 420))
+      await page.evaluate(() => { const E = window.__encre; E.texteOps.souligne(true); E.texteOps.contour(true) })
+      await composerGlyphe(page, "''''", TAILLE, wx, wy)
+      await frame(page, 3)
+      const couleur = [28, 28, 30]
+      /** Le milieu du souligné à l'écran, comme en H. */
+      const sondeSouligne = () => page.evaluate(([sy, t, upem]) => {
+        const E = window.__encre
+        const k = E.texte().composition
+        const l = k.lignesPos[0]
+        const cam = E.camera
+        cam.poserVue(k.nd)
+        const X = l.x0 + l.largeur / 2, Y = l.y - sy * (t / upem)
+        const wx = k.bx + X / k.zoomBase, wy = k.by + Y / k.zoomBase
+        return [(wx - cam.vueX) * cam.vueZoom * cam.cosA - (wy - cam.vueY) * cam.vueZoom * cam.sinA + cam.viewW / 2,
+          (wx - cam.vueX) * cam.vueZoom * cam.sinA + (wy - cam.vueY) * cam.vueZoom * cam.cosA + cam.viewH / 2]
+      }, [FONTE.souligneY, TAILLE, FONTE.upem])
+      /** Les largeurs À L'ÉCRAN des traits du corps : largeur de chaque `stroke`
+       * des instructions × l'échelle monde du Graphics. Deux traits : le contour
+       * (d'abord) puis le souligné. */
+      const largeurs = () => page.evaluate(() => {
+        const g = window.__encre.surcouches().texteCorps
+        const m = g.worldTransform
+        const ech = Math.hypot(m.a, m.b)
+        const w = []
+        for (const i of g.context.instructions) if (i.action === 'stroke') w.push(i.data.style.width * ech)
+        return { w, ech, mode: window.__encre.texte().overlay.corpsMode, rebuilds: window.__encre.texte().overlay.corpsRebuilds }
+      })
+      /**
+       * L'ÉPAISSEUR DU SOULIGNÉ MESURÉE À L'ÉCRAN, en px : au milieu du souligné, la
+       * somme, sur 5 px de haut, de ce que le CORPS seul ajoute (capture moins la
+       * même capture corps caché), rapportée à l'écart encre/papier — le MSAA rend
+       * une couverture par quarts de pixel. Le cadre et les poignées de la boîte
+       * COUVRENT un bloc de quelques px à ce dézoom : ils sont cachés pour les deux
+       * captures (ce cas lit le corps, la boîte a ses propres bancs).
+       */
+      const epaisseurSouligne = async () => {
+        const su = await sondeSouligne()
+        const montrer = (corps) => page.evaluate((c) => {
+          const S = window.__encre.surcouches()
+          S.texte.visible = false
+          S.texteCorps.visible = c
+        }, corps)
+        await montrer(true)
+        await frame(page, 2)
+        const avec = await capture(page)
+        await montrer(false)
+        await frame(page, 2)
+        const sans = await capture(page)
+        await page.evaluate(() => { const S = window.__encre.surcouches(); S.texte.visible = true; S.texteCorps.visible = true })
+        await frame(page, 2)
+        const plein = ecart(couleur, papier)
+        let max = 0
+        for (let dx = -1; dx <= 1; dx++) {
+          let somme = 0
+          for (let dy = -2; dy <= 2; dy++) somme += ecart(pixel(avec, su[0] + dx, su[1] + dy), pixel(sans, su[0] + dx, su[1] + dy))
+          max = Math.max(max, somme / plein)
+        }
+        return +max.toFixed(2)
+      }
+      const x1 = await largeurs()
+      // Le facteur qui met le souligné de la POSE à 0,25 px d'écran (le contour,
+      // 2 px de dessin, tombe alors bien sous 0,5 px) — 40 frames de dézoom.
+      const facteur = 0.25 / x1.w[1]
+      const su0 = await sondeSouligne()
+      for (let i = 0; i < 40; i++) {
+        await page.evaluate(([x, y, f]) => window.__encre.camera.zoomAtDirect(x, y, f), [su0[0], su0[1], facteur ** (1 / 40)])
+        await frame(page, 1)
+      }
+      await frame(page, 3)
+      const xd = await largeurs()
+      const nd = await epaisseurSouligne()
+      const octaves = Math.ceil(Math.log2(1 / facteur)) + 1
+      const PLANCHER_OK = (l) => l.w.length === 2 && l.w[0] >= 0.5 - 1e-6 && l.w[1] >= 1 - 1e-6
+      j.cas('H2 · A117 · boîte dézoomée (souligné de la pose à 0,25 px) : contour et souligné de l’aperçu gardent leur plancher à l’écran',
+        'mode local · contour ≥ 0,5 px · souligné ≥ 1 px (instructions × échelle) · souligné MESURÉ à l’écran ≥ 0,75 px (quarts de pixel du MSAA)',
+        { x1: x1.w.map((v) => +v.toFixed(3)), dezoome: xd.w.map((v) => +v.toFixed(3)), ech: +xd.ech.toExponential(3), mode: xd.mode, mesure: nd },
+        xd.mode === 'local' && PLANCHER_OK(xd) && nd >= 0.75)
+      j.cas('H2 · A117 · … et le plancher ne retrace qu’au changement d’OCTAVE, pas à chaque frame du dézoom',
+        `≤ ${octaves} retracés sur 40 frames`, { retraces: xd.rebuilds - x1.rebuilds },
+        xd.rebuilds - x1.rebuilds <= octaves)
+      // CONTRE-PREUVE : sans plancher, la même vue doit rougir (largeurs ET écran).
+      await page.evaluate(() => window.__encre.texteOps.sabotage('sansPlancher', true))
+      await frame(page, 3)
+      const xs = await largeurs()
+      const ns = await epaisseurSouligne()
+      j.cas('CP · sabotage `sansPlancher` — « contour et souligné gardent leur plancher au dézoom »',
+        'contour ≥ 0,5 px · souligné ≥ 1 px · souligné mesuré ≥ 0,75 px', { w: xs.w.map((v) => +v.toFixed(3)), mesure: ns },
+        xs.mode === 'local' && PLANCHER_OK(xs) && ns >= 0.75, { contrePreuve: true })
+      // La mesure d'écran SEULE doit aussi tomber sans plancher : sinon elle ne
+      // distinguerait rien, et le cas ne tiendrait qu'aux instructions.
+      j.cas('CP · sabotage `sansPlancher` — « le souligné MESURÉ à l’écran garde ses 0,75 px »', 'mesure ≥ 0,75 px', ns, ns >= 0.75, { contrePreuve: true })
+      await page.evaluate(() => window.__encre.texteOps.sabotage('sansPlancher', false))
+      await frame(page, 3)
+      j.cas('H2 · zéro erreur page', 'aucune', erreurs.length === 0 ? 'aucune' : erreurs, erreurs.length === 0)
     } finally {
       await fermer()
     }

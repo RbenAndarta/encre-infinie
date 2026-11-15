@@ -553,6 +553,8 @@ import {
   texteEnregistrement,
   texteLecture,
   texteOverlay,
+  texteCorpsOverlay,
+  texteCurseurOverlay,
   texteSaisir,
   shiftTexte,
 } from './texte'
@@ -9692,7 +9694,10 @@ const groupeSurcouches = new Container({ isRenderGroup: true, label: 'surcouches
  * silence. Dessous des guides et de la sélection : ses poignées sont des disques
  * pleins, les fourmis et les guides restent lisibles par-dessus. */
 const degradeGfx = new Graphics()
-groupeSurcouches.addChild(degradeGfx, guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
+// Le texte en TROIS Graphics (A117) : le corps (glyphes, transform = caméra) SOUS
+// la boîte, le curseur AU-DESSUS — l'ordre de tracé d'avant, voile → glyphes →
+// boîte → curseur.
+groupeSurcouches.addChild(degradeGfx, guidesOverlay(), texteCorpsOverlay(), texteOverlay(), texteCurseurOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx)
 app.stage.addChild(groupeSurcouches)
 
 /**
@@ -36769,7 +36774,7 @@ function surcouchesVisibles(v: boolean): void {
   // ne doit montrer ni le cadre, ni les nœuds, ni le curseur — et surtout pas
   // l'aperçu d'un bloc que personne n'a encore posé.
   // Et les poignées du DÉGRADÉ (G3a) : une capture prise pendant une séance ne les montre pas.
-  const gfx = [guidesOverlay(), texteOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, degradeGfx, referenceConteneur(), groupeColorDrop]
+  const gfx = [guidesOverlay(), texteCorpsOverlay(), texteOverlay(), texteCurseurOverlay(), selGfx, lassoGfx, cutGfx, eraserGfx, degradeGfx, referenceConteneur(), groupeColorDrop]
   // Les TUILES DE CALQUE (D3′a) ne sont justes que pour la caméra de l'écran :
   // une capture (export, rejeu) rend par le sas. Apparié par les deux appelants
   // (le `finally` de l'export, la fin du rejeu).
@@ -44175,6 +44180,7 @@ app.ticker.add(
    * position en fin de `stage` lirait autre chose. */
   surcouches: () => ({
     groupe: groupeSurcouches, guides: guidesOverlay(), texte: texteOverlay(),
+    texteCorps: texteCorpsOverlay(), texteCurseur: texteCurseurOverlay(),
     selection: selGfx, lasso: lassoGfx, lame: cutGfx, gomme: eraserGfx, degrade: degradeGfx,
   }),
   tiles,

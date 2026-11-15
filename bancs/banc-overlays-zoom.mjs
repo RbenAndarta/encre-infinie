@@ -104,13 +104,15 @@ const ZOOM_HAUT = 1e308
 const DELAI_MS = 20000
 /** L'ancre des échelons : loin de la scène, dans un coin libre. */
 const COIN = [1150, 690]
-/** Les noms des six Graphics d'outil (`guidesOverlay, texteOverlay, selGfx,
- * lassoGfx, cutGfx, eraserGfx`) : depuis A81, lus PAR NOM dans `__encre.surcouches()`
+/** Les noms des Graphics d'outil (`guidesOverlay, texteOverlay, selGfx,
+ * lassoGfx, cutGfx, eraserGfx`, et depuis A117 `texteCorpsOverlay`,
+ * `texteCurseurOverlay`) : depuis A81, lus PAR NOM dans `__encre.surcouches()`
  * (`CLES`) — le groupe porte aussi d'autres surcouches (le dégradé, G3a) ; sur un
- * arbre d'avant A81 (témoin), les six derniers du `stage` — une image de référence
+ * arbre d'avant A81 (témoin), les derniers du `stage` — une image de référence
  * posée DESSUS s'y intercalerait : ces scènes n'en ont pas, et la prémisse le
- * vérifie (six Graphics trouvés). */
-const NOMS = ['guides', 'texte', 'sélection', 'lasso', 'lame', 'gomme']
+ * vérifie (tous les Graphics trouvés). ⚠️ Un arbre d'avant A117 n'a pas les deux
+ * Graphics du corps et du curseur : la prémisse y rougit, par construction. */
+const NOMS = ['guides', 'texte', 'sélection', 'lasso', 'lame', 'gomme', 'texte-corps', 'texte-curseur']
 /**
  * LEURS CLEFS dans `__encre.surcouches()` — les sondes lisent PAR NOM, plus jamais par
  * rang depuis la fin du groupe (garde de G3a, leçon n°66) : le Graphics du dégradé,
@@ -118,7 +120,10 @@ const NOMS = ['guides', 'texte', 'sélection', 'lasso', 'lame', 'gomme']
  * lisait la sélection (écart infini), les cinq autres mesuraient leur voisin, vertes
  * et aveugles. Le rang ne sert plus qu'à un arbre d'AVANT A81 (sans `surcouches`).
  */
-const CLES = ['guides', 'texte', 'selection', 'lasso', 'lame', 'gomme']
+// A117 : le texte vit en TROIS Graphics — la boîte (`texte`), le corps des glyphes
+// (`texteCorps`, transform = caméra dans la garde du tracé, écran rogné au-delà)
+// et le curseur (`texteCurseur`) ; les trois sont sondés, rien n'échappe à la garde.
+const CLES = ['guides', 'texte', 'selection', 'lasso', 'lame', 'gomme', 'texteCorps', 'texteCurseur']
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
@@ -297,7 +302,7 @@ function juger(j, nom, b) {
   cas(`${nom} · la page vit tout le balayage (×1 → ${ZOOM_HAUT.toExponential(0)} → ×1)`, 'vivante, balayage complet', b.arret ?? `vivante · ${b.pas} pas · zoom max ${b.zMax.toExponential(2)} · étage max ${b.etageMax}`, b.arret === null && !b.crash)
   if (b.arret !== null) return false
   cas(`${nom} · prémisse — le balayage atteint le mur du f64 (≥ 10³⁰⁷, étage ≥ 31)`, '≥ 1e307 · étage ≥ 31', `${b.zMax.toExponential(2)} · étage ${b.etageMax}`, b.zMax >= 1e307 && b.etageMax >= 31)
-  cas(`${nom} · prémisse — la sonde trouve les six Graphics d'outil à chaque pas`, '6', String(b.trouvesMin), b.trouvesMin === 6)
+  cas(`${nom} · prémisse — la sonde trouve les ${NOMS.length} Graphics d'outil à chaque pas`, String(NOMS.length), String(b.trouvesMin), b.trouvesMin === NOMS.length)
   for (const [g, p] of Object.entries(b.pire)) {
     cas(
       `${nom} · garde du tracé — ${g}`,
@@ -546,8 +551,8 @@ await jouer('BANC — overlays d’outil sous la garde du tracé, ×1 → ×10³
       })
       const apres = await sonde(page)
       const memes = NOMS.every((n) => JSON.stringify(apres.g[n]) === JSON.stringify(avant.g[n]))
-      j.cas('une surcouche factice en FIN de groupe ne fait glisser aucune sonde (lecture par nom)', 'six sondes inchangées, aucune ne voit le disque factice',
-        NOMS.map((n) => `${n} ${apres.g[n]?.maxAbs?.toExponential(1) ?? '∅'}`).join(' · '), memes && apres.trouves === 6)
+      j.cas('une surcouche factice en FIN de groupe ne fait glisser aucune sonde (lecture par nom)', `${NOMS.length} sondes inchangées, aucune ne voit le disque factice`,
+        NOMS.map((n) => `${n} ${apres.g[n]?.maxAbs?.toExponential(1) ?? '∅'}`).join(' · '), memes && apres.trouves === NOMS.length)
       // CONTRE-PREUVE : l'ancienne lecture par RANG depuis la fin glisse sur la factice.
       const parRang = await page.evaluate((n) => {
         const ch = window.__encre.surcouches().groupe.children
