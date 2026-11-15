@@ -74,13 +74,41 @@ const ECART_MAIN_LEVEE_MIN = 0.5
  * la ligne centrale telle que l'export SVG l'écrit, à 0,001 px. C'est donc un
  * vrai avant/après, et le seul disponible : la sonde `centerline` fait partie
  * du diff du correctif, une empreinte de sonde n'aurait pas d'« avant ».
+ *
+ * ⚠️ ELLE SE LIT SUR LE ZIGZAG POSÉ PAR SES POINTS BRUTS (`dessin.trait`), PLUS
+ * SUR LE GESTE (A107, 15/11). Depuis A38 (acc00a5), un trait de la MAIN est lissé
+ * à la saisie par une constante de TEMPS sur `event.timeStamp` ; le harnais
+ * horodate ses gestes, mais Chrome arrondit `timeStamp` à 100 µs avec un seuil
+ * pseudo-aléatoire (mesuré : écarts de 4,1/4,2/4,3 ms pour 4,1667 demandés, dans
+ * un ordre qui change à chaque exécution). Les POINTS RANGÉS du geste changent
+ * donc d'une exécution à l'autre (2ᵉ point : 4,0698 puis 4,1076 px), et son
+ * empreinte avec — aucun banc ne peut l'annuler (`harnais.mjs`, « le résidu »).
+ * Les mêmes 61 points posés BRUTS donnent `bebf0850` à chaque fois (6 sur 6,
+ * deux navigateurs) : le lissage de la ligne centrale est intact depuis le
+ * relevé ; seule l'entrée du geste varie.
  */
 const EMPREINTE_ZIGZAG = 'bebf0850'
 
+/** Les 61 points du zigzag (px de VIEWPORT, pression 0,5) — une seule écriture
+ * pour le geste et pour la pose brute. */
+function pointsZigzag() {
+  const pts = []
+  for (let i = 0; i + 1 < ZIGZAG.length; i++) {
+    const [x0, y0] = ZIGZAG[i]
+    const [x1, y1] = ZIGZAG[i + 1]
+    for (let k = i === 0 ? 0 : 1; k <= 10; k++) {
+      const u = k / 10
+      pts.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 0.5])
+    }
+  }
+  return pts
+}
+
 /**
- * DÉCALAGE DU SABOTAGE (contre-preuve n°2), en px de dessin : un sommet du L
+ * DÉCALAGE DU SABOTAGE (contre-preuves n°2 et n°3), en px de dessin : un sommet du L
  * décalé de 7 px doit faire voir à l'oracle des angles vifs un côté OBLIQUE —
- * sinon il ne mesure rien (leçon n°104 : saboter l'instrument).
+ * sinon il ne mesure rien (leçon n°104 : saboter l'instrument). La même ligne
+ * rendue du zigzag brut, décalée de 7 px, doit changer son empreinte (CP3).
  */
 const DECALAGE_SABOTAGE = 7
 
@@ -111,15 +139,7 @@ function ecart(vu, attendu) {
  * toucher.
  */
 async function tracerZigzag(page, cdp) {
-  const pts = []
-  for (let i = 0; i + 1 < ZIGZAG.length; i++) {
-    const [x0, y0] = ZIGZAG[i]
-    const [x1, y1] = ZIGZAG[i + 1]
-    for (let k = i === 0 ? 0 : 1; k <= 10; k++) {
-      const u = k / 10
-      pts.push([x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 0.5])
-    }
-  }
+  const pts = pointsZigzag()
   const gene = await obstacle(page, pts)
   if (gene !== null) throw new Error(`zigzag masqué : ${gene}`)
   await geste(cdp, pts)
@@ -854,6 +874,8 @@ await jouer(
     /** Mesures partagées entre les cas et les contre-preuves. */
     let mainLevee = null
     let sabotage = null
+    /** Le zigzag posé par ses points bruts (cas 8 bis) et sa ligne rendue. */
+    let zigzagBrut = null
 
     try {
       await recharger(page)
@@ -953,11 +975,42 @@ await jouer(
            */
           const emp = empreinte(rendusSvg[idx.get(zig.id)])
           mainLevee = { id: zig.id, sommets: zig.n, subPoints: m.points, max: m.max, mediane: m.mediane, empreinte: emp }
+          // L'empreinte du GESTE est relevée, pas assertée : elle dépend du grain
+          // de 100 µs de Chrome (cf. `EMPREINTE_ZIGZAG`, A107).
           j.cas(
-            "8 · le zigzag à MAIN LEVÉE est lissé À L'IDENTIQUE (le texte plein ne le touche PAS)",
-            `écart ≥ ${ECART_MAIN_LEVEE_MIN} px ET empreinte ${EMPREINTE_ZIGZAG}, relevée AVANT le correctif n°18`,
+            '8 · le zigzag à MAIN LEVÉE est lissé (le texte plein ne le touche PAS)',
+            `écart ≥ ${ECART_MAIN_LEVEE_MIN} px entre la ligne centrale et les points rangés`,
             mainLevee,
-            m.max >= ECART_MAIN_LEVEE_MIN && emp === EMPREINTE_ZIGZAG,
+            m.max >= ECART_MAIN_LEVEE_MIN,
+          )
+        }
+
+        /* ── 8 bis. LE MÊME ZIGZAG, POSÉ PAR SES POINTS BRUTS — lissé AU BIT ── */
+        const brut = await page.evaluate(async (P) => {
+          const E = window.__encre
+          const [x, y] = E.camera.screenToWorld(0, 0)
+          // Un cadre de 1 000 unités de large = 1 unité par px de monde (`fabriquer`,
+          // cadre.ts) : les points du geste, en px de viewport, tels quels.
+          const r = await window.encre.appeler('dessin.trait', { cadre: { type: 'boite', x, y, w: 1000, h: 1000 }, brosse: 'pen', taille: 6, couleur: '#202020', points: P })
+          if (!r.ok) return { erreur: r.erreur?.message ?? 'refus' }
+          const id = r.sortie.ids?.[0] ?? r.sortie.id
+          const s = E.strokes[id]
+          const vivants = E.strokes.filter((t) => !t.deleted && !t.erase)
+          vivants.sort((a, b) => a.order - b.order || a.id - b.id)
+          return { id, rang: vivants.findIndex((t) => t.id === id), n: s.points.length / 3, pts: Array.from(s.points), ligne: E.centerline(id), svg: E.svgTexte('tout', false) }
+        }, pointsZigzag())
+        if (brut.erreur !== undefined) {
+          j.cas('8 bis · le zigzag posé par ses points BRUTS est lissé au bit', `empreinte ${EMPREINTE_ZIGZAG}`, `refus : ${brut.erreur}`, false)
+        } else {
+          const rendu = ligneCentraleRendue(cheminsSvg(brut.svg)[brut.rang])
+          const mB = ecartMax(ligneCentraleSonde(brut.ligne), brut.pts)
+          const empB = empreinte(rendu)
+          zigzagBrut = { id: brut.id, sommets: brut.n, subPoints: mB.points, max: mB.max, empreinte: empB, rendu }
+          j.cas(
+            "8 bis · le MÊME zigzag posé par ses 61 points BRUTS (dessin.trait) est lissé À L'IDENTIQUE",
+            `écart ≥ ${ECART_MAIN_LEVEE_MIN} px ET empreinte ${EMPREINTE_ZIGZAG}, relevée AVANT le correctif n°18`,
+            { id: brut.id, sommets: brut.n, subPoints: mB.points, max: mB.max, empreinte: empB },
+            mB.max >= ECART_MAIN_LEVEE_MIN && empB === EMPREINTE_ZIGZAG,
           )
         }
       }
@@ -1465,6 +1518,15 @@ await jouer(
         `écart du zigzag ≤ ${ECART_CORRIGE_MAX} px`,
         mainLevee ?? 'cas 8 non joué',
         mainLevee !== null && mainLevee.max <= ECART_CORRIGE_MAX,
+        { contrePreuve: true },
+      )
+
+      /* ── CONTRE-PREUVE n°3 : « l'empreinte rend la référence quoi qu'on lui donne » ── */
+      j.cas(
+        "CP3 · « l'empreinte rend bebf0850 quoi qu'on lui donne »",
+        `empreinte ${EMPREINTE_ZIGZAG} alors que la ligne rendue du zigzag brut est décalée de ${DECALAGE_SABOTAGE} px`,
+        zigzagBrut === null ? 'cas 8 bis non joué' : empreinte(zigzagBrut.rendu.map(([x, y, r]) => [x + DECALAGE_SABOTAGE, y, r])),
+        zigzagBrut !== null && empreinte(zigzagBrut.rendu.map(([x, y, r]) => [x + DECALAGE_SABOTAGE, y, r])) === EMPREINTE_ZIGZAG,
         { contrePreuve: true },
       )
 
