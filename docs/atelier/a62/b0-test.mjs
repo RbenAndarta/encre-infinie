@@ -1,4 +1,4 @@
-const H = '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct2/bancs/'
+const H = '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct2/bancs/'
 const { ouvrir, frame } = await import(H + 'harnais.mjs')
 const { page, erreurs, fermer } = await ouvrir({ base: process.argv[2], w: 1320, h: 840, query: '?seed=1' })
 try {

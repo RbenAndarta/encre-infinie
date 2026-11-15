@@ -116,7 +116,7 @@ Ces contraintes valent pour **chaque** tâche du plan. Elles ne sont pas répét
 La contrainte « +30 ko gzip max » n'a de sens que contre un point de départ mesuré, et ce point de départ est ici — avant la première ligne du chantier, pas avant la première ligne de `src/api/`.
 
 ```bash
-cd "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper"
+cd "/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie"
 npm run build 2>&1 | grep -E "dist/assets/.*\.js"
 ```
 

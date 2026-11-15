@@ -1,5 +1,5 @@
 // Relevé des surfaces flottantes aux petits écrans : hors fenêtre, sous les barres.
-import { ouvrir, frame, geste, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct3/bancs/harnais.mjs'
+import { ouvrir, frame, geste, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct3/bancs/harnais.mjs'
 const TAILLES = [[320, 568], [375, 667], [414, 896], [768, 1024], [820, 1180], [1024, 768], [1180, 820]]
 const mesure = (page, ids) => page.evaluate((ids) => {
   const W = innerWidth, H = innerHeight

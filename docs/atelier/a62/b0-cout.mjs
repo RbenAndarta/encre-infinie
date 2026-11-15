@@ -1,6 +1,6 @@
 // Coût du marqueur de stencil à 100 000 traits (2 calques → composite). Chaque
 // mesure : 120 frames où la caméra glisse d'1 px par frame (compose à chaque frame).
-const H = '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct2/bancs/'
+const H = '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct2/bancs/'
 const { ouvrir, frame, geste, segment } = await import(H + 'harnais.mjs')
 const { page, cdp, erreurs, fermer } = await ouvrir({ base: process.argv[2], w: 1320, h: 840, query: '?seed=100000' })
 const E = (f, a) => page.evaluate(f, a)

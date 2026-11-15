@@ -1,4 +1,4 @@
-import { ouvrir, frame, geste, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct3/bancs/harnais.mjs'
+import { ouvrir, frame, geste, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct3/bancs/harnais.mjs'
 const SP = '/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/a41bcdbb-87dc-422e-94d5-1c303d2587d5/scratchpad/ct3/petit2'
 const tag = process.env.TAG ?? 'x'
 for (const [w, h] of [[320, 568], [375, 667], [414, 896], [768, 1024], [1024, 768], [1200, 800], [1470, 900]]) {

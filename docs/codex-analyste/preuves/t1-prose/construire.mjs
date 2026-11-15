@@ -1,5 +1,5 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {spawnSync}from'node:child_process';
-const repo=process.env.ENCRE_REPO||'/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper',ref=process.env.ENCRE_REF||'ac27d17';
+const repo=process.env.ENCRE_REPO||'/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie',ref=process.env.ENCRE_REF||'ac27d17';
 const base=fs.mkdtempSync(path.join(os.tmpdir(),'encre-t1-prose-')),head=path.join(base,'head'),dist=path.join(base,'dist');fs.mkdirSync(head);
 const archive=spawnSync('git',['archive',ref,'src','index.html','public','package.json'],{cwd:repo,maxBuffer:64*1024*1024});if(archive.status)throw Error(archive.stderr.toString());
 const tar=spawnSync('tar',['-xf','-','-C',head],{input:archive.stdout,maxBuffer:2*1024*1024});if(tar.status)throw Error(tar.stderr.toString());

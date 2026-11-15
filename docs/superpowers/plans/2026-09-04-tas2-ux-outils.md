@@ -135,7 +135,7 @@ Le budget « +8 ko pour tout le tas 2 » n'a de sens que contre un point de dép
 ⚠️ **PRÉMISSE BLOQUANTE (ruling 13).** Cette mesure se relève **après le commit de la Task 10 du sous-projet 1 (API) et sa revue finale**, sur un arbre où `git status --porcelain` est **VIDE**. Au moment de l'écriture de ce plan, dix fichiers étaient modifiés dont `src/main.ts` et cinq de `src/api/` : mesurer là aurait inscrit comme référence un bundle qui contient du travail non livré. **Le tas 2 ne démarre pas avant.** Si l'arbre n'est pas propre, ne pas contourner par un `git stash` silencieux : le dire à l'orchestrateur et attendre.
 
 ```bash
-cd "/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper"
+cd "/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie"
 git log --oneline -3
 git status --porcelain          # DOIT être vide — sinon on n'y va pas
 npm run build 2>&1 | grep -E "dist/assets/.*\.js"

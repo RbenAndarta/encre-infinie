@@ -1,7 +1,7 @@
 // DIAGNOSTIC — un tracé lent au fond du zoom sur beaucoup de traits. Rien n'est corrigé.
 import { writeFileSync } from 'node:fs'
-import { frame, geste, jouer, ouvrir } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/cache/bancs/harnais.mjs'
-import { choisirOutil } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/cache/bancs/pilote.mjs'
+import { frame, geste, jouer, ouvrir } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/cache/bancs/harnais.mjs'
+import { choisirOutil } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/cache/bancs/pilote.mjs'
 const URL = process.env.ENCRE_URL
 const CAS = JSON.parse(process.env.CAS ?? '[[2500,3,"etoile"]]')
 const PROFIL = process.env.PROFIL === '1'

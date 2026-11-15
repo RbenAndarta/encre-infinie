@@ -1,6 +1,6 @@
 # Revue Codex — Encre Infinie — 3 octobre 2026
 
-Code examiné : `/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper`.
+Code examiné : `/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie`.
 Branche : `vague10-theme`. Commit : `e34fa739e73936e5e79a6bc58410cc221d997883`.
 
 Le dossier de sauvegarde du 2 août est le **lieu de dépôt de cette analyse**. Le code examiné est celui du projet courant au commit indiqué, et non le bundle historique du 2 août.

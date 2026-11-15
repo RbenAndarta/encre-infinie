@@ -1,7 +1,7 @@
 #!/bin/zsh
 # nr.sh <banc> [env...] — joue le banc sur la base (4295) et le patch (4296) en parallèle
 S=/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-endless-paper/a41bcdbb-87dc-422e-94d5-1c303d2587d5/scratchpad/ct3
-W="/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct3"
+W="/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct3"
 B=$1; shift
 TAG=${TAG:-$(basename $B .mjs)}
 cd "$W"

@@ -45,8 +45,8 @@
  *   ENCRE_URL=http://127.0.0.1:<port> npm run banc:lot-calques
  */
 
-import { frame, geste, jouer, ouvrir, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct2/bancs/harnais.mjs'
-import { choisirOutil, obstacle, recharger, reglerOpacite, reglerTaille } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct2/bancs/pilote.mjs'
+import { frame, geste, jouer, ouvrir, segment } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct2/bancs/harnais.mjs'
+import { choisirOutil, obstacle, recharger, reglerOpacite, reglerTaille } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct2/bancs/pilote.mjs'
 
 const BASE = process.env.ENCRE_URL ?? 'http://localhost:5173'
 const W = 1280, H = 800

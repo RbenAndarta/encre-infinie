@@ -1,4 +1,4 @@
-import {chromium} from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/node_modules/playwright-core/index.mjs';
+import {chromium} from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/node_modules/playwright-core/index.mjs';
 import fs from 'node:fs';
 const OUT='/Users/redabenlaid/Bureau - MacBook Air de Reda/encre-sauvegarde-2026-08-02/codex analyste/preuves/t1-prose';fs.mkdirSync(OUT,{recursive:true});
 const b=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});

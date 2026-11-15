@@ -1,4 +1,4 @@
-import { ouvrir, frame } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper/.claude/worktrees/ct3/bancs/harnais.mjs'
+import { ouvrir, frame } from '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie/.claude/worktrees/ct3/bancs/harnais.mjs'
 const { page, fermer } = await ouvrir({ base: 'http://127.0.0.1:4296/', w: 320, h: 568, query: '?seed=1' })
 try {
   await page.mouse.move(200, 300)

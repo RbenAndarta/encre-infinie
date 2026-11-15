@@ -3,7 +3,7 @@ GO T1 — « la prose part » : tu IMPLÉMENTES ton plan 16, en deux livraisons.
 ## 0. Où travailler (règle de Reda, non négociable)
 
 - Travaille UNIQUEMENT dans le worktree `__WT__` (détaché sur __SHA__ = T2 committé, « tout panneau tient dans l'écran »). Un lien `node_modules` y est déjà posé : ne le committe pas et ne le supprime pas.
-- Ne touche JAMAIS l'arbre principal `/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper` : Reda regarde 5173, et la dernière fois le HMR lui a cassé l'interface.
+- Ne touche JAMAIS l'arbre principal `/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie` : Reda regarde 5173, et la dernière fois le HMR lui a cassé l'interface.
 - Tes serveurs tournent sur le port 4199 seulement (jamais 5173, 4180 ni 7331), lancés depuis le worktree. Chrome en headless seulement. Tue par PID, jamais de pkill large.
 
 ## 1. Périmètre
