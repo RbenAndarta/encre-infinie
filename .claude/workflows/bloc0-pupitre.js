@@ -7,7 +7,7 @@ export const meta = {
   ],
 }
 
-const RACINE = '/Users/redabenlaid/Bureau - MacBook Air de Reda/endless paper'
+const RACINE = '/Users/redabenlaid/Bureau - MacBook Air de Reda/Encre infinie'
 
 const ONGLETS = [
   { id: 'depart', lignes: '287-320', tests: 'A1 A2', special: 'A2 = MAIN d’office (prémisse Wacom, aucun banc ne la prouve). A1 = le neutre : scripte deux minutes condensées (traits, pression variable, zoom, pan, undo, calque) et vérifie l’absence d’erreur page, la stabilité du compte de traits, une capture avant/après ; le RESSENTI reste à Reda : rends A1 en SCRIPTÉ avec verdict OK/KO sur ce qui est mesurable et note « ressenti à Reda » dans note.' },
