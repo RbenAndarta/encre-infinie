@@ -5963,30 +5963,320 @@
         color: var(--texte);
         border: 1px solid var(--bord);
       }
-      /* ————— Guides de dessin (vague 8, tranche 1) : l'écran d'édition de
-         guide, commun à tous les modes (handbook § « Contrôles communs »). Écrit
-         UNE fois : un éditeur écrit deux fois est un éditeur qui diverge
-         (leçon n°66 en préventif). Ancré sous son bouton, comme ses voisins. */
-      /* `left: 10px` (TB) : Guides s'ouvre depuis Actions › Toile, et se pose
-         sous la clé d'Actions comme son hub (la pose de `placement.ts` le
-         confirme ; cette cote n'est que la place d'avant la première pose). */
-      #guides {
-        left: 10px;
-        width: 280px;
+      /* ————— Guides de dessin (vague 8, tranche 1 ; écran d'édition, étude UI 4
+         § 4.1) : un MODE comme chez Procreate. En-tête à la place de la barre
+         haute, panneau C3 en bas, rien au centre : la toile et les nœuds restent
+         libres. Écrit UNE fois : un éditeur écrit deux fois est un éditeur qui
+         diverge (leçon n°66 en préventif). Le panneau ne se pose pas (`ANCRES`
+         de tools.ts : `null`) ; la classe `ouvert` du panneau est la SEULE
+         vérité du mode — l'en-tête et les barres cachées s'en déduisent ici. */
+      #gd-entete {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        /* Au-dessus de la barre haute (21), qu'il remplace, sous les popovers. */
+        z-index: 23;
+        display: none;
+        flex-direction: column;
+        background: var(--charbon);
+        backdrop-filter: var(--flou);
+        color: var(--texte);
+        user-select: none;
+      }
+      body:has(#guides.ouvert) #gd-entete {
+        display: flex;
+      }
+      /* Ce que l'écran remplace ou recouvrirait : la barre haute et la latérale
+         (`visibility` : leur pose ne bouge pas, `barre-etroite.ts` mesure
+         toujours juste), la barre de sélection et sa pastille (même règle que le
+         dégradé : la barre écrit son `display` en ligne, d'où `!important`). */
+      body:has(#guides.ouvert) #topbar,
+      body:has(#guides.ouvert) #sidebar {
+        visibility: hidden;
+      }
+      body:has(#guides.ouvert) #selection-bar,
+      body:has(#guides.ouvert) #sel-pastille {
+        display: none !important;
+      }
+      /* Le toast passe sous l'en-tête (56 + barre de teinte 28). */
+      body:has(#guides.ouvert) #toast {
+        top: 92px;
+      }
+      #gd-entete .gd-ligne {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 56px;
+        padding: 0 12px 0 20px;
+      }
+      #gd-entete .gd-titre {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 1.375rem;
+        font-weight: 700;
+      }
+      #gd-entete .gd-texte,
+      #guides .gd-texte {
+        flex: none;
+        height: 32px;
+        padding: 0 8px;
+        background: none;
+        color: var(--texte);
+        font-size: 0.875rem;
+      }
+      #gd-reset {
+        color: var(--texte-doux);
+      }
+      #gd-termine {
+        flex: none;
+        height: 32px;
+        padding: 0 16px;
+        border-radius: var(--rayon-pastille);
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      /* LA BARRE DE TEINTE : 4 px de dégradé, 20 px de prise ; la pastille
+         (14 px bordée de blanc) porte la couleur du guide, à sa teinte. */
+      #gd-teinte {
+        position: relative;
+        height: 20px;
+        margin: 0 20px 8px;
+        cursor: pointer;
+        touch-action: none;
+        outline-offset: 2px;
+      }
+      #gd-teinte::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 8px;
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+      }
+      #gd-teinte .gd-teinte-pastille {
+        position: absolute;
+        top: 3px;
+        left: var(--gd-teinte-x, 61%);
+        width: 14px;
+        height: 14px;
+        margin-left: -7px;
+        box-sizing: border-box;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        background: var(--gd-teinte-c, #2662d9);
+        box-shadow: 0 1px 3px var(--ombre-35);
+      }
+      /* LE PANNEAU (C3) : en bas, centré, 960 de large (la cote de l'étude) —
+         FIXE et non « largeur du contenu » : la Maille et les Options vont et
+         viennent avec le mode, et un panneau centré qui change de largeur fait
+         glisser le segmenté sous le pointeur au premier clic. */
+      #guides,
+      html[data-main='gauche'] #guides {
+        top: auto;
+        bottom: 16px;
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        width: min(960px, calc(100vw - 16px));
+        max-width: calc(100vw - 16px);
+        box-sizing: border-box;
+        padding: 10px 16px 12px;
+      }
+      #guides.ouvert {
+        gap: 10px;
+      }
+      /* La pellicule ouverte (76 px) prend la bande basse : le panneau monte. */
+      body:has(#pellicule.ouvert) #guides {
+        bottom: calc(16px + 76px);
+      }
+      #guides .gd-ligne {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 24px;
+      }
+      #guides .gd-ligne > .ui-lecture {
+        flex: 1 1 auto;
+        margin: 0;
+      }
+      #guides .gd-ligne > .ui-bulle {
+        flex: 1 0 100%;
+      }
+      /* Les curseurs C5 : « Libellé ····· valeur », piste dessous, 170 de large. */
+      #gd-reglages .ui-rangee.sel-rgl {
+        width: 170px;
+        margin: 0;
+      }
+      #gd-assist-bloc .ui-rangee.sel-rgl {
+        width: auto;
+        column-gap: 10px;
+      }
+      #guides .segmente {
+        display: flex;
+        padding: 2px;
+        background: var(--voile-08);
+        border-radius: var(--rayon-petit);
+      }
+      #guides .segmente button {
+        flex: 1 1 auto;
+        min-width: 96px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: var(--rayon-petit);
+        color: var(--icone);
+        font-size: 0.8125rem;
+      }
+      /* L'ÉTAT SE VOIT AU RENDU (leçon n°83) : `.actif`, posé par guides.ts. */
+      #guides .segmente button.actif {
+        background: var(--accent-appui);
+        color: var(--sur-accent);
+        box-shadow: 0 1px 3px var(--ombre-35);
+      }
+      /* Au bord droit de sa rangée : son menu se déplie juste au-dessus de lui. */
+      #gd-options-btn {
+        margin-left: auto;
+      }
+      #gd-options-btn[aria-expanded='true'] {
+        color: var(--accent);
+      }
+      /* OPTIONS (C7) : au-dessus du panneau, à droite. */
+      #gd-options {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 8px);
+        width: 260px;
+        box-sizing: border-box;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: var(--panneau);
+        backdrop-filter: var(--flou);
+        border: 1px solid var(--bord);
+        border-radius: var(--rayon);
+        box-shadow: 0 2px 10px var(--ombre-35);
+      }
+      #gd-options[hidden] {
+        display: none;
+      }
+      #gd-motif {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      #gd-motif .segmente button {
+        min-width: 0;
+      }
+      #gd-kinds.gd-liste {
+        display: flex;
+        flex-direction: column;
+      }
+      #gd-kinds.gd-liste button {
+        height: 40px;
+        padding: 0 4px;
+        background: none;
+        border-bottom: 1px solid var(--separateur);
+        border-radius: 0;
+        color: var(--texte);
+        font-size: var(--t-libelle);
+        text-align: left;
+      }
+      #gd-kinds.gd-liste button.actif::after {
+        content: '✓';
+        float: right;
+        color: var(--accent);
+      }
+      #gd-pf-compte {
+        margin: 0;
+      }
+      /* Fenêtre étroite : la rangée des réglages se replie, et sa hauteur suit le
+         mode (Maille, Dessin assisté, Options vont et viennent). Le panneau tenant
+         au bord BAS, le segmenté passe EN BAS de lui : il ne saute plus d'un mode
+         à l'autre sous le pointeur. */
+      @media (max-width: 899px) {
+        #guides > .gd-ligne:first-child {
+          order: 1;
+        }
+      }
+      /* Téléphone : titre et sorties resserrés, segments au plus juste. */
+      @media (max-width: 599px) {
+        #gd-entete .gd-ligne {
+          gap: 4px;
+          padding: 0 8px 0 12px;
+        }
+        #gd-entete .gd-titre {
+          font-size: 1.0625rem;
+        }
+        /* « Guides de dessin » ne tient plus à côté des trois sorties : le titre
+           devient « Guides » — les sorties restent écrites en toutes lettres. */
+        #gd-entete .gd-titre-suite {
+          display: none;
+        }
+        #gd-entete .gd-texte {
+          padding: 0 6px;
+        }
+        #gd-teinte {
+          margin: 0 12px 8px;
+        }
+        #guides,
+        html[data-main='gauche'] #guides {
+          width: calc(100vw - 16px);
+          padding: 8px 10px 10px;
+        }
+        #guides .segmente {
+          width: 100%;
+        }
+        #guides .segmente button {
+          min-width: 0;
+          padding: 0 6px;
+          font-size: 0.75rem;
+        }
+        /* Deux curseurs par rangée : la hauteur du panneau laisse le nœud vert
+           libre au-dessus de lui, jusqu'au 320 × 568. */
+        #guides .gd-ligne {
+          gap: 6px 12px;
+        }
+        #gd-reglages > label.ui-rangee.sel-rgl,
+        #gd-reglages > #gd-grille-bloc {
+          width: calc(50% - 6px);
+        }
+        #gd-grille-bloc .ui-rangee.sel-rgl {
+          width: 100%;
+        }
+        #guides .segmente button {
+          white-space: nowrap;
+          padding: 0 4px;
+        }
+      }
+      /* Plus étroit encore : « Réinitialiser » passe en glyphe ⟲ (nom gardé par
+         `aria-label` et `title`) — « Annuler » et « Terminé » restent écrits. */
+      #gd-reset .gd-icone {
+        display: none;
+      }
+      @media (max-width: 359px) {
+        #gd-reset .gd-lib {
+          display: none;
+        }
+        #gd-reset .gd-icone {
+          display: inline;
+          font-size: 1.125rem;
+        }
       }
       .gd-modes {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         margin-bottom: 8px;
-      }
-      /* Quatre modes tiennent sur deux rangees de deux : un bouton par mode, pas
-         un menu deroulant — on change de symetrie en dessinant. */
-      #gd-kinds button {
-        flex: 1 1 44%;
-      }
-      #guides .gd-modes:first-of-type button {
-        flex: 1 1 30%;
       }
       .gd-modes button {
         flex: 1 1 auto;
@@ -6019,18 +6309,6 @@
         font: inherit;
         font-size: 0.75rem;
         cursor: pointer;
-      }
-      /* CONSOLIDATION — `--rayon-mini` et non `--rayon-petit` : c'est un
-         NUANCIER, de la même nature et de la même hauteur (22) que
-         `#studio .cd-pastille`. Les deux partaient de 4 px ; les classer
-         différemment aurait donné deux réponses opposées à la même question. */
-      #guides input[type='color'] {
-        width: 46px;
-        height: 22px;
-        padding: 0;
-        background: none;
-        border: 1px solid var(--bord);
-        border-radius: var(--rayon-mini);
       }
       /* ————— Texte (vague 8, tranche 7) : l'écran « Edit Style » du handbook,
          ses quatre sections dans l'ordre (Police / Style / Design / Attributs).
@@ -8007,104 +8285,91 @@
       <div id="pel-defile"></div>
     </div>
     <div id="pel-menu" role="menu" hidden></div>
-    <!-- GUIDES DE DESSIN (vague 8, T1) : l'écran d'édition, COMMUN à tous les
-         modes de guide (les tranches 8.2-8.4 ajouteront des boutons de mode et
-         des kinds, pas un second éditeur). Coquille en dur, état posé par
-         src/guides.ts. -->
-    <div id="guides" class="popover">
-      <div class="pop-titre ui-entete"><h3 class="ui-titre">Guides de dessin</h3>
+    <!-- GUIDES DE DESSIN (vague 8, T1 ; écran d'édition, étude UI 4 § 4.1) : un
+         MODE comme chez Procreate. L'EN-TÊTE remplace la barre haute (titre,
+         Réinitialiser, Annuler, Terminé, barre de teinte) ; le PANNEAU `#guides`,
+         en bas, reste le popover de la famille de tools.ts — c'est sa classe
+         `ouvert` qui montre l'en-tête (`body:has(#guides.ouvert)`). Coquilles en
+         dur, état posé par src/guides.ts. -->
+    <div id="gd-entete" role="toolbar" aria-label="Guides de dessin">
+      <div class="gd-ligne">
+        <h2 class="gd-titre">Guides<span class="gd-titre-suite"> de dessin</span></h2>
+        <button id="gd-reset" class="gd-texte" aria-label="Réinitialiser" title="Réinitialiser — couleur, opacité, épaisseur et inclinaison d'usine, centre ramené au milieu de la vue ; le type de guide ne change pas"><span class="gd-lib">Réinitialiser</span><span class="gd-icone" aria-hidden="true">⟲</span></button>
+        <button id="gd-annuler" class="gd-texte" title="Rétablir le guide tel qu'à l'ouverture (Échap)">Annuler</button>
+        <button id="gd-termine" class="gd-pastille" title="Garder les réglages (⏎)">Terminé</button>
+      </div>
+      <div id="gd-teinte" role="slider" tabindex="0" aria-label="Teinte du guide" aria-valuemin="0" aria-valuemax="359" aria-valuenow="220" title="Teinte du guide — glissez, ou ← → (⇧ par 10°)"><span class="gd-teinte-pastille" aria-hidden="true"></span></div>
+    </div>
+    <div id="guides" class="popover" role="group" aria-label="Réglages du guide">
+      <div class="gd-ligne">
+        <!-- Les QUATRE modes de Procreate, dans son ordre. « Grille 2D » porte
+             les deux motifs (lignes, points) ; « éteindre » vit dans Actions ›
+             Toile (l'interrupteur « Guide de dessin »). -->
+        <div class="segmente" role="group" aria-label="Type de guide">
+          <button id="gd-grille" aria-pressed="false" title="Grille 2D — deux familles de lignes ; la maille suit le zoom par paliers de ×10">Grille 2D</button>
+          <button id="gd-iso" aria-pressed="false" title="Isométrique — trois familles : 30°, 150° et la verticale">Isométrique</button>
+          <button id="gd-perspective" aria-pressed="false" title="Perspective — touchez le canevas pour poser un point de fuite (3 au plus)">Perspective</button>
+          <button id="gd-symetrie" aria-pressed="false" title="Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier)">Symétrie</button>
+        </div>
+        <div class="ui-lecture" id="gd-note" data-ui-lignes aria-live="polite"><div id="gd-etat"></div><div id="gd-portee"></div></div>
         <button class="ui-info" data-ui-info aria-label="Aide : Guides de dessin" aria-expanded="false" aria-controls="gd-bulle">ⓘ</button>
         <div class="ui-bulle" id="gd-bulle" role="note" hidden><span class="ui-bulle-texte">Symétrie : copies du geste, annulées ensemble.<br>Grilles : espacement adapté au zoom.</span>
           <button class="ui-aide-lien" data-ui-aide="aide-guides">Lire dans l’Aide ›</button>
         </div>
       </div>
-      <div class="gd-modes">
-        <button id="gd-aucun" title="Éteindre le guide — le dessin redevient exactement ce qu'il est sans lui">
-          Aucun
-        </button>
-        <button id="gd-symetrie" title="Symétrie — chaque coup de pinceau est aussi tracé de l'autre côté de l'axe (un ⌘Z retire le coup entier)">
-          Symétrie
-        </button>
-        <!-- Les trois consommateurs du socle (8.3). Ce sont des guides VISUELS :
-             ils ne calent aucun trait — ce sera le Drawing Assist. -->
-        <button id="gd-grille" title="Grille 2D — deux familles de lignes ; la maille suit le zoom par paliers de ×10">
-          Grille
-        </button>
-        <button id="gd-iso" title="Isométrique — trois familles : 30°, 150° et la verticale">
-          Isométrique
-        </button>
-        <button id="gd-points" title="Points — le quadrillage de carnet à points, aux intersections de la grille">
-          Points
-        </button>
-        <button id="gd-perspective" title="Perspective — posez jusqu'à 3 points de fuite en touchant le canevas">
-          Perspective
-        </button>
-      </div>
-      <div class="panneau-corps">
-        <!-- PERSPECTIVE (8.4). Taper pour poser un point est une NOUVEAUTÉ de
-             grammaire dans ce projet : le panneau le dit en toutes lettres, et
-             l'état vide est nommé plutôt que laissé muet. -->
-        <div id="gd-persp-bloc" style="display: none">
-          <p class="sel-rgl-note" id="gd-pf-compte"></p>
-          <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touchez un nœud pour le sélectionner)">
-            ✕ Retirer le point sélectionné
-          </button>
-
-        </div>
+      <div class="gd-ligne" id="gd-reglages" style="display: none">
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="gd-opacite-val">55 %</b>
+          <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
+        </label>
+        <label class="ui-rangee sel-rgl">
+          <span class="ui-libelle">Épaisseur</span><b class="ui-valeur" id="gd-epaisseur-val">1,5 px</b>
+          <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
+        </label>
         <div id="gd-grille-bloc" style="display: none">
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Pas</span><b class="ui-valeur" id="gd-pas-val">100 unités</b>
+          <label class="ui-rangee sel-rgl" title="Maille de référence, en unités du dessin — l'écran la montre par paliers de ×10 selon le zoom">
+            <span class="ui-libelle">Maille</span><b class="ui-valeur" id="gd-pas-val">100 unités</b>
             <input id="gd-pas" type="range" min="1" max="1000" step="1" value="100" />
           </label>
-
         </div>
-        <!-- Les QUATRE modes du handbook, avec leur nombre de copies écrit dans
-             l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
-        <div id="gd-kinds" class="gd-modes" style="display: none">
-          <button id="gd-sym-v" title="Axe VERTICAL : le miroir est gauche / droite — 2 copies">Verticale</button>
-          <button id="gd-sym-h" title="Axe HORIZONTAL : le miroir est haut / bas — 2 copies">Horizontale</button>
-          <button id="gd-sym-quadrant" title="Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies">
-            Quadrant
-          </button>
-          <button id="gd-sym-radial" title="Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies">
-            Radial
-          </button>
-        </div>
-        <div id="gd-rot-bloc" style="display: none">
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Copies par rotation</span>
-            <input class="ui-interrupteur" id="gd-rotational" type="checkbox" role="switch" />
-          </label>
-
-        </div>
-        <!-- DRAWING ASSIST (8.5) : la seule chose de la vague qui touche le
-             trait lui-même. L'interrupteur vit ici ET sur la rangée du calque
-             (pastille « A ») — deux fenêtres sur le même état, jamais deux états. -->
+        <!-- DRAWING ASSIST (8.5) : l'interrupteur vit ici ET sur la rangée du
+             calque (pastille « A ») — deux fenêtres sur le même état. -->
         <div id="gd-assist-bloc" style="display: none">
-          <label class="ui-rangee sel-rgl">
+          <label class="ui-rangee sel-rgl" title="Les traits du calque actif suivent le guide">
             <span class="ui-libelle">Dessin assisté</span>
             <input class="ui-interrupteur" id="gd-assist" type="checkbox" role="switch" />
           </label>
-
         </div>
-        <div id="gd-reglages" style="display: none">
-          <label class="sel-rgl">
-            <span>Couleur</span>
-            <input id="gd-couleur" type="color" value="#2662d9" />
-          </label>
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="gd-opacite-val">55 %</b>
-            <input id="gd-opacite" type="range" min="5" max="100" step="1" value="55" />
-          </label>
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Épaisseur</span><b class="ui-valeur" id="gd-epaisseur-val">1,5 px</b>
-            <input id="gd-epaisseur" type="range" min="0.5" max="6" step="0.5" value="1.5" />
-          </label>
-          <button id="gd-reset" class="pop-action" title="Couleur, opacité, épaisseur et inclinaison d'usine, axe recentré sur la vue — le MODE ne change pas (« Aucun » l'éteint)">
-            ↺ Réinitialiser le guide
-          </button>
+        <button id="gd-options-btn" class="gd-texte" aria-expanded="false" aria-controls="gd-options" hidden>Options</button>
+      </div>
+      <!-- OPTIONS du mode (C7) : déplié au-dessus du panneau, replié par Échap
+           (avant l'écran), par son bouton, et à toute fermeture de l'écran. -->
+      <div id="gd-options" role="group" aria-label="Options du guide" hidden>
+        <div id="gd-motif" style="display: none">
+          <span class="ui-libelle">Motif</span>
+          <div class="segmente" role="group" aria-label="Motif de la grille">
+            <button id="gd-motif-lignes" aria-pressed="false" title="Deux familles de lignes">Lignes</button>
+            <button id="gd-points" aria-pressed="false" title="Le quadrillage de carnet à points, aux intersections de la grille">Points</button>
+          </div>
         </div>
-        <div class="ui-lecture" id="gd-note" data-ui-lignes aria-live="polite"><div id="gd-etat"></div><div id="gd-portee"></div></div>
+        <!-- Les QUATRE sous-modes du handbook, leur nombre de copies dans
+             l'infobulle : c'est le chiffre qui dit ce qu'on va obtenir. -->
+        <div id="gd-kinds" class="gd-liste" role="group" aria-label="Symétrie" style="display: none">
+          <button id="gd-sym-v" aria-pressed="false" title="Axe VERTICAL : le miroir est gauche / droite — 2 copies">Verticale</button>
+          <button id="gd-sym-h" aria-pressed="false" title="Axe HORIZONTAL : le miroir est haut / bas — 2 copies">Horizontale</button>
+          <button id="gd-sym-quadrant" aria-pressed="false" title="Deux axes croisés : le geste se répète dans les 4 quadrants — 4 copies">Quadrant</button>
+          <button id="gd-sym-radial" aria-pressed="false" title="Quatre axes (horizontal, vertical, deux diagonales) : 8 segments — 8 copies">Radiale</button>
+        </div>
+        <div id="gd-rot-bloc" style="display: none">
+          <label class="ui-rangee sel-rgl" title="Copies tournées au lieu de reflétées — même nombre de copies">
+            <span class="ui-libelle">Symétrie rotative</span>
+            <input class="ui-interrupteur" id="gd-rotational" type="checkbox" role="switch" />
+          </label>
+        </div>
+        <div id="gd-persp-bloc" style="display: none">
+          <p class="sel-rgl-note" id="gd-pf-compte"></p>
+          <button id="gd-pf-retirer" class="pop-action" title="Retirer le point de fuite sélectionné (touchez un nœud pour le sélectionner)">Supprimer le point sélectionné</button>
+        </div>
       </div>
     </div>
     <!-- TEXTE (vague 8, T7) — l'écran « Edit Style » du handbook, ses quatre

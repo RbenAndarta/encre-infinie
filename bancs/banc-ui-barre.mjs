@@ -292,7 +292,9 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
       const tp2 = await page.evaluate(() => document.getElementById('pel-menu') !== null)
       if (tp2) await page.evaluate(() => { if (window.__encre.reperes().reperes.length === 0) window.__encre.reperesOps.ajouter('Repère') })
       const ancreRep = tp2 ? '#pel-defile [aria-expanded="true"]' : await page.evaluate(() => (document.getElementById('pel-gerer') !== null ? 'pel-gerer' : 'btn-reperes'))
-      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ancreRep, tp2 ? 'pel-menu' : 'reperes', ouvrirReperes], ['btn-actions', 'guides', ouvrirGuides], ['btn-actions', 'texte', ouvrirTexte]]
+      // L'écran des Guides (étude UI 4 § 4.1) ne se pose plus sous Actions : panneau
+      // fixe en bas, en-tête à la place de la barre (banc:guides-ecran le mesure).
+      const ANCRES = [['btn-actions', 'actions'], ['btn-ajust', 'ajust'], [ancreRep, tp2 ? 'pel-menu' : 'reperes', ouvrirReperes], ['btn-actions', 'texte', ouvrirTexte]]
       const ancrage = async () => {
         const out = {}
         for (const [b, p, porte] of ANCRES) {
@@ -320,7 +322,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
         return out
       }
       const droitier = await ancrage()
-      j.cas('2e · main droite : Actions, Ajustements s’ouvrent SOUS leur bouton, Repères au droit de son bouton (⚙ de la pellicule depuis TP1) ; Guides et Texte sous Actions',
+      j.cas('2e · main droite : Actions, Ajustements s’ouvrent SOUS leur bouton, Repères au droit de son bouton (⚙ de la pellicule depuis TP1) ; Texte sous Actions',
         'x du bouton dans le panneau (±8 px)', droitier, Object.values(droitier).every((o) => o.dessous))
       const main = async (m) => {
         await page.click('#btn-actions')
@@ -340,7 +342,7 @@ await jouer('BANC UI BARRE — ordre de Procreate, HUD de vue, notification d’
       const modeG = await main('gauche')
       const gaucher = await ancrage()
       const modeD = await main('droite')
-      j.cas('2f · main gauche (miroir) : les mêmes cinq panneaux s’ouvrent SOUS leur bouton',
+      j.cas('2f · main gauche (miroir) : les mêmes quatre panneaux s’ouvrent SOUS leur bouton',
         'mode gauche, x du bouton dans le panneau (±8 px)', { mode: modeG, ...gaucher, retour: modeD },
         modeG === 'gauche' && Object.values(gaucher).every((o) => o.dessous) && modeD === 'droite')
 

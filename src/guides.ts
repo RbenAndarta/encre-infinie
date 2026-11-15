@@ -5,7 +5,7 @@ import { onPopoverChange, togglePopover } from './tools'
 import { ACCENT_GPU } from './theme'
 import { estBoutGomme } from './types'
 import { pointTracable, TRACE_MARGE_PX } from './trace'
-import { auBoutonUi, poserValeur } from './panneau-ui'
+import { auBoutonUi, fermerBulles, poserValeur } from './panneau-ui'
 import { citer } from './citer'
 
 /**
@@ -294,6 +294,45 @@ const XROT_VERT = 0x1fae52
  * (le motif de `popoverOuvert` dans tools.ts) : `dessinerGuides` le consulte à
  * chaque frame, et une lecture du DOM par frame serait un coût pour rien. */
 let panneauOuvert = false
+/**
+ * L'INSTANTANÉ D'ENTRÉE DE L'ÉCRAN D'ÉDITION (étude UI 4 § 4.1) — ce que
+ * « Annuler » et Échap rétablissent, champ pour champ : l'état COMPLET du guide
+ * (mode, sous-mode, couleur, opacité, épaisseur, maille, ancre, points de
+ * fuite), l'assistance du calque actif et la mémoire du dernier guide.
+ *
+ * Invariant : non nul ⇒ écran ouvert. Pris à l'entrée (`ouvrirEcran`,
+ * AVANT d'allumer un guide éteint — « Annuler » le rééteint), ou par le
+ * basculement si un autre chemin ouvre le panneau ; jeté à CHAQUE fermeture,
+ * quelle qu'elle soit (`onPopoverChange`). Repris sur l'état chargé quand un
+ * document arrive sous l'écran ouvert : celui du document quitté n'y désigne rien.
+ *
+ * C'EST UN DÉTENTEUR DE COORDONNÉES (leçon n°241) : l'ancre et les points de
+ * fuite qu'il garde sont des lieux de la racine — `shiftGuides` le décale avec
+ * l'état vivant, sinon un rebasage pendant l'écran ferait rétablir l'axe à
+ * 10¹² px de son dessin.
+ *
+ * Déclaré ICI, collé à `panneauOuvert` qu'il suit (n°11).
+ */
+interface Instantane {
+  etat: EtatGuides
+  /** Le calque dont l'assistance est notée (l'actif à l'entrée), et sa valeur. */
+  calque: number | null
+  assist: boolean
+  dernierMode: GuideMode
+}
+let instantane: Instantane | null = null
+/**
+ * LES NŒUDS ÉCRITS PENDANT LA SÉANCE DE L'ÉCRAN (décision du lead : « Annuler
+ * restaure exactement » couvre la table des nœuds). Allumer un guide dans un
+ * étage VIERGE y fait entrer son nœud (`ancrer`, A74) ; « Annuler » doit l'en
+ * retirer, « Terminé » l'y laisser. Non nul pendant une séance — ouverte AVANT
+ * l'allumage d'entrée, close à toute fermeture —, nul sinon : hors écran, un
+ * ancrage n'est jamais repris.
+ */
+let ecritsEcran: number[] | null = null
+/** Le menu « Options » de l'écran est-il déplié ? Miroir de son `hidden`, replié
+ * à chaque fermeture de l'écran et quand le mode n'a plus d'options. */
+let optionsOuvertes = false
 /** Geste de nœud EN COURS. Un seul à la fois, filtré par `pointerId` : les
  * écouteurs vivent sur `window` et se retirent à TOUTES les sorties (motif par
  * geste de `rowdrag.ts`, leçon n°71 — une sortie posée sur l'élément suppose que
@@ -314,9 +353,18 @@ export interface GuideHote {
   /** L assistance est-elle active sur le calque ACTIF ? (8.5) — l état vit dans
    * la pile de calques, ce module ne fait que l afficher. */
   assistLu(): boolean
+  /** L'identifiant du calque ACTIF, et l'assistance d'un calque DONNÉ (`null` :
+   * il n'existe plus) — l'instantané de l'écran retient le calque dont il a noté
+   * l'assistance, et « Annuler » rétablit CELUI-LÀ, jamais l'actif du moment. */
+  calqueActif(): number
+  assistDe(id: number): boolean | null
   /** Bascule l assistance du calque actif, par le MÊME chemin que la pastille de
    * sa rangée : un second écrivain divergerait du premier (leçon n°66). */
   assistBasculer(): void
+  /** POSE l'assistance d'un calque donné, sans condition ni toast — « Annuler »
+   * de l'écran rend une valeur d'ENTRÉE, cohérente avec le guide rétabli juste
+   * avant ; la bascule (`assistBasculer`) exige un guide contraignant ACTUEL. */
+  assistPoser(id: number, v: boolean): void
   toast(msg: string): void
   /** La frame courante est périmée : l'axe a bougé. */
   repeindre(): void
@@ -325,11 +373,20 @@ export interface GuideHote {
   /** L'ancre vient d'être posée dans le nœud `nd` (A74) : l'hôte le fait entrer
    * au fichier (`materialiserNoeud`, le hook `poseAncrable` des repères) — un
    * axe posé dans un étage VIERGE pointerait sinon, au rechargement, un nœud
-   * que la persistance n'a jamais écrit. Sans effet sur la racine. */
-  ancrer(nd: number): void
+   * que la persistance n'a jamais écrit. Sans effet sur la racine. Rend les nœuds
+   * que CET appel a fait quitter les provisoires (vide s'ils étaient écrits). */
+  ancrer(nd: number): readonly number[]
+  /** « Annuler » de l'écran : rend provisoires les nœuds que ses ancrages ont
+   * écrits, sauf ceux qu'autre chose habite désormais (l'hôte le prouve). */
+  desancrer(ids: readonly number[]): void
   /** La caméra (A74c) : au changement de guide, `setModeGuide` décide par
    * `centreEcran` — pour le NOUVEAU guide — si l'ancre est joignable d'ici. */
   camera(): Camera
+  /** L'écran d'édition va s'ouvrir (étude UI 4 § 4.1) : l'hôte LIBÈRE ce qui
+   * tiendrait son posé et son Échap s'il peut le faire sans rien perdre (une
+   * boîte de texte VIERGE), sinon il dit pourquoi l'écran ne s'ouvre pas (bloc
+   * TAPÉ, ajustement ouvert) ; `null` = la voie est libre. Appelé à l'entrée. */
+  libererPourEcran(): string | null
 }
 
 // ─────────────────────────────── lecture d'état ──────────────────────────────
@@ -537,6 +594,10 @@ export function chargerGuides(brut: unknown, noeudConnu?: (nd: number) => boolea
   // document PRÉCÉDENT : un indicateur qui ment, ce que la règle UX de Reda
   // interdit. `oublierGuides` le faisait déjà de son côté — les deux moitiés du
   // chargement doivent le faire, pas une seule.
+  // L'INSTANTANÉ AUSSI : écran ouvert, « Annuler » rétablit l'état CHARGÉ — celui
+  // du document quitté n'a rien à faire ici (coordonnées d'une autre origine).
+  instantane = panneauOuvert ? capturerAuChargement() : null
+  ecritsEcran = panneauOuvert ? [] : null // la table des nœuds est celle du document chargé
   majPanneau()
   return av
 }
@@ -560,6 +621,19 @@ export function shiftGuides(dx: number, dy: number): void {
     q.x -= dx
     q.y -= dy
   }
+  // L'INSTANTANÉ DE L'ÉCRAN aussi (n°241) : mêmes lieux, même règle — l'ancre
+  // de racine seulement, et tous ses points de fuite.
+  if (instantane !== null) {
+    const s = instantane.etat
+    if (s.nd === 0) {
+      s.x -= dx
+      s.y -= dy
+    }
+    for (const q of s.pf) {
+      q.x -= dx
+      q.y -= dy
+    }
+  }
   memo = null
   // Le référentiel persisté a changé : l'axe doit être réécrit, comme les traits
   // le sont juste à côté. Rien à enregistrer quand aucun guide n'existe.
@@ -581,6 +655,10 @@ export function oublierGuides(): void {
   gfxPorteUnTrace = false
   horsDePortee = ''
   refusDit = false
+  // Même règle que `chargerGuides` : l'instantané d'un écran ouvert repart de
+  // l'état d'usine, jamais de celui du document qu'on quitte.
+  instantane = panneauOuvert ? capturerAuChargement() : null
+  ecritsEcran = panneauOuvert ? [] : null
   majPanneau()
 }
 
@@ -1656,7 +1734,9 @@ export function dessinerGuides(cam: Camera): void {
 const BOUTON_MODE: Record<GuideMode, string> = {
   aucun: 'Aucun',
   symetrie: 'Symétrie',
-  grille: 'Grille',
+  // L'écran d'édition (étude UI 4 § 4.1) : « Grille 2D » au contrôle segmenté,
+  // « Points » dans ses Options (le motif) — les deux rechoisissent le guide.
+  grille: 'Grille 2D',
   iso: 'Isométrique',
   points: 'Points',
   perspective: 'Perspective',
@@ -2013,7 +2093,16 @@ export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
    * d'une autre main (`geste !== null`). Écran fermé, rendu : il gomme.
    */
   if (estBoutGomme(e)) return panneauOuvert && etat.mode !== 'aucun'
-  if (!panneauOuvert || etat.mode === 'aucun' || geste !== null) return false
+  if (!panneauOuvert || etat.mode === 'aucun') return false
+  /**
+   * L'ÉCRAN EST UN MODE (étude UI 4 § 4.1) : tant qu'il est ouvert, un posé qui
+   * ne prend ni nœud ni point de fuite est AVALÉ — pas d'encre, et l'écran reste
+   * (il se refermait au premier geste hors nœud, comme un popover : avec un
+   * « Annuler », ce serait un Terminé muet qui le rendrait impossible). Ses
+   * sorties sont écrites dans son en-tête : Terminé ⏎, Annuler Échap. Un second
+   * contact pendant le glissement d'un nœud est avalé de même.
+   */
+  if (geste !== null) return true
   /**
    * PERSPECTIVE (8.4) — la seule NOUVEAUTÉ de grammaire de la vague : **taper
    * pose un point de fuite**. C'est le geste du handbook (« taper n'importe où
@@ -2050,8 +2139,9 @@ export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
     majPanneau()
     return true
   }
-  // Hors de portée, l'overlay ne dessine pas les nœuds (A74) : rien à saisir.
-  if (!centreEcran(cam)) return false
+  // Hors de portée, l'overlay ne dessine pas les nœuds (A74) : rien à saisir —
+  // et le posé est avalé comme tout posé hors nœud de l'écran (voir plus haut).
+  if (!centreEcran(cam)) return true
   const sx = centreX
   const sy = centreY
   // La MÊME direction que celle où l'overlay pose le nœud (première entrée de
@@ -2065,7 +2155,7 @@ export function guidesSaisir(e: PointerEvent, cam: Camera): boolean {
   // Le nœud VERT gagne à égalité : il est le plus petit des deux cibles et le
   // plus facile à manquer (le bleu occupe le centre, on y retombe toujours).
   const quoi = dRot <= PRISE && dRot <= dPos ? 'rotation' : dPos <= PRISE ? 'position' : null
-  if (quoi === null) return false
+  if (quoi === null) return true
   demarrer(e, quoi, cam)
   return true
 }
@@ -2123,7 +2213,7 @@ function demarrer(e: PointerEvent, quoi: 'position' | 'rotation', cam: Camera): 
       // entre au fichier comme à l'allumage.
       if (etat.nd !== ndPrise) {
         etat.nd = ndPrise
-        hote?.ancrer(ndPrise)
+        ancrerNoeud(ndPrise)
       }
       etat.x = wx + prise.ax
       etat.y = wy + prise.ay
@@ -2282,7 +2372,14 @@ function poserAncre(centre: CentreGuide): void {
  * `materialiserNoeud` sort tôt sur un nœud déjà écrit.
  */
 function ancrerSiLieu(): void {
-  if (etat.mode !== 'aucun' && etat.mode !== 'perspective') hote?.ancrer(etat.nd)
+  if (etat.mode !== 'aucun' && etat.mode !== 'perspective') ancrerNoeud(etat.nd)
+}
+
+/** Fait entrer le nœud `nd` au fichier (`hote.ancrer`) et, pendant une séance de
+ * l'écran d'édition, note les nœuds écrits — « Annuler » les rendra provisoires. */
+function ancrerNoeud(nd: number): void {
+  const ecrits = hote?.ancrer(nd)
+  if (ecrits !== undefined && ecritsEcran !== null) for (const id of ecrits) ecritsEcran.push(id)
 }
 
 /**
@@ -2437,6 +2534,44 @@ function bouton(id: string): HTMLButtonElement | null {
   return document.getElementById(id) as HTMLButtonElement | null
 }
 
+/** Un segment ou une option de l'écran : `.actif` (la couleur, par la feuille —
+ * leçon n°83) et `aria-pressed` (ce que lit l'accessibilité), écrits ensemble
+ * et seulement quand ils changent. */
+function presser(id: string, oui: boolean): void {
+  const b = bouton(id)
+  if (b === null) return
+  if (b.classList.contains('actif') !== oui) b.classList.toggle('actif', oui)
+  if (b.getAttribute('aria-pressed') !== String(oui)) b.setAttribute('aria-pressed', String(oui))
+}
+
+// ─────────────── la barre de teinte (étude UI 4 § 4.1, en-tête) ──────────────
+
+/** Teinte (degrés), saturation et valeur (0-1) d'un `#rrggbb`. */
+function teinteDe(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16)
+  const r = ((n >> 16) & 255) / 255
+  const g = ((n >> 8) & 255) / 255
+  const b = (n & 255) / 255
+  const max = Math.max(r, g, b)
+  const d = max - Math.min(r, g, b)
+  let h = 0
+  if (d > 0) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  h *= 60
+  if (h < 0) h += 360
+  return [h, max === 0 ? 0 : d / max, max]
+}
+/** La barre ne règle que la TEINTE : saturation et valeur sont celles de la
+ * couleur d'usine (spec § 4.1) — le sélecteur complet est une tranche à part. */
+const [, S_USINE, V_USINE] = teinteDe(USINE.couleur)
+function couleurDeTeinte(h: number): string {
+  const canal = (k: number): string => {
+    const m = (k + h / 60) % 6
+    const v = V_USINE - V_USINE * S_USINE * Math.max(0, Math.min(m, 4 - m, 1))
+    return Math.round(v * 255).toString(16).padStart(2, '0')
+  }
+  return `#${canal(5)}${canal(3)}${canal(1)}`
+}
+
 /**
  * L'ÉTAT SE VOIT AU RENDU, jamais par la présence d'une classe (leçon n°83) :
  * ces boutons portent leur couleur par la feuille de style, sur `.actif` — aucun
@@ -2449,18 +2584,24 @@ function majPanneau(): void {
   const allume = etat.mode !== 'aucun'
   const inter = document.getElementById('act-guide') as HTMLInputElement | null
   if (inter !== null && inter.checked !== allume) inter.checked = allume
-  bouton('gd-aucun')?.classList.toggle('actif', etat.mode === 'aucun')
-  bouton('gd-symetrie')?.classList.toggle('actif', etat.mode === 'symetrie')
-  bouton('gd-grille')?.classList.toggle('actif', etat.mode === 'grille')
-  bouton('gd-iso')?.classList.toggle('actif', etat.mode === 'iso')
-  bouton('gd-points')?.classList.toggle('actif', etat.mode === 'points')
-  bouton('gd-perspective')?.classList.toggle('actif', etat.mode === 'perspective')
-  bouton('gd-sym-v')?.classList.toggle('actif', etat.sym === 'v')
-  bouton('gd-sym-h')?.classList.toggle('actif', etat.sym === 'h')
-  bouton('gd-sym-quadrant')?.classList.toggle('actif', etat.sym === 'quadrant')
-  bouton('gd-sym-radial')?.classList.toggle('actif', etat.sym === 'radial')
+  // LE CONTRÔLE SEGMENTÉ de l'écran (étude UI 4 § 4.1) : quatre modes, l'ordre
+  // de Procreate. « Grille 2D » porte les DEUX motifs — lignes (`grille`) et
+  // points (`points`, l'ancien mode à part, choisi dans ses Options) : le
+  // modèle et le disque gardent leurs deux valeurs, seul l'écran les regroupe.
+  presser('gd-grille', etat.mode === 'grille' || etat.mode === 'points')
+  presser('gd-iso', etat.mode === 'iso')
+  presser('gd-perspective', etat.mode === 'perspective')
+  presser('gd-symetrie', etat.mode === 'symetrie')
+  presser('gd-motif-lignes', etat.mode === 'grille')
+  presser('gd-points', etat.mode === 'points')
+  presser('gd-sym-v', etat.sym === 'v')
+  presser('gd-sym-h', etat.sym === 'h')
+  presser('gd-sym-quadrant', etat.sym === 'quadrant')
+  presser('gd-sym-radial', etat.sym === 'radial')
   const rot = document.getElementById('gd-rotational') as HTMLInputElement | null
   if (rot !== null && rot.checked !== etat.rotational) rot.checked = etat.rotational
+  const motif = document.getElementById('gd-motif')
+  if (motif !== null) motif.style.display = etat.mode === 'grille' || etat.mode === 'points' ? '' : 'none'
   const kinds = document.getElementById('gd-kinds')
   if (kinds !== null) kinds.style.display = etat.mode === 'symetrie' ? '' : 'none'
   const bloc = document.getElementById('gd-rot-bloc')
@@ -2469,6 +2610,25 @@ function majPanneau(): void {
   if (grille !== null) grille.style.display = estGrille() ? '' : 'none'
   const persp = document.getElementById('gd-persp-bloc')
   if (persp !== null) persp.style.display = estPerspective() ? '' : 'none'
+  // « OPTIONS » selon le mode : Symétrie (sous-modes, rotatif), Grille 2D
+  // (motif), Perspective (points de fuite). L'isométrie n'en a pas : le bouton
+  // part, et son menu se replie s'il était déplié.
+  const aOptions = etat.mode === 'symetrie' || etat.mode === 'grille' || etat.mode === 'points' || estPerspective()
+  const ob = bouton('gd-options-btn')
+  if (ob !== null && ob.hidden === aOptions) ob.hidden = !aOptions
+  if (!aOptions && optionsOuvertes) basculerOptions(false)
+  // LA PASTILLE DE TEINTE suit la couleur du guide, d'où qu'elle vienne
+  // (barre, document relu, Réinitialiser, Annuler).
+  const teinte = document.getElementById('gd-teinte')
+  if (teinte !== null) {
+    const h = Math.round(teinteDe(etat.couleur)[0])
+    if (teinte.getAttribute('aria-valuenow') !== String(h)) {
+      teinte.setAttribute('aria-valuenow', String(h))
+      teinte.setAttribute('aria-valuetext', `${h}°`)
+      teinte.style.setProperty('--gd-teinte-x', `${(h / 360) * 100}%`)
+    }
+    if (teinte.style.getPropertyValue('--gd-teinte-c') !== etat.couleur) teinte.style.setProperty('--gd-teinte-c', etat.couleur)
+  }
   const cpt = document.getElementById('gd-pf-compte')
   if (cpt !== null) {
     cpt.textContent =
@@ -2493,8 +2653,6 @@ function majPanneau(): void {
   }
   const reglages = document.getElementById('gd-reglages')
   if (reglages !== null) reglages.style.display = etat.mode === 'aucun' ? 'none' : ''
-  const c = document.getElementById('gd-couleur') as HTMLInputElement | null
-  if (c !== null && c.value !== etat.couleur) c.value = etat.couleur
   const o = document.getElementById('gd-opacite') as HTMLInputElement | null
   if (o !== null) o.value = String(Math.round(etat.opacite * 100))
   poserValeur(document.getElementById('gd-opacite-val'), `${Math.round(etat.opacite * 100)} %`)
@@ -2530,6 +2688,145 @@ function note(): string {
   return `${SEGMENTS[etat.sym]} copies · ${etat.rotational ? 'Rotation' : 'Miroir'} · ${deg}°`
 }
 
+// ──────────────────── l'écran d'édition (étude UI 4 § 4.1) ───────────────────
+//
+// Un MODE et plus un popover de 280 px : en-tête à la place de la barre haute
+// (titre, Réinitialiser, Annuler, Terminé, barre de teinte), panneau en bas
+// (4 modes, curseurs, Dessin assisté, Options). Il RESTE le popover `guides` de
+// la famille de `tools.ts` — c'est sa classe `ouvert` qui montre l'en-tête et
+// cache les barres (CSS `body:has(#guides.ouvert)`), et l'exclusion mutuelle,
+// la fermeture au changement d'outil (`POPOVERS_ARMANT_LE_CANEVAS`) et le
+// miroir d'état restent ceux de la famille. Ce que la tranche ajoute est
+// l'INSTANTANÉ : les réglages s'appliquent toujours en direct, mais « Annuler »
+// et Échap rendent l'état d'entrée ; « Terminé » et ⏎ le gardent ; toute autre
+// fermeture (autre panneau, changement d'outil, dégradé ouvert) le garde aussi,
+// comme le faisait le popover. La LOGIQUE des guides n'a pas bougé.
+
+function capturer(): Instantane {
+  if (hote === null) return { etat: etatGuides(), calque: null, assist: false, dernierMode }
+  const calque = hote.calqueActif()
+  return { etat: etatGuides(), calque, assist: hote.assistDe(calque) === true, dernierMode }
+}
+
+/**
+ * L'instantané d'un DOCUMENT QUI ARRIVE sous l'écran ouvert (garde, mineur 5) :
+ * `chargerGuides` passe AVANT la pile de calques du document (`appliquerBase`),
+ * le calque actif lu ici serait celui du document QUITTÉ. Sans calque noté,
+ * « Annuler » ne touche à l'assistance d'aucun calque — le guide seul revient.
+ */
+function capturerAuChargement(): Instantane {
+  return { etat: etatGuides(), calque: null, assist: false, dernierMode }
+}
+
+/**
+ * Rend l'état d'entrée, champ pour champ. Par les portes de l'état et jamais
+ * par les commandes : `setModeGuide` recentrerait une ancre hors de portée,
+ * `resetGuide` toasterait — rétablir n'est ni choisir ni réinitialiser.
+ */
+function restaurer(s: Instantane): void {
+  finGeste()
+  Object.assign(etat, s.etat)
+  etat.pf = s.etat.pf.map((q) => ({ ...q })) // jamais le tableau de l'instantané
+  dernierMode = s.dernierMode
+  // L'ASSISTANCE APRÈS L'ÉTAT, et POSÉE (garde des Guides, majeur 1) : la bascule
+  // passait par `reactiverDernierGuide`, qui refusait — toast « Aucun guide à
+  // suivre » — quand le guide du moment n'était plus contraignant (perspective
+  // vidée de ses points), et l'assistance restait éteinte sous un « Guide
+  // rétabli » qui mentait. La valeur d'entrée est cohérente avec l'état d'entrée
+  // qu'on vient de rendre : on la pose. Sur le calque NOTÉ, jamais l'actif du
+  // moment ; supprimé entre-temps (`null`), rien.
+  if (hote !== null && s.calque !== null) {
+    const a = hote.assistDe(s.calque)
+    if (a !== null && a !== s.assist) hote.assistPoser(s.calque, s.assist)
+  }
+  // LA TABLE DES NŒUDS aussi : ce que l'allumage d'entrée (ou un nœud bleu glissé
+  // dans un étage vierge) y a écrit en repart. Après l'état : l'ancre rétablie ne
+  // désigne plus ces nœuds comme un lieu à écrire.
+  if (hote !== null && ecritsEcran !== null && ecritsEcran.length > 0) hote.desancrer(ecritsEcran)
+  if (ecritsEcran !== null) ecritsEcran = []
+  pfSelection = -1
+  // L'observation du lieu quitté ne vaut plus (comme `poserAncre`) : la
+  // prochaine reconstruction la refait pour le lieu rétabli.
+  horsDePortee = ''
+  refusDit = false
+  memo = null
+  hote?.repeindre()
+  hote?.enregistrer()
+  majPanneau()
+}
+
+/** Déplie ou replie le menu « Options » de l'écran. Pas un popover de la
+ * famille : il vit DANS le panneau, l'ouvrir ne doit pas fermer l'écran. */
+function basculerOptions(v: boolean): void {
+  optionsOuvertes = v
+  const el = document.getElementById('gd-options')
+  if (el !== null && el.hidden === v) el.hidden = !v
+  const b = bouton('gd-options-btn')
+  if (b !== null && b.getAttribute('aria-expanded') !== String(v)) b.setAttribute('aria-expanded', String(v))
+}
+
+/**
+ * L'ENTRÉE de l'écran (Actions › Toile › « Modifier le guide »). Comme
+ * Procreate, modifier un guide éteint l'ALLUME — le dernier utilisé, la grille
+ * 2D sinon, centré sur la vue (la porte de l'interrupteur). L'instantané est pris
+ * AVANT : « Annuler » le rééteint. Un allumage refusé (geste en cours) n'ouvre
+ * rien : `setModeGuide` a déjà dit pourquoi. Un bloc de texte en saisie ou un
+ * ajustement ouvert refusent l'écran (`libererPourEcran`) : ils tiennent le posé
+ * et Échap avant lui, « Échap annule » y mentirait. Une boîte VIERGE, elle, cède
+ * sa place (le produit la retire de toute façon quand un mode la remplace).
+ */
+function ouvrirEcran(centre: CentreGuide): void {
+  if (panneauOuvert || hote === null) return
+  // Un refus S'ANNONCE (règle UX de Reda), comme celui de la Galerie.
+  const refus = hote.libererPourEcran()
+  if (refus !== null) {
+    hote.toast(refus)
+    return
+  }
+  const avant = capturer()
+  // La séance s'ouvre AVANT l'allumage : le nœud qu'il écrit doit être noté.
+  ecritsEcran = []
+  if (etat.mode === 'aucun') {
+    setModeGuide(dernierMode !== 'aucun' ? dernierMode : 'grille', centre)
+    if (etat.mode === 'aucun') {
+      ecritsEcran = null
+      return
+    }
+  }
+  instantane = avant
+  togglePopover('guides')
+}
+
+/** L'écran est-il ouvert ? Lu par le clavier de main.ts (Échap, ⏎). */
+export function ecranGuidesOuvert(): boolean {
+  return panneauOuvert
+}
+
+/** « Terminé » et ⏎ : les réglages restent, l'écran se ferme. */
+export function terminerEcranGuides(): void {
+  if (!panneauOuvert) return
+  togglePopover(null)
+}
+
+/** « Annuler » : l'état d'entrée revient, l'écran se ferme — et ça se dit. */
+export function annulerEcranGuides(): void {
+  if (!panneauOuvert) return
+  if (instantane !== null) restaurer(instantane)
+  togglePopover(null)
+  hote?.toast('Guide rétabli tel qu’à l’ouverture')
+}
+
+/** Échap : la bulle ⓘ, puis le menu Options (le plus intérieur d'abord), puis « Annuler ».
+ * Rend vrai si la touche a servi. */
+export function echapEcranGuides(): boolean {
+  if (!panneauOuvert) return false
+  // Le plus intérieur d'abord (garde, mineur 6) : la bulle ⓘ, puis Options, puis l'écran.
+  if (elPanneau !== null && fermerBulles(elPanneau, true)) return true
+  if (optionsOuvertes) basculerOptions(false)
+  else annulerEcranGuides()
+  return true
+}
+
 export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void {
   hote = h
   gfx.label = 'guides'
@@ -2541,12 +2838,20 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
     console.warn('[encre] Guides : coquille absente du DOM')
     return
   }
-  bouton('gd-aucun')?.addEventListener('click', () => setModeGuide('aucun'))
   bouton('gd-symetrie')?.addEventListener('click', () => setModeGuide('symetrie', centreVue()))
-  bouton('gd-grille')?.addEventListener('click', () => setModeGuide('grille', centreVue()))
+  // « Grille 2D » garde son MOTIF : rechoisie sous les points, elle reste aux
+  // points (et recentre une ancre hors de portée, la sortie douce de A74c).
+  bouton('gd-grille')?.addEventListener('click', () => setModeGuide(etat.mode === 'points' ? 'points' : 'grille', centreVue()))
   bouton('gd-iso')?.addEventListener('click', () => setModeGuide('iso', centreVue()))
+  bouton('gd-motif-lignes')?.addEventListener('click', () => setModeGuide('grille', centreVue()))
   bouton('gd-points')?.addEventListener('click', () => setModeGuide('points', centreVue()))
   bouton('gd-perspective')?.addEventListener('click', () => setModeGuide('perspective', centreVue()))
+  const options = bouton('gd-options-btn')
+  if (options !== null) auBoutonUi(options, () => basculerOptions(!optionsOuvertes))
+  const annuler = bouton('gd-annuler')
+  if (annuler !== null) auBoutonUi(annuler, () => annulerEcranGuides())
+  const termine = bouton('gd-termine')
+  if (termine !== null) auBoutonUi(termine, () => terminerEcranGuides())
   bouton('gd-pf-retirer')?.addEventListener('click', () => retirerPointFuite())
   const ps = document.getElementById('gd-pas') as HTMLInputElement | null
   ps?.addEventListener('input', () => setPasGuide(Number(ps.value)))
@@ -2562,8 +2867,82 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
     majPanneau()
   })
   bouton('gd-reset')?.addEventListener('click', () => resetGuide(centreVue()))
-  const c = document.getElementById('gd-couleur') as HTMLInputElement | null
-  c?.addEventListener('input', () => setCouleurGuide(c.value))
+  /**
+   * LA BARRE DE TEINTE (étude UI 4 § 4.1) à la place de l'`<input type=color>` :
+   * glisser y règle la teinte, ←/→ aussi (⇧ par 10°). Le porteur est CAPTURÉ par
+   * la barre et ses événements n'atteignent pas les filets `window.pointer*` de
+   * main.ts (leçon n°70) — c'est de l'interface, jamais un geste de canevas.
+   */
+  const teinte = document.getElementById('gd-teinte')
+  /** Neutralise un glissé de la barre de teinte en cours (fermeture de l'écran) :
+   * posé dans le bloc de la barre, appelé par `onPopoverChange`. */
+  let neutraliserTeinte = (): void => {}
+  if (teinte !== null) {
+    // Le rectangle est lu UNE fois, au posé ; le glissé n'écrit que la couleur et
+    // ne marque rien au disque — ENREGISTRÉ AU LÂCHER, comme le nœud bleu (garde,
+    // mineur 9 : la file débouncée se reprogrammait à chaque mouvement).
+    let gauche = 0
+    let largeur = 0
+    let pid = -1
+    const regler = (x: number): void => {
+      if (largeur <= 0) return
+      const v = VALIDE.couleur(couleurDeTeinte(borner((x - gauche) / largeur, 0, 1) * 359))
+      if (v === null || v === etat.couleur) return
+      etat.couleur = v
+      memo = null
+      hote?.repeindre()
+      majPanneau()
+    }
+    teinte.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+      teinte.setPointerCapture(ev.pointerId)
+      pid = ev.pointerId
+      const r = teinte.getBoundingClientRect()
+      gauche = r.left
+      largeur = r.width
+      regler(ev.clientX)
+    })
+    teinte.addEventListener('pointermove', (ev) => {
+      if (!teinte.hasPointerCapture(ev.pointerId)) return
+      ev.stopPropagation()
+      regler(ev.clientX)
+    })
+    const lacher = (ev: PointerEvent): void => {
+      ev.stopPropagation()
+      if (largeur <= 0) return
+      largeur = 0
+      hote?.enregistrer()
+    }
+    teinte.addEventListener('pointerup', lacher)
+    teinte.addEventListener('pointercancel', lacher)
+    // Une capture PERDUE sans relâché (garde, passe 2) est un lâcher : sans elle,
+    // la teinte glissée n'était jamais enregistrée.
+    teinte.addEventListener('lostpointercapture', lacher)
+    /**
+     * L'ÉCRAN SE FERME PENDANT QU'ON TIENT LA BARRE (Échap, ⏎ — garde, passe 2) :
+     * le glissé meurt avec lui, sinon les mouvements suivants changeaient encore
+     * la couleur écran fermé et le relâché enregistrait une teinte postérieure à
+     * « Annuler ». L'état présent est enregistré (Terminé : la teinte glissée ;
+     * Annuler : l'entrée, déjà rétablie), puis la capture est rendue — son
+     * `lostpointercapture` trouve alors `largeur` à 0 et ne fait rien.
+     */
+    neutraliserTeinte = (): void => {
+      if (largeur <= 0) return
+      largeur = 0
+      hote?.enregistrer()
+      if (pid >= 0 && teinte.hasPointerCapture(pid)) teinte.releasePointerCapture(pid)
+      pid = -1
+    }
+    teinte.addEventListener('keydown', (ev) => {
+      const sens = ev.key === 'ArrowRight' || ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowDown' ? -1 : 0
+      if (sens === 0) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      const h = borner(Math.round(teinteDe(etat.couleur)[0]) + sens * (ev.shiftKey ? 10 : 1), 0, 359)
+      setCouleurGuide(couleurDeTeinte(h))
+    })
+  }
   const o = document.getElementById('gd-opacite') as HTMLInputElement | null
   o?.addEventListener('input', () => setOpaciteGuide(Number(o.value) / 100))
   const ep = document.getElementById('gd-epaisseur') as HTMLInputElement | null
@@ -2577,9 +2956,9 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
    * porte est `setModeGuide`, et elle peut REFUSER (geste en cours) : la case
    * est donc réécrite d'après l'état réel, jamais laissée sur le clic.
    *
-   * « Modifier le guide » ouvre le panneau Guides — la porte qu'était le bouton
-   * de la barre. `auBoutonUi` : un tap d'interface n'atteint jamais les filets
-   * `window.pointer*` de main.ts (leçon n°70).
+   * « Modifier le guide » ouvre l'ÉCRAN d'édition (`ouvrirEcran`, qui prend
+   * l'instantané et allume un guide éteint). `auBoutonUi` : un tap d'interface
+   * n'atteint jamais les filets `window.pointer*` de main.ts (leçon n°70).
    */
   const inter = document.getElementById('act-guide') as HTMLInputElement | null
   if (inter === null) console.warn('[encre] Guides : interrupteur « Guide de dessin » absent du DOM')
@@ -2597,12 +2976,24 @@ export function installGuides(h: GuideHote, centreVue: () => CentreGuide): void 
   }
   const modifier = bouton('act-guide-modifier')
   if (modifier === null) console.warn('[encre] Guides : « Modifier le guide » absent du DOM')
-  else auBoutonUi(modifier, () => togglePopover('guides'))
+  else auBoutonUi(modifier, () => ouvrirEcran(centreVue()))
   const panneau = elPanneau
   onPopoverChange(() => {
     const ouvert = panneau.classList.contains('ouvert')
     if (ouvert === panneauOuvert) return
     panneauOuvert = ouvert
+    // L'INSTANTANÉ suit l'écran : pris à l'ouverture s'il ne l'a pas été par
+    // l'entrée (un autre chemin a ouvert le panneau), jeté à TOUTE fermeture —
+    // Terminé, Annuler, Échap, autre panneau, changement d'outil, dégradé.
+    if (ouvert) {
+      if (instantane === null) instantane = capturer()
+      if (ecritsEcran === null) ecritsEcran = []
+    } else {
+      instantane = null
+      ecritsEcran = null // fermé en GARDANT (ou après « Annuler », déjà repris)
+      neutraliserTeinte()
+      if (optionsOuvertes) basculerOptions(false)
+    }
     // Fermer l'éditeur ferme le geste de nœud : les poignées disparaissent, un
     // glissement qui leur survivrait serait un état sans indicateur (leçon n°71).
     if (!ouvert) finGeste()
@@ -2623,6 +3014,8 @@ export function guidesLecture(cam: Camera): {
   actif: boolean
   symetrie: boolean
   panneauOuvert: boolean
+  /** L'écran porte-t-il un instantané d'entrée ? (vrai ⇔ écran ouvert) */
+  instantane: boolean
   gesteNoeud: string | null
   /** L'ancre vue hors de portée à la dernière reconstruction, et pourquoi
    * (A74) : `''` = joignable. */
@@ -2652,6 +3045,7 @@ export function guidesLecture(cam: Camera): {
     actif: guidesActifs(),
     symetrie: symetrieActive(),
     panneauOuvert,
+    instantane: instantane !== null,
     gesteNoeud: prise === null ? null : prise.quoi,
     horsDePortee,
     copies: symetrieEmet(cam) ? SEGMENTS[etat.sym] : 1,

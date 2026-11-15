@@ -21,8 +21,11 @@ const ancienBouton = (page, id) =>
     return b !== null && b.closest('#topbar') !== null && b.getClientRects().length > 0
   }, id)
 
-/** Ouvre Actions (s'il ne l'est pas) puis l'onglet donné. */
+/** Ouvre Actions (s'il ne l'est pas) puis l'onglet donné. L'écran des guides
+ * (étude UI 4 § 4.1) cache la barre du haut : on le quitte d'abord par
+ * « Terminé » — ce que faisait l'ouverture d'Actions sur le popover d'avant. */
 export async function ouvrirOngletActions(page, onglet) {
+  if ((await ouvert(page, 'guides')) && (await page.locator('#gd-termine').isVisible())) await page.click('#gd-termine')
   if (!(await ouvert(page, 'actions'))) await page.click('#btn-actions')
   await page.click('#hub-tab-' + onglet)
 }
@@ -65,12 +68,16 @@ export async function ouvrirTexte(page) {
 
 /**
  * L'ancien appui sur le bouton Guides (`togglePopover('guides')`) : ouvert, le
- * panneau se ferme (Échap) ; fermé, Actions › Toile › « Modifier le guide »
- * l'ouvre.
+ * panneau se ferme EN GARDANT ; fermé, Actions › Toile › « Modifier le guide »
+ * l'ouvre. Depuis l'écran d'édition (étude UI 4 § 4.1), Échap y ANNULE :
+ * la fermeture qui garde est « Terminé » (Échap sur un arbre d'avant).
  */
 export async function appuyerGuides(page) {
   if (await ancienBouton(page, 'btn-guides')) return page.click('#btn-guides')
-  if (await ouvert(page, 'guides')) return page.keyboard.press('Escape')
+  if (await ouvert(page, 'guides')) {
+    if (await page.locator('#gd-termine').isVisible()) return page.click('#gd-termine')
+    return page.keyboard.press('Escape')
+  }
   await ouvrirOngletActions(page, 'toile')
   await page.click('#act-guide-modifier')
 }

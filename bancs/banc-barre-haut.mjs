@@ -243,7 +243,8 @@ await jouer('BANC BARRE DU HAUT (TB) — barre de Procreate, Texte et Guides dan
       const i4 = await indicateurGuide(page)
       j.cas(`${T} · 5f · éteint ailleurs : l’interrupteur s’éteint`, 'aucun, case décochée', i4, i4.mode === 'aucun' && indicateurJuste(i4))
 
-      // « Modifier le guide » ouvre le panneau Guides, sous la clé d'Actions.
+      // « Modifier le guide » ouvre l'ÉCRAN Guides (étude UI 4 § 4.1) : en-tête à la
+      // place de la barre, panneau en bas, dans l'écran — plus posé sous la clé.
       const okM = await existe(page, '#act-guide-modifier')
       if (okM) {
         if (!(await ouvertP(page, 'actions'))) await ongletActions(page, 'toile')
@@ -251,13 +252,12 @@ await jouer('BANC BARRE DU HAUT (TB) — barre de Procreate, Texte et Guides dan
         await attendre(page, 200)
       }
       const gd = await page.evaluate(() => {
-        const a = document.getElementById('btn-actions').getBoundingClientRect()
         const p = document.getElementById('guides').getBoundingClientRect()
-        const x = a.left + a.width / 2
-        return { guides: document.getElementById('guides').classList.contains('ouvert'), actions: document.getElementById('actions').classList.contains('ouvert'), dessous: p.width > 0 && x >= p.left + 8 && x <= p.right - 8 && p.top >= a.bottom - 1, dedans: p.bottom <= innerHeight && p.right <= innerWidth }
+        const e = document.getElementById('gd-entete')?.getBoundingClientRect()
+        return { guides: document.getElementById('guides').classList.contains('ouvert'), actions: document.getElementById('actions').classList.contains('ouvert'), entete: e !== undefined && e.width > 0 && e.top === 0, enBas: p.width > 0 && p.bottom >= innerHeight - 120, dedans: p.bottom <= innerHeight && p.right <= innerWidth && p.left >= 0 }
       })
-      j.cas(`${T} · 5g · « Modifier le guide » ouvre le panneau Guides, sous la clé d’Actions, dans l’écran`, 'Guides ouvert, Actions fermé, posé dessous',
-        gd, okM && gd.guides && !gd.actions && gd.dessous && gd.dedans)
+      j.cas(`${T} · 5g · « Modifier le guide » ouvre l’écran Guides : en-tête en haut, panneau en bas, dans l’écran`, 'Guides ouvert, Actions fermé, en-tête, panneau en bas',
+        gd, okM && gd.guides && !gd.actions && gd.entete && gd.enBas && gd.dedans)
       await page.keyboard.press('Escape')
       await attendre(page, 150)
 

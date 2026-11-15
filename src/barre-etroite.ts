@@ -61,11 +61,12 @@ const JEU = 8
 /** Les panneaux des outils de PEINTURE, posés sous la zone droite : sur un
  * téléphone ils couvrent toute la largeur, sous-barre comprise. */
 const PANNEAUX_DE_DROITE = ['brosses', 'palette', 'calques']
-/** Les panneaux ANCRÉS sur un bouton qui passe dans la sous-barre (Guides et
- * Texte pointent la clé d'Actions ; la pellicule porte la pastille des
- * Repères). Un ajustement EN COURS n'en est pas un : sa barre vit à part, et
- * son menu s'est fermé à son ouverture. */
-const PANNEAUX_DE_LA_SOUS_BARRE = ['actions', 'guides', 'texte', 'ajust', 'pellicule']
+/** Les panneaux ANCRÉS sur un bouton qui passe dans la sous-barre (Texte pointe
+ * la clé d'Actions ; la pellicule porte la pastille des Repères). Un ajustement
+ * EN COURS n'en est pas un : sa barre vit à part, et son menu s'est fermé à son
+ * ouverture. L'écran des GUIDES non plus (étude UI 4 § 4.1) : il ne s'ancre à
+ * rien, et une rotation d'iPad ne doit pas le fermer en perdant son instantané. */
+const PANNEAUX_DE_LA_SOUS_BARRE = ['actions', 'texte', 'ajust', 'pellicule']
 
 export function installerBarreEtroite(): void {
   const barre = document.getElementById('topbar')
@@ -182,7 +183,11 @@ export function installerBarreEtroite(): void {
     // (vers la sous-barre comme au retour) : son ancrage ne vise jamais un
     // bouton caché ni une pose périmée.
     if (p !== palier && (p === 'repliee' || palier === 'repliee')) {
-      if (PANNEAUX_DE_LA_SOUS_BARRE.some((id) => document.getElementById(id)?.classList.contains('ouvert') === true)) togglePopover(null)
+      // Écran des guides ouvert : rien d'autre de la liste ne l'est (exclusion),
+      // sauf la pellicule, FLOTTANTE, que `togglePopover(null)` garde — mais qui
+      // fermerait l'écran au passage. On ne ferme donc rien.
+      const ecranGuides = document.getElementById('guides')?.classList.contains('ouvert') === true
+      if (!ecranGuides && PANNEAUX_DE_LA_SOUS_BARRE.some((id) => document.getElementById(id)?.classList.contains('ouvert') === true)) togglePopover(null)
     }
     if (p !== 'repliee') {
       ouvrir(false)

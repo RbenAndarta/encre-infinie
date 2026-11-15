@@ -1060,6 +1060,22 @@ export function texteActif(): boolean {
   return composition !== null
 }
 
+/**
+ * UNE BOÎTE VIERGE CÈDE LA PLACE À UN MODE QUI PREND LE POSÉ (écran des guides,
+ * étude UI 4 § 4.1) — la règle de `onPopoverChange` (« la boîte vierge meurt
+ * avec le mode quand rien ne prend sa place »), dite par celui qui la prend :
+ * ouvrir l'écran ferme Actions, qui gardait la boîte. Rend VRAI quand plus rien
+ * n'est en saisie (aucune boîte, ou la vierge retirée sans rien poser, sans
+ * toast — rien de l'usager ne part) ; FAUX si une boîte TAPÉE vit, ou si sa
+ * poignée est tenue : celle-là n'est jamais retirée ici.
+ */
+export function cederBoiteVierge(): boolean {
+  if (composition === null) return true
+  if (!composition.vierge || geste !== null) return false
+  fermerComposition()
+  return true
+}
+
 const XBOITE = ACCENT_GPU
 const XNOEUD = ACCENT_GPU
 

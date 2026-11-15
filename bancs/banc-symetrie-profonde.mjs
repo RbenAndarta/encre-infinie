@@ -99,7 +99,7 @@
 
 import { frame, geste, jouer, ouvrir, relacher, segment } from './harnais.mjs'
 import { choisirOutil, obstacle, reglerTaille, verrouEpaisseur } from './pilote.mjs'
-import { appuyerGuides } from './barre-pilote.mjs'
+import { appuyerGuides, ouvrirOngletActions } from './barre-pilote.mjs'
 
 const W = 1280
 const H = 800
@@ -379,13 +379,31 @@ async function panneauGuides(page, ouvert) {
   await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null))
 }
 
+/** « Aucun » : le bouton du popover d'avant, ou — l'écran d'édition n'en ayant
+ * plus (l'interrupteur vit dans Actions › Toile) — la MÊME porte, `setModeGuide`. */
+async function aucun(page) {
+  if (await page.locator('#gd-aucun').isVisible().catch(() => false)) return page.click('#gd-aucun')
+  await page.evaluate(() => window.__encre.guidesOps.mode('aucun'))
+}
+/** Les sous-modes vivent dans le menu « Options » de l'écran : le déplier. */
+async function options(page) {
+  const b = page.locator('#gd-options-btn')
+  if ((await b.count()) > 0 && (await b.isVisible()) && (await b.getAttribute('aria-expanded')) !== 'true') await b.click()
+}
+
 /** Allume le guide `mode` PAR SES BOUTONS, en repassant par « Aucun » : c'est
  * l'allumage depuis éteint qui recentre l'ancre sur la vue. */
 async function allumer(page, mode) {
   await panneauGuides(page, true)
-  await page.click('#gd-aucun')
+  await aucun(page)
   await page.waitForTimeout(60)
-  await page.click(`#gd-${mode}`)
+  // L'écran d'édition range « Points » dans les Options de « Grille 2D » : on
+  // allume la grille (recentrage depuis éteint), puis on choisit le motif.
+  if (mode === 'points' && (await page.locator('#gd-options-btn').count()) > 0) {
+    await page.click('#gd-grille')
+    await options(page)
+    await page.click('#gd-points')
+  } else await page.click(`#gd-${mode}`)
   await page.waitForTimeout(60)
   await panneauGuides(page, false)
   await frame(page, 3)
@@ -393,7 +411,7 @@ async function allumer(page, mode) {
 
 async function eteindre(page) {
   await panneauGuides(page, true)
-  await page.click('#gd-aucun')
+  await aucun(page)
   await page.waitForTimeout(60)
   await panneauGuides(page, false)
   await frame(page, 2)
@@ -402,6 +420,7 @@ async function eteindre(page) {
 /** Le type de symétrie et le toggle rotationnel, sans recentrer l'ancre. */
 async function reglerSym(page, sym, rot) {
   await panneauGuides(page, true)
+  await options(page)
   await page.click(`#gd-sym-${sym}`)
   await page.waitForTimeout(50)
   await page.setChecked('#gd-rotational', rot)
@@ -1331,12 +1350,27 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       await choisirOutil(page, 'technique')
       await reglerTaille(page, 9)
       await tracer(page, cdp, TEMOIN)
+      // PRÉMISSE CHANGÉE, PAS LE PRODUIT (écran Guides, étude UI 4 § 4.1) : entrer
+      // dans l'écran allume le guide éteint — le dernier, la grille sinon — et une
+      // grille écrit son nœud (puis « Annuler » l'en retire : banc:guides-ecran).
+      // L'allumage en perspective SEUL passe donc par l'interrupteur d'Actions ›
+      // Toile, qui rallume le DERNIER guide : la perspective, choisie puis éteinte
+      // à la racine avant la plongée.
+      await page.evaluate(() => {
+        window.__encre.guidesOps.mode('perspective', { x: 0, y: 0 })
+        window.__encre.guidesOps.mode('aucun')
+      })
       await poserZoom(page, 1e10, CENTRE)
       const nb = () => page.evaluate(() => window.__encre.noeuds().entrees.length)
       const c = await cam(page)
       const n0 = await nb()
-      await allumer(page, 'perspective')
+      await ouvrirOngletActions(page, 'toile')
+      await page.click('#act-guide')
+      await page.waitForTimeout(80)
+      if (await page.evaluate(() => document.getElementById('actions')?.classList.contains('ouvert') === true)) await page.click('#btn-actions')
+      await frame(page, 3)
       const n1 = await nb()
+      const modeInter = await page.evaluate(() => window.__encre.guides().etat.mode)
       await panneauGuides(page, true)
       await frame(page, 3)
       // A74c, N-f : l'éditeur OUVERT en perspective ne trace que les nœuds des
@@ -1361,8 +1395,8 @@ await jouer('BANC — la symétrie (et les guides) en zoom profond (A74)', async
       j.cas(
         'perspective · l’allumer dans un étage vierge n’écrit pas son nœud ; passer en symétrie, si',
         `étage 1 ; entrées ${n0} → ${n0} (perspective) → ${n0 + 1} (symétrie)`,
-        `étage ${c.etage} · entrées ${n0} → ${n1} → ${n2}`,
-        c.etage === 1 && n1 === n0 && n2 === n0 + 1,
+        `étage ${c.etage} · interrupteur → ${modeInter} · entrées ${n0} → ${n1} → ${n2}`,
+        c.etage === 1 && modeInter === 'perspective' && n1 === n0 && n2 === n0 + 1,
       )
       j.cas('perspective · aucune erreur de page', '0', erreurs.length === 0 ? '0' : erreurs.join(' | '), erreurs.length === 0)
     } finally {

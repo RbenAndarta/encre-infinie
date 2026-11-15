@@ -170,6 +170,7 @@
     "banc:effets-zoom": "node bancs/banc-effets-zoom.mjs",
     "banc:snap-profond": "node bancs/banc-snap-profond.mjs",
     "banc:symetrie-profonde": "node bancs/banc-symetrie-profonde.mjs",
+    "banc:guides-ecran": "node bancs/banc-guides-ecran.mjs",
     "banc:lasso-profond": "node bancs/banc-lasso-profond.mjs",
     "banc:lasso-retour": "node bancs/lasso-retour.mjs",
     "banc:overlays-zoom": "node bancs/banc-overlays-zoom.mjs",

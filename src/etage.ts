@@ -247,6 +247,17 @@ export class TableNoeuds {
   }
 
   /**
+   * L'INVERSE de `materialiser`, pour UN nœud — l'écran des guides (étude UI 4
+   * § 4.1) l'appelle à « Annuler » sur les seuls nœuds que son allumage a fait
+   * quitter `provisoires`. C'est à l'APPELANT de prouver que rien n'y vit
+   * (aucun trait, aucun repère, aucun descendant écrit) : rendu provisoire, un
+   * nœud habité perdrait son étage au rechargement. La racine ne l'est jamais.
+   */
+  rendreProvisoire(id: number): void {
+    if (id !== 0 && this.noeuds[id] !== undefined) this.provisoires.add(id)
+  }
+
+  /**
    * A90 — LE RITE DE REBASAGE DE LA RACINE translate le monde de la racine de
    * `(−dx, −dy)` (traits, index, chunks, repères) : l'origine des ENFANTS de la
    * racine, qui est en unités de la racine (`Noeud.ox/oy`), doit suivre — sinon

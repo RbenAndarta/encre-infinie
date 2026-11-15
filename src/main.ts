@@ -520,6 +520,8 @@ import {
   assistPoint,
   chargerGuides,
   dessinerGuides,
+  echapEcranGuides,
+  ecranGuidesOuvert,
   guidesBanc,
   guidesLecture,
   guidesOverlay,
@@ -534,8 +536,10 @@ import {
   shiftGuides,
   symetrieActive,
   symetrieEmet,
+  terminerEcranGuides,
 } from './guides'
 import {
+  cederBoiteVierge,
   chargerTexte,
   dessinerTexte,
   installTexte,
@@ -7503,6 +7507,34 @@ function materialiserNoeud(nd: number): void {
   if (!camera.table.materialiser(nd)) return
   persist.markNoeuds(camera.table.entrees())
   if (etaitProvisoire && nd === camera.node) persist.markCamera(poseCameraEnregistrable())
+}
+
+/**
+ * « ANNULER » DE L'ÉCRAN DES GUIDES (étude UI 4 § 4.1, décision du lead) : les
+ * nœuds que l'allumage d'un guide a fait entrer au fichier pendant la séance en
+ * repartent — l'inverse exact de `materialiserNoeud`, mais seulement pour ce que
+ * RIEN n'habite : un trait (supprimé compris : un ⌘⇧Z le ramènerait), un repère,
+ * ou un descendant écrit (ids décroissants : l'enfant est jugé avant son parent,
+ * `parent < id` par construction). Un clic, jamais une frame : le parcours des
+ * traits est O(N) une fois.
+ */
+function desancrerNoeudsGuide(ids: readonly number[]): void {
+  const cand = new Set<number>()
+  for (const id of ids) if (id !== 0 && !camera.table.estProvisoire(id)) cand.add(id)
+  if (cand.size === 0) return
+  for (const s of strokes) cand.delete(s.nd ?? 0)
+  for (const r of reperesEtat().reperes) if (r.nd !== undefined) cand.delete(r.nd)
+  const enfants: number[] = []
+  let change = false
+  for (const id of [...cand].sort((a, b) => b - a)) {
+    camera.table.enfants(id, enfants)
+    if (enfants.some((e) => !camera.table.estProvisoire(e))) continue
+    camera.table.rendreProvisoire(id)
+    change = true
+  }
+  if (!change) return
+  persist.markNoeuds(camera.table.entrees())
+  persist.markCamera(poseCameraEnregistrable())
 }
 
 /**
@@ -29113,6 +29145,19 @@ surface.addEventListener('pointerdown', (e) => {
    * que le pilote ne présenterait pas — Reda chercherait le bug au mauvais
    * endroit. Un toast par POSÉ, jamais par frame, comme le calque verrouillé.
    */
+  /**
+   * L'ÉCRAN DES GUIDES OUVERT (garde, mineurs 3 et 4) : le bout gomme et la
+   * pipette au ⌥ + clic sont AVALÉS comme un posé hors nœud — ni le toast
+   * « Échap pour quitter la sélection » (sous l'écran, Échap l'annule), ni une
+   * couleur de brosse changée sous un indicateur caché. La pipette ARMÉE, elle,
+   * est désarmée à l'ENTRÉE (`libererPourEcran`, garde passe 2) : l'avaler ici
+   * tuait tous les posés de l'écran, nœuds compris. Écran fermé : deux booléens
+   * faux, l'appel n'est pas fait.
+   */
+  if ((gommeStylet || e.altKey) && ecranGuidesOuvert()) {
+    e.preventDefault()
+    return
+  }
   if (gommeStylet && hasSelection()) {
     toast('Sélection active — Échap pour la quitter, puis gommez')
     return
@@ -29982,7 +30027,9 @@ surface.addEventListener('pointermove', (e) => {
    * projet n'a pas le droit de payer. Court-circuit ordonné : l'appel n'a lieu
    * que si la pipette est en jeu, donc jamais sur le chemin du trait ordinaire.
    */
-  if ((pipetteArmed || e.altKey || (pipetteTenue && e.pointerId === pipetteTenuePid)) && !gestureActive()) {
+  // `ecranGuidesOuvert()` EN DERNIER (garde, passe 2) : sous l'écran, ⌥ tenu
+  // n'allume pas la loupe (le clic est avalé) — évalué seulement pipette en jeu.
+  if ((pipetteArmed || e.altKey || (pipetteTenue && e.pointerId === pipetteTenuePid)) && !gestureActive() && !ecranGuidesOuvert()) {
     loupeAlt = e.altKey
     loupeX = e.clientX
     loupeY = e.clientY
@@ -31289,6 +31336,14 @@ window.addEventListener('paste', (e) => {
   if (estUnChamp(e.target)) return
   window.clearTimeout(collageAttendu)
   collageAttendu = 0
+  // L'ÉCRAN DES GUIDES OUVERT (étude UI 4 § 4.1, décision du lead) : rien ne se
+  // colle — une image ouvrirait sa transformation sous une barre cachée. Cette
+  // porte couvre aussi « Édition › Coller » du navigateur, qui ne passe pas par ⌘V.
+  if (ecranGuidesOuvert()) {
+    e.preventDefault()
+    toast(GUIDES_COLLAGE)
+    return
+  }
   let image: File | null = null
   for (const it of Array.from(e.clipboardData?.items ?? [])) {
     if (it.kind === 'file' && it.type.startsWith('image/')) {
@@ -31307,6 +31362,31 @@ window.addEventListener('paste', (e) => {
   }
   void insererImages([image], null)
 })
+
+/** Le refus du collage et du dépôt sous l'écran des guides — une phrase, deux portes. */
+const GUIDES_COLLAGE = 'Terminez les guides pour coller'
+const GUIDES_DEPOT = 'Terminez les guides pour déposer un fichier'
+/**
+ * LE DÉPÔT DE FICHIER SOUS L'ÉCRAN DES GUIDES — même règle que le collage : une
+ * image déposée ouvrirait sa transformation sous une barre cachée, un `.encre`
+ * remplacerait le document sous un mode ouvert. En CAPTURE sur `window`, donc
+ * AVANT le filet de `nav.ts` et les zones de dépôt des panneaux ; le `dragover`
+ * reste annulé par `nav.ts` (sans quoi le navigateur ouvrirait le fichier).
+ * Écran fermé : une comparaison, rien d'autre.
+ */
+window.addEventListener('drop', (e) => {
+  if (!ecranGuidesOuvert()) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  toast(GUIDES_DEPOT)
+}, { capture: true })
+// Et le curseur ne PROMET pas un dépôt refusé (garde, passe 2) : `dropEffect`
+// à « none » sous l'écran, posé en capture ; le filet de `nav.ts` annule
+// toujours le `dragover` derrière (sans quoi le navigateur ouvrirait le fichier).
+window.addEventListener('dragover', (e) => {
+  if (!ecranGuidesOuvert() || e.dataTransfer === null) return
+  e.dataTransfer.dropEffect = 'none'
+}, { capture: true })
 
 /**
  * ACTIONS › AJOUTER (calque-image T5) : « Insérer un fichier », « Insérer une
@@ -39186,14 +39266,50 @@ installGuides(
     enregistrer: () => persist.markGuides(guidesEnregistrement()),
     // Le hook des repères (`poseAncrable`), même règle : un axe posé dans un
     // étage vierge le fait entrer au fichier (A74).
-    ancrer: (nd) => materialiserNoeud(nd),
+    // Rend les nœuds que l'ancrage a ÉCRITS (provisoires juste avant) : l'écran
+    // d'édition les note, « Annuler » les rend (`desancrerNoeudsGuide`).
+    ancrer: (nd) => {
+      const ecrits: number[] = []
+      for (let n = camera.table.get(nd); n !== undefined && n.parent !== RACINE_ETAGE; n = camera.table.get(n.parent)) {
+        if (camera.table.estProvisoire(n.id)) ecrits.push(n.id)
+      }
+      materialiserNoeud(nd)
+      return ecrits
+    },
+    desancrer: (ids) => desancrerNoeudsGuide(ids),
     // Lue au clic d'un mode, jamais à l'évaluation (A74c) : `camera` est
     // déclarée en tête de module.
     camera: () => camera,
     assistLu: () => stack.active.assisted === true,
+    calqueActif: () => stack.activeId,
+    assistDe: (id) => {
+      const r = stack.layers().find((l) => l.id === id)
+      return r === undefined ? null : r.assisted === true
+    },
     // Le MÊME chemin que la pastille de la rangée, hooks compris : deux portes,
     // une seule mécanique (leçon n°66 — deux constructeurs divergent).
     assistBasculer: () => layerOps.onAssist(stack.activeId),
+    // « Annuler » de l'écran : la valeur d'entrée, posée comme `onAssist` la pose
+    // (même persistance), sans sa condition de guide contraignant ni son toast.
+    assistPoser: (id, v) => {
+      if (!stack.layers().some((l) => l.id === id)) return
+      stack.setAssisted(id, v)
+      persist.markLayers(stack.layers())
+    },
+    // L'écran d'édition (étude UI 4 § 4.1) : même porte que la Galerie, posée
+    // sur l'ÉTAT — le texte et l'ajustement prennent le posé et Échap avant lui.
+    // Une boîte de texte VIERGE (création immédiate) n'arrête rien : elle cède
+    // sa place sans rien poser, comme quand un outil la remplace.
+    libererPourEcran: () => {
+      // L'ajustement de la RÉFÉRENCE (7.9) est un mode à part, qui tient le posé
+      // sur l'image et Échap : même refus (garde des Guides, mineur 8).
+      if (ajustActif() || ajustementActif()) return 'Appliquez ou annulez le réglage avant de modifier le guide'
+      if (!cederBoiteVierge()) return 'Terminez votre bloc de texte (Terminé ou Échap) avant de modifier le guide'
+      // La pipette ARMÉE passe devant les nœuds au posé : désarmée à l'entrée,
+      // sans toast (garde, passe 2) — son indicateur, la latérale, va se cacher.
+      if (pipetteArmed) setPipette(false)
+      return null
+    },
   },
   centreVueGuides,
 )
@@ -41526,6 +41642,52 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && modeDegrade() === 'seance') {
       e.preventDefault()
       terminerDegrade()
+      return
+    }
+  }
+  /**
+   * L'ÉCRAN DES GUIDES (étude UI 4 § 4.1) — un mode, ses deux sorties au
+   * clavier : Échap ANNULE (le menu Options d'abord, puis l'état d'entrée
+   * revient), ⏎ TERMINE (les réglages restent). Avant la chaîne d'Échap du bas,
+   * qui refermait le popover en GARDANT tout. Hors d'une saisie ; un bouton
+   * focalisé au clavier garde son ⏎ (`boutonAuClavier`, en capture).
+   */
+  if (ecranGuidesOuvert() && !dansUnChamp(e)) {
+    // L'AIDE (« ? ») passe par-dessus l'écran sans le fermer : Échap et ⏎ sont
+    // alors à elle (la chaîne du bas la ferme) — jamais un Annuler invisible.
+    const sousAide = aideOuverte()
+    if (e.key === 'Escape' && !sousAide && echapEcranGuides()) {
+      e.preventDefault()
+      return
+    }
+    if (e.key === 'Enter' && !sousAide) {
+      e.preventDefault()
+      terminerEcranGuides()
+      return
+    }
+    // L'écran cache la barre de sélection : rien n'agit sur une sélection qu'on ne
+    // voit plus (règle UX de Reda) — ⌫, Suppr, les flèches, et les raccourcis ⌘
+    // de la sélection : ⌘C/⌘X (vers un calque), ⌘J (recoller), ⌘G/⇧⌘G (grouper),
+    // ⌘A/⇧⌘A, ⌘[ / ⌘] (Arranger). Avalés tant qu'il est ouvert ; ⌘Z et ⇧⌘Z
+    // restent (leur effet se VOIT). Un curseur focalisé garde ses flèches.
+    const fleche = e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown'
+    const kc = e.key.toLowerCase()
+    // ⌘V : la porte clavier du collage, refusée et dite ici (l'annuler empêche le
+    // `paste` qui suivrait ; le gestionnaire de `paste` garde le même refus).
+    if ((e.metaKey || e.ctrlKey) && kc === 'v') {
+      e.preventDefault()
+      toast(GUIDES_COLLAGE)
+      return
+    }
+    if (
+      e.key === 'Backspace' || e.key === 'Delete' ||
+      ((e.metaKey || e.ctrlKey) && (kc === 'c' || kc === 'x' || kc === 'j' || kc === 'g' || kc === 'a' || sensCrochet(e) !== 0)) ||
+      // `q` ouvrirait le QuickMenu, dont les actions (Copier, Couper, Pipette…)
+      // agissent sous l'écran sur ce qu'il cache (trouvé en vérifiant la passe 2).
+      (kc === 'q' && !e.metaKey && !e.ctrlKey && !e.altKey) ||
+      (fleche && !capteLesFleches(e))
+    ) {
+      e.preventDefault()
       return
     }
   }

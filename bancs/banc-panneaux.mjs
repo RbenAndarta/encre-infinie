@@ -167,15 +167,21 @@ const couleurs = (onglet, detache) => ({
     if (detache) await detacherCouleurs(p)
   },
 })
-// TB : Guides et Texte s'ouvrent depuis Actions (Toile, Ajouter) et pointent sa clé.
+// L'écran des guides (étude UI 4 § 4.1) : panneau fixe en bas, SANS pointe — il
+// s'ouvre depuis Actions › Toile mais ne se pose plus sous sa clé. Quatre modes
+// au segmenté ; « Points » est le motif de « Grille 2D », dans ses Options.
 const guides = (mode) => ({
   nom: 'guides-' + mode,
   racine: '#guides',
-  ancre: '#btn-actions',
-  entetes: '.pop-titre, :scope > .gd-modes',
+  ancre: null,
+  entetes: ':scope > .gd-ligne:first-child',
   setup: async (p) => {
     await ouvrirGuides(p)
-    await p.click('#gd-' + mode)
+    if (mode === 'points') {
+      await p.click('#gd-grille')
+      await p.click('#gd-options-btn')
+      await p.click('#gd-points')
+    } else await p.click('#gd-' + mode)
   },
 })
 /** Vingt-neuf calques de plus (30 en tout), par le crochet du bouton « ＋ ».
@@ -292,7 +298,7 @@ const CAS = [
         },
       },
     ]),
-  ...['aucun', 'symetrie', 'grille', 'iso', 'points', 'perspective'].map(guides),
+  ...['symetrie', 'grille', 'iso', 'points', 'perspective'].map(guides),
   { ...guides('grille'), nom: 'guides-texte160', echelle: 1.6 },
   { nom: 'texte', racine: '#texte', ancre: '#btn-actions', entetes: '.pop-titre', setup: (p) => ouvrirTexte(p) },
   {

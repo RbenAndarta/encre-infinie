@@ -1203,7 +1203,9 @@ export function setPopoverFlottant(id: (typeof POPOVERS)[number], v: boolean): v
  * dur : le jour où un second panneau arme, il s'ajoute ici et hérite de la
  * règle, au lieu d'être oublié (leçon n°79).
  */
-const POPOVERS_ARMANT_LE_CANEVAS: ReadonlyArray<(typeof POPOVERS)[number]> = ['texte']
+// `guides` (étude UI 4 § 4.1) : l'écran d'édition tient le posé (nœuds, points
+// de fuite, posé hors nœud avalé) — changer d'outil le referme, réglages gardés.
+const POPOVERS_ARMANT_LE_CANEVAS: ReadonlyArray<(typeof POPOVERS)[number]> = ['texte', 'guides']
 
 /** Un seul popover ouvert à la fois (comportement Procreate), les flottants
  * exceptés — voir `garderFlottants` ci-dessus. */
@@ -1403,8 +1405,10 @@ function ancrerPopovers(ancreBrosses: () => string): void {
     'sel-accrochage': { ancre: parId('btn-sel-magnet'), cote: 'haut' },
     actions: { ancre: parId('btn-actions'), cote: 'bas' },
     pellicule: null,
+    // L'écran des guides (étude UI 4 § 4.1) ne se pose pas : panneau fixe en bas,
+    // en-tête à la place de la barre haute — la feuille les place seule.
+    guides: null,
     // TB : ouverts depuis Actions (Toile, Ajouter), ils pointent sa clé.
-    guides: { ancre: parId('btn-actions'), cote: 'bas' },
     texte: { ancre: parId('btn-actions'), cote: 'bas' },
     ajust: { ancre: parId('btn-ajust'), cote: 'bas' },
   }
