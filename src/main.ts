@@ -2228,6 +2228,11 @@ const lockedStrokes: TraitRec[] = []
  * vue dense comprise, par la même boucle que `lockedStrokes`.
  */
 const regionStrokes: TraitRec[] = []
+/** CONTRE-PREUVE de `banc:coupe-zoom` (hors production, `__encre.regionsMontageSabotage`) :
+ * vrai = un morceau à région se culle avec l'ANCIENNE marge, celle d'un verrouillé
+ * (`brush.size / zoom`, px écran). Déclarée ici : `refreshVisible` la lit dès la
+ * première frame (n°11). */
+let sabotageMargeRegions = false
 /**
  * LA GÉOMÉTRIE JUMELLE (garde 1b, mineur 2) : les deux morceaux d'une coupe
  * exacte portent la MÊME recette, donc la même tessellation. `couperParRegion`
@@ -8128,7 +8133,26 @@ function refreshVisible(): void {
       }
     }
     if (!bOk) continue
-    const mr = s.brush.size / bz
+    /**
+     * LA MARGE, en unités du NŒUD du trait (celles de `bx0…by1`). Un VERROUILLÉ a un
+     * rayon ÉCRAN constant : `size / zoom`. Un MORCEAU À RÉGION a sa taille en px de
+     * DESSIN, comme tout trait du champ (n°50) : avec la marge du verrouillé, zoomé dans
+     * sa largeur à plus de `size / zoom` de sa ligne, il était DÉMONTÉ — l'écran blanc
+     * dans l'encre (mesuré : Pinceau 32, ×50).
+     *
+     * `1,5 × max(size, 0,35) / drawZoom` : un MAJORANT de son encre autour des centres
+     * (garde culling, mineur 1). Le rayon du corps vaut `size · (0,5 − thinning ·
+     * (0,5 − p))` planché à `minRadius` 0,35 (`rayonCorps`, tessellate.ts) : au plus
+     * `max(size, 0,35)` pour |thinning| ≤ 1 et p ∈ [0, 1] ; `radiusScale` vaut 1 hors
+     * verrou d'épaisseur (refusé à la coupe exacte, `refusRegion`) ; un rayon baké ou un
+     * ruban de découpe ne dépasse pas le rayon d'origine. Le coin du cap carré d'un
+     * embout PLAT est à √2 · r ≈ 1,414 r du dernier centre : 1,5 le couvre. `brush.size`
+     * seul (la marge de `recomputeBounds`) pouvait laisser ce coin hors de la boîte.
+     * La boîte de l'encre VISIBLE (`wx0…`) serait plus serrée, mais elle peut manquer un
+     * éclat (dette 3c, conception § 15) : le montage garde le majorant — au pire un mesh
+     * dont la région cache tout, jamais un trou.
+     */
+    const mr = li === 1 && !sabotageMargeRegions ? (1.5 * Math.max(s.brush.size, 0.35)) / s.drawZoom : s.brush.size / bz
     if (
       s.originX + s.maxX / s.drawZoom + mr >= bx0 &&
       s.originX + s.minX / s.drawZoom - mr <= bx1 &&
@@ -44246,6 +44270,12 @@ app.ticker.add(
   sabotageBoites: (o: { pas?: number; garde?: boolean }) => {
     sabotagePasBoites = o.pas ?? 1
     sabotageGardeBoites = o.garde === true
+  },
+  /** CONTRE-PREUVE (hors production) : les morceaux à région cullés avec l'ancienne
+   * marge (`brush.size / zoom`) — `banc:coupe-zoom` doit alors rougir au bord du trait. */
+  regionsMontageSabotage: (ancienneMarge: boolean) => {
+    sabotageMargeRegions = ancienneMarge
+    camera.dirty = true
   },
   /** CONTRE-PREUVE (hors production) : le test de région éteint — `banc:a39-moteur`
    * en coupe exacte doit alors rougir (chaque morceau montre le parent entier). */
