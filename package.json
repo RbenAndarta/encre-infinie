@@ -213,6 +213,7 @@
     "banc:image-orientation-forme": "node bancs/banc-image-orientation-forme.mjs",
     "banc:liaisons-textures": "node bancs/banc-liaisons-textures.mjs",
     "banc:export-profond": "node bancs/banc-export-profond.mjs",
+    "banc:coupe-export": "node bancs/banc-coupe-export.mjs",
     "banc:encre-hostile": "node bancs/banc-encre-hostile.mjs",
     "banc:accrochage-reglages": "node bancs/banc-accrochage-reglages.mjs",
     "banc:image-lointain": "node bancs/banc-image-lointain.mjs",

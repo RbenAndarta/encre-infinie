@@ -314,6 +314,7 @@ import {
   regimeAplat,
   regimeOrigine,
   sabotageAplatsExport,
+  sabotageRegionExport,
   saboterCoupeExport,
   saboterDecimales,
   saboterOrigines,
@@ -2237,7 +2238,7 @@ const regionStrokes: TraitRec[] = []
  */
 let geoJumelle: { points: Float32Array; brush: BrushOptions; detail: number | undefined; geo: StrokeGeometry | null } | null = null
 /** Sonde des régions côté document (`__encre.regions()`). */
-const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, refusExports: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0, boitesCalculees: 0, boitesMs: 0, boitesDiffereesTraitees: 0 }
+const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0, boitesCalculees: 0, boitesMs: 0, boitesDiffereesTraitees: 0 }
 /**
  * LES BUDGETS de `boiteVisible` (coupe exacte 3c), en UNITÉS de coût : un jugement par la
  * chaîne (point axial ou échantillon d'arête dans l'encre : le test cher) vaut 1, un
@@ -37269,29 +37270,11 @@ const panneauExport = installExport({
  * n'est pas dans le chemin pointeur→pixel. Le coût est nommé au dossier ; si
  * l'attente se sent au gate, c'est là qu'on découpera.
  */
-/** Le refus d'export des MORCEAUX À RÉGION (coupe exacte) : le SVG et le PDF
- * écriraient la recette du PARENT ENTIER (le `clipPath` est la tranche 4) — refusé
- * en le DISANT, jamais une encre fantôme dans un fichier. Le PNG passe par le rendu
- * (stencil) : exact ; le `.encre` porte la chaîne depuis la tranche 2 (v4). */
-function refusExportRegions(): string | null {
-  for (const t of regionStrokes) {
-    if (!t.deleted) {
-      regionsDoc.refusExports++
-      return 'des morceaux de coupe exacte ne s’exportent pas encore en SVG ni en PDF — PNG ou .encre'
-    }
-  }
-  return null
-}
-
+/* Les MORCEAUX À RÉGION (coupe exacte) s'exportent en SVG et en PDF depuis la tranche
+ * 4-export : le trait parent écrêté par sa région (`clipPath` pair-impair, `W* n` —
+ * `emettreRegion`, vectoriel.ts). Le refus d'avant n'existe plus. */
 function exporterVectorielDepuisPanneau(cadre: ExportCadre, fond: boolean, format: string): void {
   exportsAppels++
-  {
-    const r = refusExportRegions()
-    if (r !== null) {
-      toast(r)
-      return
-    }
-  }
   const pdf = format === 'pdf'
   // Un export attend déjà le compte : un second clic n'en lance pas un autre.
   if (exportEnAttente) {
@@ -39792,7 +39775,29 @@ function traitVectoriel(s: TraitRec, rp: RepereVectoriel): TraitVectoriel | null
     // B58 : les plans de coupe d'un morceau OPAQUE (même condition que
     // l'écran, `netCut` de `tessOptionsFor`) — ses bouts sont tranchés.
     ...(ligne.coupe !== undefined ? { coupe: ligne.coupe } : {}),
+    // COUPE EXACTE (tranche 4-export) : la région du morceau, dans le repère même de
+    // `ligne` (px de dessin relatifs à l'origine du trait, n°50) — elle l'écrête.
+    ...(s.region !== undefined ? { region: maillons(s.region) } : {}),
   }, rp.w, rp.h, etendueEcrite(s, echelleTess))
+}
+
+/**
+ * CE QUE L'ÉCRÊTAGE d'un morceau de coupe exacte coûte au fichier (tranche 4-export,
+ * garde : MINEUR 1), en SOMMETS — l'unité du devis des aplats (`octetsParSommet`),
+ * lue par le devis (`inventaireVectoriel`) et par son majorant à la fenêtre
+ * (`majorantDevis`). Un MAJORANT :
+ *  - le contour de chaque maillon, au `poids` de ses décimales (celles du trait) ;
+ *  - un FORFAIT par maillon, qui ne dépend pas des décimales (jamais pondéré sous 1) :
+ *    l'en-tête du SVG (`<clipPath id="r100000"><path clip-rule="evenodd" d="…"/></clipPath>`,
+ *    `<g clip-path="url(#r100000)">`, `</g>` : ~97 octets) vaut 9 sommets ; un maillon
+ *    « dehors » écrit en plus son rectangle et un `Z`, soit 5 de plus ;
+ *  - 1 par trait : le `<g transform>` qui l'enveloppe (~9 octets).
+ */
+function sommetsEcretage(r: RegionTrait, poids: number): number {
+  const fixe = Math.max(1, poids)
+  let n = fixe
+  for (let m: RegionTrait | undefined = r; m !== undefined; m = m.suite) n += (m.poly.length / 2) * poids + (m.dedans ? 9 : 14) * fixe
+  return n
 }
 
 /** UN APLAT tel que le fichier l'écrit (ColorDrop T8a) : ses anneaux en px de
@@ -39887,13 +39892,18 @@ function majorantDevis(s: TraitRec, rp: RepereVectoriel): number {
   // Un sommet écrit : deux nombres du repère RECALÉ (de la taille de la fenêtre),
   // à `decimalesPour(k)` décimales, leurs signes, points et séparateurs.
   const entier = Math.max(1, Math.ceil(Math.log10(Math.max(fen[2] - fen[0], fen[3] - fen[1]) + 1)))
-  return majorantFenetre(s.points, fen, {
+  const octetsSommet = 2 * (entier + decimalesPour(k) + 3) + 4
+  // Un morceau de COUPE EXACTE écrit aussi son écrêtage (garde 4-export, mineur 2) :
+  // compté ENTIER, contour non découpé — au fond du zoom, la découpe par la fenêtre
+  // retire bien plus de sommets qu'elle n'en ajoute (l'hypothèse des aplats).
+  const ecretage = s.region === undefined ? 0 : sommetsEcretage(s.region, 1) * octetsSommet
+  return ecretage + majorantFenetre(s.points, fen, {
     rayon: rayonMaxEcrit(s, echelle, o),
     rayonMin: Math.max(rMin, 1e-6) * Math.min(1, o.radiusScale ?? 1),
     k,
     qualite: Math.min(20, Math.sqrt(Math.min(Math.max(o.detail ?? 1, 1), 1e6))),
     entete: 256 + s.color.length,
-    octetsSommet: 2 * (entier + decimalesPour(k) + 3) + 4,
+    octetsSommet,
   })
 }
 
@@ -40755,6 +40765,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
   }
   let aplats = 0
   let sommetsAplats = 0
+  let sommetsRegions = 0
   let aplatsDegrades = 0
   let aplatsNonUnis = 0
   let aplatsEcartes = 0
@@ -40905,7 +40916,11 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
         octetsFenetre += aLaFenetre && performance.now() - t0 < DEVIS_MAJORANT_MS ? majorantDevis(s, rp) : Infinity
         enAttente.push(s)
       }
-    } else pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelleS / s.drawZoom)
+    } else {
+      pointsPonderes += (s.points.length / 3) * poidsDecimales(format, echelleS / s.drawZoom)
+      // Un morceau de COUPE EXACTE écrit aussi son écrêtage (tranche 4-export).
+      if (s.region !== undefined) sommetsRegions += sommetsEcretage(s.region, poidsDecimales(format, echelleS / s.drawZoom))
+    }
     if (s.alphaLocked) alphaLock++
     if (s.brush.couverture !== undefined) doux++
   }
@@ -40914,6 +40929,7 @@ function inventaireVectoriel(cadre: ExportCadre, format: 'svg' | 'pdf', exact = 
     traits, pointsBruts, pointsPonderes, octetsFenetre, fenetresEnAttente: enAttente.length, gommes, alphaLock, ecretes, doux, aplats, sommetsAplats, aplatsDegrades, aplatsNonUnis, aplatsEcartes, images,
     photos, photosOctets, photosTranscodees, photosRasterisees, photosProfondes, photosManquantes, photosBicubiques, blendsPerdus, opacitesGroupe,
     ...(traitsProfonds > 0 ? { traitsProfonds } : {}),
+    ...(sommetsRegions > 0 ? { sommetsRegions } : {}),
   }
   // LA RÉDUCTION (T7b-2, décision du lead) : seulement si le PDF, photos à pleine
   // taille, DÉPASSERAIT son budget — jugé sur un devis fini (un trait encore en
@@ -44243,8 +44259,8 @@ app.ticker.add(
     }
     camera.dirty = true
   },
-  /** Sonde des régions : document (coupes, replis nommés, refus des outils et des
-   * exports) et rendu (marqueurs exécutés, cibles sans stencil). */
+  /** Sonde des régions : document (coupes, replis nommés, refus des outils) et rendu
+   * (marqueurs exécutés, cibles sans stencil). */
   regions: () => ({
     drapeau: coupeExacte,
     vivants: regionStrokes.filter((t) => !t.deleted).length,
@@ -46339,6 +46355,17 @@ app.ticker.add(
     saboterCoupeExport(m)
     devisGeneration++
   },
+  /** CONTRE-PREUVES de `banc:coupe-export` (tranche 4-export), hors production :
+   * `sansRegion` écrit chaque morceau de coupe exacte en trait parent ENTIER ;
+   * `sansFenetre` écrit sa région sans la découper par la fenêtre (B59). `{}` rétablit. */
+  regionExportSabotage: (o: { sansRegion?: boolean; sansFenetre?: boolean }) => {
+    sabotageRegionExport.ignoree = o.sansRegion === true
+    sabotageRegionExport.sansFenetre = o.sansFenetre === true
+    devisGeneration++
+  },
+  /** L'inventaire EXACT d'un export vectoriel (celui de l'écrivain) — le banc y lit
+   * `sommetsRegions` pour prouver que le devis majore l'écrêtage écrit. */
+  vectorielInventaire: (cadre: ExportCadre = 'vue', format: 'svg' | 'pdf' = 'svg') => inventaireVectoriel(cadre, format, true),
   /** CONTRE-PREUVE des décimales d'export (`banc:export-zoom`) : `formule-inverse`
    * rend la formule d'avant, `zeros-entiers` l'ancien retrait de zéros. Hors
    * production. */

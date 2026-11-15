@@ -3,6 +3,7 @@ import {
   decimalesPour,
   emettreAplat,
   emettreContour,
+  emettreRegion,
   estAplatVectoriel,
   estImageVectorielle,
   nb,
@@ -455,8 +456,23 @@ function blocTrait(t: TraitVectoriel, nomEtat: string): string | null {
     },
   })
   if (corps.length === 0) return null
+  // UN MORCEAU DE COUPE EXACTE (tranche 4-export) : sa région ÉCRÊTE, maillon par
+  // maillon — chaque `W* n` (pair-impair, sans peindre) INTERSECTE le chemin
+  // d'écrêtage courant, posé APRÈS la matrice (le contour est dans le repère de la
+  // ligne) et rendu par le `Q` du bloc.
+  const ecretage: string[] = []
+  if (t.region !== undefined) {
+    const visible = emettreRegion(t, {
+      debut(x, y) { ecretage.push(`${num(x, dec)} ${num(y, dec)} m`) },
+      point(x, y) { ecretage.push(`${num(x, dec)} ${num(y, dec)} l`) },
+      fermer() { ecretage.push('h') },
+      maillon() { ecretage.push('W* n') },
+    })
+    if (!visible) return null
+  }
   return [
     matricePdf(t),
+    ...ecretage,
     `${couleurPdf(t.couleur)} rg /${nomEtat} gs`,
     corps.join('\n'),
     // `f` et non `f*` : la règle NON NULLE est le défaut, et c'est elle qui

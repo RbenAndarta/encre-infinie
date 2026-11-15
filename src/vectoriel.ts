@@ -66,6 +66,21 @@ export interface TraitVectoriel {
    * page. Absente : rien n'est découpé (tout export à k = 1).
    */
   fenetre?: readonly [number, number, number, number]
+  /**
+   * LA RÉGION d'un morceau de COUPE EXACTE (tranche 4-export) : ses maillons, dans
+   * le repère de `x`/`y` — celui de `RegionTrait.poly` au document (px de DESSIN,
+   * relatifs à l'origine du trait, n°50), recalé avec eux par `recalerPresDuCadre`.
+   * Le morceau sort comme le trait parent ÉCRÊTÉ par l'INTERSECTION de ses maillons,
+   * chacun rempli PAIR-IMPAIR comme le stencil de l'écran (`coupe-exacte.ts`).
+   * Absente : un trait entier, au bit.
+   */
+  region?: readonly RegionVectorielle[]
+}
+
+/** Un maillon de région tel que le fichier l'écrit (`TraitVectoriel.region`). */
+export interface RegionVectorielle {
+  poly: Float32Array | Float64Array
+  dedans: boolean
 }
 
 /**
@@ -263,6 +278,10 @@ export interface InventaireVectoriel {
    * octets. FACULTATIF (absent = 0) : les inventaires assemblés à la main des
    * bancs restent valides. */
   sommetsAplats?: number
+  /** Les SOMMETS DES RÉGIONS des morceaux de coupe exacte écrits à leurs points
+   * (tranche 4-export) — leur écrêtage, la syntaxe d'un aplat —, PONDÉRÉS comme eux.
+   * Ceux d'un trait compté exactement le sont dans `octetsFenetre`. Facultatif. */
+  sommetsRegions?: number
   /** … dont en DÉGRADÉ : écrits à leur repli UNI (le premier arrêt) jusqu'à
    * l'export des dégradés (G6) — et c'est dit. */
   aplatsDegrades?: number
@@ -701,8 +720,144 @@ export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number, eten
   const ty = t.ty + t.k * (sin * x0 + cos * y0)
   const decale = (p: NonNullable<CoupesTrait['debut']> | null) => (p === null ? null : { ...p, px: p.px - x0, py: p.py - y0 })
   const coupe = t.coupe === undefined ? undefined : { ...t.coupe, debut: decale(t.coupe.debut), fin: decale(t.coupe.fin) }
-  if (regime === 1) return { ...t, x, y, tx, ty, ...(coupe !== undefined ? { coupe } : {}) }
-  return { ...t, x, y, tx, ty, fenetre: fenetreDuCadre(tx, ty, t.deg, t.k, w, h), ...(coupe !== undefined ? { coupe } : {}) }
+  const fenetre = regime === 2 ? fenetreDuCadre(tx, ty, t.deg, t.k, w, h) : undefined
+  // La RÉGION (coupe exacte) suit la même translation que la ligne — et la fenêtre :
+  // un contour écrit à 10⁸ unités de page serait peint faux par un lecteur en f32.
+  const region = t.region === undefined ? undefined : t.region.map((m) => regionRecalee(m, x0, y0, sabotageRegionExport.sansFenetre ? undefined : fenetre))
+  if (regime === 1) return { ...t, x, y, tx, ty, ...(coupe !== undefined ? { coupe } : {}), ...(region !== undefined ? { region } : {}) }
+  return { ...t, x, y, tx, ty, fenetre, ...(coupe !== undefined ? { coupe } : {}), ...(region !== undefined ? { region } : {}) }
+}
+
+/**
+ * UN MAILLON DE RÉGION RECALÉ (B59 appliqué à la coupe exacte) : translaté de
+ * `(x0, y0)` comme la ligne du trait, puis — au régime 2 — découpé par la FENÊTRE
+ * (Sutherland-Hodgman, la règle de `recalerAplatPresDuCadre`). Pour tout point
+ * strictement dans la fenêtre, la parité pair-impair est celle d'avant (ce qui sort
+ * est remplacé par un chemin le long du bord, qui ne tourne autour d'aucun point de
+ * l'intérieur) : l'intérieur comme le complément restent justes là où l'on voit.
+ * Un contour entièrement dehors rend un maillon VIDE (`emettreRegion` le lit).
+ */
+function regionRecalee(m: RegionVectorielle, x0: number, y0: number, f: readonly [number, number, number, number] | undefined): RegionVectorielle {
+  const src = m.poly
+  let xs: number[] = []
+  let ys: number[] = []
+  for (let i = 0; i + 1 < src.length; i += 2) {
+    xs.push(src[i]! - x0)
+    ys.push(src[i + 1]! - y0)
+  }
+  if (f !== undefined) {
+    // les quatre demi-plans du rectangle : x ≥ fx0, x ≤ fx1, y ≥ fy0, y ≤ fy1
+    for (const [axe, borne, signe] of [[0, f[0], 1], [0, f[2], -1], [1, f[1], 1], [1, f[3], -1]] as const) {
+      const ox: number[] = []
+      const oy: number[] = []
+      const n = xs.length
+      for (let k = 0; k < n; k++) {
+        const j = k + 1 === n ? 0 : k + 1
+        const da = ((axe === 0 ? xs[k]! : ys[k]!) - borne) * signe
+        const db = ((axe === 0 ? xs[j]! : ys[j]!) - borne) * signe
+        if (da >= 0) {
+          ox.push(xs[k]!)
+          oy.push(ys[k]!)
+        }
+        if (da >= 0 !== db >= 0) {
+          const t = da / (da - db)
+          ox.push(xs[k]! + (xs[j]! - xs[k]!) * t)
+          oy.push(ys[k]! + (ys[j]! - ys[k]!) * t)
+        }
+      }
+      xs = ox
+      ys = oy
+    }
+  }
+  const poly = new Float64Array(xs.length * 2)
+  for (let i = 0; i < xs.length; i++) {
+    poly[2 * i] = xs[i]!
+    poly[2 * i + 1] = ys[i]!
+  }
+  return { poly, dedans: m.dedans }
+}
+
+/**
+ * CONTRE-PREUVES de `banc:coupe-export` (tranche 4-export). Hors production : seul
+ * `__encre` les écrit.
+ *  - `ignoree` : la région est IGNORÉE à l'écriture — chaque morceau sort en trait
+ *    parent ENTIER, comme avant la tranche ;
+ *  - `sansFenetre` : au régime 2, la région est translatée mais PAS découpée par la
+ *    fenêtre (`regionRecalee`).
+ */
+export const sabotageRegionExport = { ignoree: false, sansFenetre: false }
+
+/**
+ * LE PRODUCTEUR DE LA RÉGION, pour SVG comme pour PDF (leçon n°66) : par maillon, des
+ * sous-chemins FERMÉS (le contour ; précédé, pour un maillon qui garde le DEHORS, d'un
+ * rectangle qui contient toute l'encre du trait — en pair-impair, le complément du
+ * contour dans ce rectangle), puis `maillon()` : le format y ferme son écrêtage
+ * (`<clipPath>`, `W* n`). Les maillons s'INTERSECTENT. Rend `false` quand un maillon
+ * « dedans » est vide (découpé hors de la fenêtre) : rien du morceau ne se voit, le
+ * trait ne s'écrit pas. Sans région (ou sabotée), rend `true` sans rien émettre.
+ *
+ * Le rectangle est en px de DESSIN du repère de `x`/`y` : la fenêtre au régime 2 (le
+ * trait n'écrit rien hors d'elle), sinon la boîte des sous-points élargie de DEUX
+ * rayons maximaux et d'une unité — un disque déborde son centre d'un rayon, le cap
+ * carré d'un embout plat de √2 rayon.
+ */
+export function emettreRegion(
+  t: TraitVectoriel,
+  sortie: { debut(x: number, y: number): void; point(x: number, y: number): void; fermer(): void; maillon(): void },
+): boolean {
+  const region = t.region
+  if (region === undefined || sabotageRegionExport.ignoree) return true
+  for (const m of region) if (m.dedans && m.poly.length < 6) return false
+  let rx0 = Infinity
+  let ry0 = Infinity
+  let rx1 = -Infinity
+  let ry1 = -Infinity
+  if (t.fenetre !== undefined) [rx0, ry0, rx1, ry1] = t.fenetre
+  else {
+    let rMax = 0
+    for (let i = 0; i < t.x.length; i++) {
+      if (t.x[i]! < rx0) rx0 = t.x[i]!
+      if (t.x[i]! > rx1) rx1 = t.x[i]!
+      if (t.y[i]! < ry0) ry0 = t.y[i]!
+      if (t.y[i]! > ry1) ry1 = t.y[i]!
+      if (t.r[i]! > rMax) rMax = t.r[i]!
+    }
+    const marge = 2 * rMax + 1
+    rx0 -= marge
+    ry0 -= marge
+    rx1 += marge
+    ry1 += marge
+  }
+  for (const m of region) {
+    const p = m.poly
+    if (!m.dedans) {
+      // Le rectangle tourne À L'INVERSE du contour (aire signée MESURÉE) : dans le
+      // contour, +1 −1 = 0 — le complément est juste aussi pour un lecteur qui ignore
+      // la règle pair-impair de l'écrêtage (mesuré : le SVG lu par Quartz, `sips`,
+      // l'ignore ; un lasso qui se recoupe y reste une limite nommée).
+      let aire = 0
+      for (let i = 0; i + 3 < p.length; i += 2) aire += p[i]! * p[i + 3]! - p[i + 2]! * p[i + 1]!
+      if (p.length >= 6) aire += p[p.length - 2]! * p[1]! - p[0]! * p[p.length - 1]!
+      sortie.debut(rx0, ry0)
+      if (aire > 0) {
+        sortie.point(rx0, ry1)
+        sortie.point(rx1, ry1)
+        sortie.point(rx1, ry0)
+      } else {
+        sortie.point(rx1, ry0)
+        sortie.point(rx1, ry1)
+        sortie.point(rx0, ry1)
+      }
+      sortie.fermer()
+    }
+    if (p.length >= 6) {
+      sortie.debut(p[0]!, p[1]!)
+      for (let i = 2; i + 1 < p.length; i += 2) sortie.point(p[i]!, p[i + 1]!)
+      sortie.fermer()
+    }
+    sortie.maillon()
+  }
+  return true
 }
 
 // -------------------------------------------------- le producteur de contours
@@ -1140,7 +1295,7 @@ type PlanCoupeV = NonNullable<CoupesTrait['debut']>
  * aplats poussaient au-delà du budget n'était pas réduit, puis refusé.
  */
 export function octetsEstimes(inv: InventaireVectoriel, fmt: { octetsParPoint: number; octetsParSommet: number }): number {
-  return inv.pointsPonderes * fmt.octetsParPoint + (inv.sommetsAplats ?? 0) * fmt.octetsParSommet + inv.octetsFenetre + (inv.photosOctets ?? 0)
+  return inv.pointsPonderes * fmt.octetsParPoint + ((inv.sommetsAplats ?? 0) + (inv.sommetsRegions ?? 0)) * fmt.octetsParSommet + inv.octetsFenetre + (inv.photosOctets ?? 0)
 }
 
 export function planifierVectoriel(

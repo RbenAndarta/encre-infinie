@@ -3,6 +3,7 @@ import {
   decimalesPour,
   emettreAplat,
   emettreContour,
+  emettreRegion,
   estAplatVectoriel,
   estImageVectorielle,
   num,
@@ -144,13 +145,40 @@ function cheminTrait(t: TraitVectoriel, dec: number): string {
 }
 
 /** La ligne `<path>` d'UN trait, ou `''` s'il n'a rien à écrire — la même pour
- * le fichier (`ecrireSvg`) et pour le devis (`octetsTraitSvg`). */
-function ligneTrait(t: TraitVectoriel): string {
+ * le fichier (`ecrireSvg`) et pour le devis (`octetsTraitSvg`). `ids` : le compteur
+ * des `<clipPath>` du FICHIER (uniques) ; le devis en passe un représentatif. */
+function ligneTrait(t: TraitVectoriel, ids: { n: number }): string {
   const dec = decimalesPour(t.k)
   const d = cheminTrait(t, dec)
   if (d.length === 0) return ''
   const op = t.alpha < 1 ? ` fill-opacity="${num(t.alpha, 3)}"` : ''
-  return `<path transform="${transformSvg(t)}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`
+  if (t.region === undefined) return `<path transform="${transformSvg(t)}" fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>\n`
+  /**
+   * UN MORCEAU DE COUPE EXACTE (tranche 4-export) : le trait parent ÉCRÊTÉ par sa
+   * région, un `<clipPath>` PAIR-IMPAIR par maillon, appliqués par des `<g>` IMBRIQUÉS
+   * (l'intersection). Le placement est porté par le `<g>` EXTÉRIEUR, et les groupes
+   * d'écrêtage n'ont pas de `transform` à eux : en `userSpaceOnUse`, le contour se lit
+   * dans le repère de la ligne même — les px de dessin du trait, sans ambiguïté sur la
+   * place du `transform` de l'élément écrêté.
+   */
+  const clips: string[] = []
+  const noms: string[] = []
+  let c = ''
+  const visible = emettreRegion(t, {
+    debut(x, y) { c += `M${num(x, dec)} ${num(y, dec)}` },
+    point(x, y) { c += `L${num(x, dec)} ${num(y, dec)}` },
+    fermer() { c += 'Z' },
+    maillon() {
+      const id = `r${ids.n++}`
+      noms.push(id)
+      clips.push(`<clipPath id="${id}"><path clip-rule="evenodd" d="${c}"/></clipPath>`)
+      c = ''
+    },
+  })
+  if (!visible) return ''
+  const ouvre = noms.map((id) => `<g clip-path="url(#${id})">`).join('')
+  const ferme = '</g>'.repeat(noms.length)
+  return `<g transform="${transformSvg(t)}">${clips.join('')}${ouvre}<path fill="${echapper(t.couleur)}"${op} fill-rule="nonzero" d="${d}"/>${ferme}</g>\n`
 }
 
 /** Le placement d'un trait ou d'un aplat : `translate · rotate · scale`. */
@@ -180,7 +208,10 @@ function ligneAplat(a: AplatVectoriel): string {
 /** Les octets EXACTS d'un trait dans le SVG (B59-bis : le devis des traits
  * écrits à la fenêtre). Le fichier est en ASCII, sauf la couleur échappée. */
 export function octetsTraitSvg(t: TraitVectoriel): number {
-  return new TextEncoder().encode(ligneTrait(t)).length
+  // Les ids des `<clipPath>` d'un morceau de coupe exacte comptés à SIX chiffres
+  // (garde 4-export, mineur 1) : le fichier numérote au fil de ses morceaux, pas
+  // depuis `r0` — un majorant jusqu'à 900 000 maillons par fichier.
+  return new TextEncoder().encode(ligneTrait(t, { n: 1e5 })).length
 }
 
 /**
@@ -260,6 +291,8 @@ export function ecrireSvgMorceaux(src: SvgSource): string[] {
   if (src.fond !== null) {
     t0.push(`<rect x="0" y="0" width="${num(src.w, 2)}" height="${num(src.h, 2)}" fill="${echapper(src.fond)}"/>\n`)
   }
+  // Les `<clipPath>` des morceaux de coupe exacte : un compteur pour tout le fichier.
+  const ids = { n: 0 }
   for (const c of src.calques) {
     if (c.traits.length === 0) continue
     const attrs: string[] = [`data-nom="${echapper(c.nom)}"`]
@@ -280,7 +313,7 @@ export function ecrireSvgMorceaux(src: SvgSource): string[] {
         if (l !== '') t0.push(l)
         continue
       }
-      const l = ligneTrait(t)
+      const l = ligneTrait(t, ids)
       if (l !== '') t0.push(l)
     }
     t0.push(`</g>\n`)
