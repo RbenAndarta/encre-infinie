@@ -11857,6 +11857,9 @@ setThicknessLock(thicknessLock)
 tools.setModeLigne(modeLigne)
 
 // État du trait en cours : buffer plat muté en place, rien d'autre.
+// INVARIANT (A108) : tout écrivain de `livePoints` passe par `ingerer` (qui
+// note la main en lockstep) OU invalide la main (`mainN = -1`) — QuickShape lit
+// la main seulement si `mainN === livePoints.length`.
 let livePoints: number[][] = []
 /**
  * LA DERNIÈRE PRESSION VALIDE DU TRAIT EN COURS (A37) — ce que `pressionDe`
@@ -11889,6 +11892,52 @@ let pressionTenue = 0.5
  */
 const etatLissage = nouvelEtatLissage()
 let tauTrait = 0
+/**
+ * LA MAIN DU TRAIT EN COURS (A108) — ses points AVANT le lissage à constante de
+ * temps, à plat (`x, y, largeur` par point), en lockstep avec `livePoints` :
+ * `ingerer` écrit l'un et l'autre, `mainN` points.
+ *
+ * C'est ce que QUICKSHAPE doit lire. Depuis A38 (acc00a5), le point RANGÉ est la
+ * ligne lissée, qui accuse un retard ∝ vitesse : un hexagone tracé vite (0,3 à
+ * 0,6 s) avait ses coins arrondis par le lissage avant même l'analyse, et sortait
+ * en ELLIPSE (mesuré : `poly:polygone` sur le parent d'acc00a5, `ellipse` dessus,
+ * au même geste). L'intention de forme est dans la main, pas dans le retard — le
+ * Ruler Snap du relâché lit déjà la main (`etatLissage.bx/by`) pour la même raison.
+ *
+ * Coût par échantillon : trois écritures dans un tampon préalloué, et seulement
+ * quand `tauTrait > 0`. PRÉALLOUÉ pour 16 384 points (3 × 16 384 Float64 =
+ * 393 Ko, une fois par session) : aucune réallocation ne tombe en plein
+ * `pointermove` pour un trait ordinaire. Au-delà — un trait de plus de 16 384
+ * échantillons, ~68 s de tracé continu à 240 Hz —, le tampon double (786 Ko
+ * alloués, 393 Ko copiés à la première fois), une fois par doublement.
+ * Aucune sortie n'a à le nettoyer : le posé remet `mainN` à zéro, chaque
+ * remplacement de `livePoints` hors d'`ingerer` le met à −1, et rien ne le lit
+ * hors du déclencheur de QuickShape, qui vérifie le lockstep (leçon n°49).
+ */
+let mainBuf = new Float64Array(3 * 16384)
+let mainN = 0
+function noterMain(x: number, y: number, largeur: number): void {
+  // Invalidée (−1) : elle le reste jusqu'au prochain posé — jamais un lockstep
+  // retrouvé par hasard.
+  if (mainN < 0) return
+  if (mainN * 3 + 3 > mainBuf.length) {
+    const b = new Float64Array(mainBuf.length * 2)
+    b.set(mainBuf)
+    mainBuf = b
+  }
+  mainBuf[mainN * 3] = x
+  mainBuf[mainN * 3 + 1] = y
+  mainBuf[mainN * 3 + 2] = largeur
+  mainN++
+}
+/** Les points de la MAIN pour QuickShape — une fois par geste, au déclenchement —
+ * ou `null` (pas de lissage à la saisie, ou lockstep rompu : `livePoints` alors). */
+function pointsDeLaMain(): number[][] | null {
+  if (!(tauTrait > 0) || mainN !== livePoints.length) return null
+  const out: number[][] = new Array(mainN)
+  for (let i = 0; i < mainN; i++) out[i] = [mainBuf[i * 3]!, mainBuf[i * 3 + 1]!, mainBuf[i * 3 + 2]!]
+  return out
+}
 /**
  * LE RUBAN DU RYTHME VIVANT (API interne, T10) — le TABLEAU que la façade a
  * posé dans `livePoints`, ou `null` quand aucun trait vif ne court.
@@ -12321,6 +12370,9 @@ function ingerer(x: number, y: number, brut: number, tMs: number, tiltDeg: numbe
     nbPtsPression++
   }
   const largeur = canalLargeur(brut, px, py, tMs, tiltDeg)
+  // LA MAIN (A108), pour QuickShape : le point d'avant le lissage, avec la même
+  // largeur que le point rangé. Une comparaison quand rien n'est lissé.
+  if (tauTrait > 0) noterMain(px, py, largeur)
   // OPACITÉ D'UN TRAIT DOUX (D2) : la part que l'ÉVÉNEMENT seul connaît —
   // pression courbée du stylet, vitesse de la main mesurée sur la position
   // stabilisée comme la largeur — rangée en 4ᵉ canal (le contrat des points :
@@ -13289,6 +13341,7 @@ function cancelStroke(): void {
   finPrediction()
   assistFin() // le geste assisté meurt avec le trait, ici comme au lâcher
   assistArme = false
+  mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -30076,6 +30129,7 @@ surface.addEventListener('pointerdown', (e) => {
   // Et le lissage du trait (A38a) : latché sur la brosse du geste, état neuf.
   tauTrait = liveBrush.echantillonnage === 2 ? tauLissage(liveBrush.streamline) : 0
   etatLissage.n = 0
+  mainN = 0
   livePoints = [ingerer(e.clientX, e.clientY, pressionTenue, e.timeStamp, tiltDe(e))]
   /**
    * RULER SNAP (T19) — PREMIÈRE des deux requêtes d'index du tracé, et la
@@ -30103,6 +30157,9 @@ surface.addEventListener('pointerdown', (e) => {
       if (tauTrait > 0) {
         etatLissage.x = a[0]
         etatLissage.y = a[1]
+        // La main de QuickShape part du même point accroché que la ligne (A108).
+        mainBuf[0] = a[0]
+        mainBuf[1] = a[1]
       }
     }
   }
@@ -30476,6 +30533,7 @@ surface.addEventListener('pointermove', (e) => {
           ly = st.y0 + Math.sin(a) * l
         }
       }
+      mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
       livePoints = linePoints(st.x0, st.y0, lx, ly, st.press)
     } else if (st.kind === 'poly' || st.kind === 'arc') {
       /**
@@ -30546,6 +30604,7 @@ surface.addEventListener('pointermove', (e) => {
       const r = st.kind === 'poly' ? st.rect : undefined
       if (e.altKey && r !== undefined) {
         const c = ((r.w + r.h) / 2) * k
+        mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
         livePoints = tournerPoints(
           rectPoints(st.cx0 - c / 2, st.cy0 - c / 2, st.cx0 + c / 2, st.cy0 + c / 2, st.press),
           st.cx0, st.cy0, r.rot + rot,
@@ -30603,6 +30662,7 @@ surface.addEventListener('pointermove', (e) => {
         for (const p of som) rayon += Math.hypot(p[0]! - st.cx0, p[1]! - st.cy0)
         rayon = (rayon / som.length) * k
         const a0 = Math.atan2(som[0]![1]! - st.cy0, som[0]![0]! - st.cx0)
+        mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
         livePoints = polygonePoints(st.cx0, st.cy0, rayon, 3, a0 + rot, st.press)
         liveDirty = true
         return
@@ -30615,6 +30675,7 @@ surface.addEventListener('pointermove', (e) => {
         const dy = (p[1]! - st.cy0) * k
         out.push([st.cx0 + dx * co - dy * si, st.cy0 + dx * si + dy * co, p[2]!])
       }
+      mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
       livePoints = out
     } else {
       /**
@@ -30709,6 +30770,7 @@ surface.addEventListener('pointermove', (e) => {
         rxRendu = moy
         ryRendu = moy
       }
+      mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
       livePoints = ellipsePoints(st.ex, st.ey, rxRendu, ryRendu, st.a0, st.dir, st.press, st.rot)
     }
     liveDirty = true
@@ -30786,6 +30848,7 @@ surface.addEventListener('pointermove', (e) => {
     const dyA = e.clientY - ligneDownY
     const d2A = dxA * dxA + dyA * dyA
     if (d2A > ligneMaxEcart2) ligneMaxEcart2 = d2A
+    mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
     livePoints = linePoints(ligneDownX, ligneDownY, e.clientX, e.clientY, ligneDownP)
     liveDirty = true
     return
@@ -32162,6 +32225,7 @@ function endStroke(): void {
         // personne. Une bande qui ne mord rien est une dette pure : elle
         // mordrait le premier trait qu'on déposerait là plus tard, ce qui est
         // EXACTEMENT le symptôme que cette tranche existe pour fermer.
+        mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
         livePoints = []
         liveMesh.visible = false
         liveEraseMesh.visible = false
@@ -32323,6 +32387,7 @@ function endStroke(): void {
     // une couleur choisie.
     if (!liveIsErase) paletteApi.noterUsage(liveColor)
   }
+  mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
   livePoints = []
   liveMesh.visible = false
   liveEraseMesh.visible = false
@@ -32546,6 +32611,7 @@ function vifDebut(o: {
   // suivants — une marche, plus un décalage global, sous un `ok: true`.
   vifPoseW = camera.viewW
   vifPoseH = camera.viewH
+  mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
   livePoints = vifRuban
   // LE PORTEUR SENTINELLE (voir `VIF_PORTEUR`) : c'est lui qui rend les trois
   // filtres de propriété actifs pendant le trait vif.
@@ -36242,8 +36308,10 @@ app.ticker.add(() => {
   }
   if (qsActifLatch && !liveIsErase && !ligneArmee && drawing && vifRuban === null && !quickShaped && livePoints.length > 7 && quickShapeArme()) {
     quickShaped = true
-    const shaped = quickShape(livePoints)
+    // La MAIN, pas la ligne lissée (A108) : les coins d'un tracé vif survivent.
+    const shaped = quickShape(pointsDeLaMain() ?? livePoints)
     if (shaped) {
+      mainN = -1 // `livePoints` remplacé hors d'`ingerer` : la main ne le suit plus (A108)
       livePoints = shaped.points
       /**
        * LA FORME PARFAITE PREND LA BROSSE D'UN TRACÉ SYNTHÉTISÉ — pression
