@@ -3324,9 +3324,12 @@ function encadrerMorceau(s: StrokeRec, m: Container): void {
     regionsDoc.eteintsVerrou++
     return
   }
-  m.renderable = true
   m.zIndex = s.order + (s.region.dedans ? 0.25 : 0.625) / ORDER_UNIT
-  encadrerRegion(m, s.region)
+  // Sous LOUPE (zoom profond, f64-a), la région est ramenée dans le repère du mesh
+  // ancré et découpée par sa fenêtre (`regionAncree`) — l'ancrage même de sa
+  // géométrie (`ancrageEcran`, celui d'`optionsEcran`). Hors loupe : `null`, au bit.
+  // Rien de visible dans la fenêtre : le mesh n'est pas dessiné.
+  m.renderable = encadrerRegion(m, s.region, ancrageEcran(s))
 }
 
 /** Le mesh hors champ de `s` s'en va (démonté, détruit) ou change de place :
@@ -7748,6 +7751,113 @@ function refreshVisible(): void {
    * publier « rien de mesuré », pas la valeur d'une pose précédente (n°51). */
   let pireEtendue = 0
   let vus = 0
+  /**
+   * LA DÉCISION DE LOUPE D'UN TRAIT VISIBLE — le pire `A` publié, puis loupe, recalage,
+   * re-tessellation forcée, rendu, arête. Extraite telle quelle de la requête de l'index
+   * (f64-a, 15/11) pour son SECOND client : les morceaux à RÉGION, qui ne passent pas par
+   * l'index et n'avaient jamais de loupe (`banc:coupe-exacte` cas 7 : coupé à ×1, vu à
+   * ×10⁶, le bord quittait son contour). Un seul code, deux appelants (n°66). `zNd` : le
+   * zoom de la vue AU NŒUD du trait. `areteAdmise` : faux pour un morceau à région — le
+   * régime d'arête (au-delà de 2⁴⁸) n'a pas encore de contour (sous-tranche f64-c) ; il
+   * reste sur sa loupe, approchée, au lieu d'une arête sans région.
+   */
+  const deciderLoupe = (s: StrokeRec, zNd: number, areteAdmise: boolean): void => {
+    /**
+     * Le pire `A` du RENDU (T4) : celui de la loupe quand le trait en porte
+     * une, celui du champ sinon. C'est la grandeur que `precisionEcran()`
+     * publie — ce que la géométrie AFFICHÉE vaut, et non ce qu'elle vaudrait.
+     *
+     * ⚠️ **HORS DE LA GARDE `reancrageActif`, ET C'EST LE POINT** : la
+     * précision d'écran est une propriété de la POSE, pas du mécanisme. La
+     * mettre sous la garde rendait « 0 » avec `?reancrage=0` — c'est-à-dire
+     * qu'un moteur au pire de sa quantification se serait annoncé PARFAIT.
+     * Ici, la sonde désarmée montre le mur au lieu de le cacher, et c'est ce
+     * qui la rend confrontable au pixel (le cas d'accord du banc).
+     */
+    const aRen = s.loupe ? aRendu(s) : aChamp(s)
+    vus++
+    if (aRen > pireA) {
+      pireA = aRen
+      pireSource = s.loupe ? 1 : 0
+    }
+    // LE SECOND TERME (constat n°23 § 5a) : relevé dans la MÊME boucle et sur
+    // les MÊMES traits que `A`, sans quoi les deux moitiés de la loi
+    // parleraient de deux populations et leur `max` ne voudrait rien dire.
+    // `zNd` est le zoom du nœud parcouru : la bbox du trait est dans SES
+    // unités (phase 2), et le zoom de la racine y serait un facteur étranger.
+    const eRen = etendueEcran(s, zNd)
+    if (eRen > pireEtendue) pireEtendue = eRen
+    if (reancrageActif && !s.thicknessLocked && !s.dragging) {
+      const a = aChamp(s)
+      /**
+       * ═══ LE RÉGIME SE LIT SUR LE `zoomₐ` DU TRAIT, PAS SUR `A` (B23/B24) ═══
+       *
+       * Le tableau des trois régimes de la conception parle de `log₂ zoomₐ`,
+       * et il a raison pour une raison mécanique : au-delà du seuil, la
+       * géométrie f64 dont `A` est dérivé ne veut plus rien dire — elle peut
+       * même valoir `Infinity` (le zoom composé déborde), et
+       * `Infinity − Infinity` rendrait `NaN`, qu'aucune comparaison
+       * n'attraperait. Tester `A` d'abord, c'est décider du chemin de rendu
+       * avec le nombre que ce chemin existe pour remplacer.
+       *
+       * ⚠️ ET C'EST LE `zoomₐ` DU TRAIT — zoom composé vers SON nœud / SON
+       * `drawZoom` — jamais celui de la vue seule : le pré-filtre qui
+       * ignorait le `drawZoom` laissait la loupe servir au-delà de sa
+       * fidélité pour l'encre tracée en plein dézoom (`drawZoom ≪ 1`),
+       * sommets quantifiés puis écrasés à zéro, le fond à la place de
+       * l'encre (B23/B24 — les cinq captures). `camera.exigeExact` porte le
+       * seuil, posé par l'appel à `aChamp` juste au-dessus (qui pose la vue
+       * du nœud du trait) ; l'hystérésis de sortie (×4, leçon n°33) lit
+       * l'état COURANT du rendu, et le court-circuit `s.loupe` épargne la
+       * Map aux traits du champ. Pour tout `drawZoom ≥ 2⁻¹⁶` au nœud de la
+       * caméra, la réponse est fausse par construction (bande stable
+       * `< 2³² ≪ 2⁴⁸`) : le chemin de tous les jours paie une
+       * multiplication et une comparaison.
+       *
+       * ⚠️ UN APLAT NE PREND PAS CE RÉGIME (T3) : l'arête exacte est celle d'un
+       * RUBAN (`evaluerArete` lit son rayon baké), un polygone n'en a pas. Il
+       * reste sur la loupe f64, fidèle tant que `|sommet| × zoomₐ × 2⁻⁵³` tient
+       * sous le pixel (≈ 10¹⁶ pour une zone de 10³ px de dessin) ; au-delà, une
+       * ancre ou une fenêtre non finie rend sa géométrie VIDE plutôt que fausse
+       * (`geometrieAplatAncree`). Le plein/vide/arête exact d'un polygone est
+       * une dette nommée (T9).
+       */
+      if (areteAdmise && s.forme === undefined && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
+        if (!s.loupe) candidatsArete.push(s)
+        else {
+          const anc = ancresLoupe.get(s)
+          if (anc === undefined || !anc.arete || anc.x !== pNoeud.x || anc.y !== pNoeud.y || anc.nd !== camera.node) {
+            recalesArete.push(s)
+          }
+        }
+      } else if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
+        if (!s.loupe) candidatsLoupe.push(s)
+        // ⚠️ `anc.arete` EN TÊTE : un trait qui SORT du régime exact (on
+        // remonte d'un étage) doit reprendre une ancre de SON repère et une
+        // géométrie de tessellateur. Sans ce test, il resterait marqué
+        // « arête » tant que son ancre de nœud tomberait par hasard sur le
+        // point de grille de l'autre repère — un mesh posé à l'échelle d'un
+        // autre référentiel, sans une erreur.
+        // T-B27a : l'ancre comparée est celle du NŒUD DU TRAIT
+        // (`ancreGrilleTrait`) — `pGrille` reste le raccourci du trait de
+        // racine (même couple au bit, sans re-payer l'allocation).
+        else if (ancreArete(s) || (((s.nd ?? 0) === 0)
+          ? ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y
+          : (() => { const pT = ancreGrilleTrait(s); return ancreX(s) !== pT.x || ancreY(s) !== pT.y })())) {
+          recalesLoupe.push(s)
+        }
+        else if (!fenetreCouvre(s, wx0, wy0, wx1, wy1)) {
+          // LE SECOND PRÉDICAT (T3) — celui qui n'est jamais censé parler.
+          // Il n'est pas ici « au cas où » : c'est le FALSIFIABLE de la
+          // tranche. Le raisonnement qui dit que l'ancre bouge toujours la
+          // première (cf. `LOUPE_FENETRE_M`) est un raisonnement ; ce
+          // compteur est la mesure. S'il monte, c'est le raisonnement qui est
+          // faux, et le rendu est réparé pendant qu'on l'apprend.
+          forcesLoupe.push(s)
+        }
+      } else if (s.loupe) rendusLoupe.push(s)
+    }
+  }
 
   // Densité mesurée SANS filtre de taille : au dézoom extrême les traits
   // passent tous sous le seuil apparent mais doivent rester visibles (tuiles).
@@ -7907,101 +8017,7 @@ function refreshVisible(): void {
       // l'ancre d'un mesh qui existe). Gater le déclencheur sur le moteur chunké
       // laissait le legacy à son mur d'origine : l'oracle l'a dit en une ligne
       // (« legacy 10^6 contre direct 10^10 »).
-      /**
-       * Le pire `A` du RENDU (T4) : celui de la loupe quand le trait en porte
-       * une, celui du champ sinon. C'est la grandeur que `precisionEcran()`
-       * publie — ce que la géométrie AFFICHÉE vaut, et non ce qu'elle vaudrait.
-       *
-       * ⚠️ **HORS DE LA GARDE `reancrageActif`, ET C'EST LE POINT** : la
-       * précision d'écran est une propriété de la POSE, pas du mécanisme. La
-       * mettre sous la garde rendait « 0 » avec `?reancrage=0` — c'est-à-dire
-       * qu'un moteur au pire de sa quantification se serait annoncé PARFAIT.
-       * Ici, la sonde désarmée montre le mur au lieu de le cacher, et c'est ce
-       * qui la rend confrontable au pixel (le cas d'accord du banc).
-       */
-      const aRen = s.loupe ? aRendu(s) : aChamp(s)
-      vus++
-      if (aRen > pireA) {
-        pireA = aRen
-        pireSource = s.loupe ? 1 : 0
-      }
-      // LE SECOND TERME (constat n°23 § 5a) : relevé dans la MÊME boucle et sur
-      // les MÊMES traits que `A`, sans quoi les deux moitiés de la loi
-      // parleraient de deux populations et leur `max` ne voudrait rien dire.
-      // `zNd` est le zoom du nœud parcouru : la bbox du trait est dans SES
-      // unités (phase 2), et le zoom de la racine y serait un facteur étranger.
-      const eRen = etendueEcran(s, zNd)
-      if (eRen > pireEtendue) pireEtendue = eRen
-      if (reancrageActif && !s.thicknessLocked && !s.dragging) {
-        const a = aChamp(s)
-        /**
-         * ═══ LE RÉGIME SE LIT SUR LE `zoomₐ` DU TRAIT, PAS SUR `A` (B23/B24) ═══
-         *
-         * Le tableau des trois régimes de la conception parle de `log₂ zoomₐ`,
-         * et il a raison pour une raison mécanique : au-delà du seuil, la
-         * géométrie f64 dont `A` est dérivé ne veut plus rien dire — elle peut
-         * même valoir `Infinity` (le zoom composé déborde), et
-         * `Infinity − Infinity` rendrait `NaN`, qu'aucune comparaison
-         * n'attraperait. Tester `A` d'abord, c'est décider du chemin de rendu
-         * avec le nombre que ce chemin existe pour remplacer.
-         *
-         * ⚠️ ET C'EST LE `zoomₐ` DU TRAIT — zoom composé vers SON nœud / SON
-         * `drawZoom` — jamais celui de la vue seule : le pré-filtre qui
-         * ignorait le `drawZoom` laissait la loupe servir au-delà de sa
-         * fidélité pour l'encre tracée en plein dézoom (`drawZoom ≪ 1`),
-         * sommets quantifiés puis écrasés à zéro, le fond à la place de
-         * l'encre (B23/B24 — les cinq captures). `camera.exigeExact` porte le
-         * seuil, posé par l'appel à `aChamp` juste au-dessus (qui pose la vue
-         * du nœud du trait) ; l'hystérésis de sortie (×4, leçon n°33) lit
-         * l'état COURANT du rendu, et le court-circuit `s.loupe` épargne la
-         * Map aux traits du champ. Pour tout `drawZoom ≥ 2⁻¹⁶` au nœud de la
-         * caméra, la réponse est fausse par construction (bande stable
-         * `< 2³² ≪ 2⁴⁸`) : le chemin de tous les jours paie une
-         * multiplication et une comparaison.
-         *
-         * ⚠️ UN APLAT NE PREND PAS CE RÉGIME (T3) : l'arête exacte est celle d'un
-         * RUBAN (`evaluerArete` lit son rayon baké), un polygone n'en a pas. Il
-         * reste sur la loupe f64, fidèle tant que `|sommet| × zoomₐ × 2⁻⁵³` tient
-         * sous le pixel (≈ 10¹⁶ pour une zone de 10³ px de dessin) ; au-delà, une
-         * ancre ou une fenêtre non finie rend sa géométrie VIDE plutôt que fausse
-         * (`geometrieAplatAncree`). Le plein/vide/arête exact d'un polygone est
-         * une dette nommée (T9).
-         */
-        if (s.forme === undefined && camera.exigeExact(s.drawZoom, s.loupe && ancreArete(s))) {
-          if (!s.loupe) candidatsArete.push(s)
-          else {
-            const anc = ancresLoupe.get(s)
-            if (anc === undefined || !anc.arete || anc.x !== pNoeud.x || anc.y !== pNoeud.y || anc.nd !== camera.node) {
-              recalesArete.push(s)
-            }
-          }
-        } else if (!s.loupe ? a > LOUPE_A_HAUT : a > LOUPE_A_BAS) {
-          if (!s.loupe) candidatsLoupe.push(s)
-          // ⚠️ `anc.arete` EN TÊTE : un trait qui SORT du régime exact (on
-          // remonte d'un étage) doit reprendre une ancre de SON repère et une
-          // géométrie de tessellateur. Sans ce test, il resterait marqué
-          // « arête » tant que son ancre de nœud tomberait par hasard sur le
-          // point de grille de l'autre repère — un mesh posé à l'échelle d'un
-          // autre référentiel, sans une erreur.
-          // T-B27a : l'ancre comparée est celle du NŒUD DU TRAIT
-          // (`ancreGrilleTrait`) — `pGrille` reste le raccourci du trait de
-          // racine (même couple au bit, sans re-payer l'allocation).
-          else if (ancreArete(s) || (((s.nd ?? 0) === 0)
-            ? ancreX(s) !== pGrille.x || ancreY(s) !== pGrille.y
-            : (() => { const pT = ancreGrilleTrait(s); return ancreX(s) !== pT.x || ancreY(s) !== pT.y })())) {
-            recalesLoupe.push(s)
-          }
-          else if (!fenetreCouvre(s, wx0, wy0, wx1, wy1)) {
-            // LE SECOND PRÉDICAT (T3) — celui qui n'est jamais censé parler.
-            // Il n'est pas ici « au cas où » : c'est le FALSIFIABLE de la
-            // tranche. Le raisonnement qui dit que l'ancre bouge toujours la
-            // première (cf. `LOUPE_FENETRE_M`) est un raisonnement ; ce
-            // compteur est la mesure. S'il monte, c'est le raisonnement qui est
-            // faux, et le rendu est réparé pendant qu'on l'apprend.
-            forcesLoupe.push(s)
-          }
-        } else if (s.loupe) rendusLoupe.push(s)
-      }
+      deciderLoupe(s, zNd, true)
       }, nd === camera.node ? quad : null)
     }
     // Remplissage dans l'ordre de la pile, DESSUS D'ABORD (pop prend la fin
@@ -8021,12 +8037,9 @@ function refreshVisible(): void {
      * Le balayage est borné par le plafond lui-même (24 entrées), et il ne
      * tourne que sous `!farMode`, c'est-à-dire quand la requête a bien mis les
      * `epoch` à jour — sans quoi il rendrait TOUTES les loupes d'un coup.
+     * ⚠️ DÉPLACÉ après la boucle des verrouillés et des morceaux à région (f64-a) :
+     * cf. le balayage lui-même, plus bas.
      */
-    if (ancresLoupe.size > 0) {
-      for (const s of ancresLoupe.keys()) {
-        if (!s.mesh && s.epoch !== epoch) orphelinsLoupe.push(s)
-      }
-    }
   } else {
     // Mode tuiles : les traits récents restent montés (visibles avant que
     // leurs tuiles soient recuites), et tant que les tuiles ne couvrent pas
@@ -8162,10 +8175,54 @@ function refreshVisible(): void {
       s.originY + s.minY / s.drawZoom - mr <= by1
     ) {
       s.epoch = epoch
-      if (!s.mesh && !s.queued) {
+      // `loupeATesseller` et non `!s.mesh` (la règle de l'index) : une LOUPE dont la
+      // fenêtre ne contient rien n'a pas de mesh, et ne se remet pas en file à chaque
+      // passe (n°33). Hors loupe, c'est `!!s.mesh`, au bit — verrouillés compris.
+      if (!loupeATesseller(s) && !s.queued) {
         s.queued = true
         mountQueue.push(s)
       }
+      // LE ZOOM PROFOND D'UN MORCEAU À RÉGION (f64-a) : la décision de loupe de l'index,
+      // par le même code, sous la même condition (hors vue dense : la requête ne tourne
+      // pas en `farMode`, et les loupes non plus).
+      //  - L'ENTRÉE se juge sur la boîte de son encre VISIBLE (`wx0…wy1`,
+      //    `recomputeBounds`, unités de son nœud comme `bx0…`), pas sur la marge de
+      //    montage : le « dedans » descendu d'un trait coupé tient dans la marge de son
+      //    parent sans rien montrer ici, et prenait une des 24 places de loupe (mesuré :
+      //    12 sur 24, au plafond, pour 30 morceaux).
+      //  - La SORTIE se juge sur la même boîte contre la vue élargie d'un écran de
+      //    chaque côté (garde f64-a, mineur 1) : une hystérésis — un aller-retour au bord
+      //    de la vue ne pose ni ne rend à chaque passage, et la boîte visible qui
+      //    manquerait un éclat (dette 3c) garde sa loupe tant qu'elle est à moins d'un
+      //    écran. Pas sur la marge de montage : un pan à zoom constant y laissait les
+      //    loupes des « dedans » quittés tenir les 24 places (mesuré : 24 sur 24, les 30
+      //    « dehors » à l'écran sans loupe, `plafond-pan`). Une loupe sortie est RENDUE
+      //    (remontée tout de suite, sans fondu).
+      //  - GELÉE pendant un geste qui porte la sélection (glissement, poignées, salve de
+      //    flèches ; garde f64-a, majeur) : `moveStrokes` translate son ancre hors de la
+      //    grille, et la recaler à chaque frame retessèlerait le morceau à chaque
+      //    `pointermove` — ou à chaque répétition de ⇧→. La passe d'après le geste (la
+      //    salve se referme par `endNudge`) la recale, une fois. Les trois drapeaux et
+      //    `selected` sont déclarés en tête de module (n°11), et cette boucle ne tourne
+      //    que sur des morceaux, qui n'existent qu'après le chargement.
+      if (li === 1 && !farMode && !((movingSel || xforming || nudgeActive) && selected.has(s) && !sabotageRegions.sansGelGeste)) {
+        const vue = s.wx1 >= bx0 && s.wx0 <= bx1 && s.wy1 >= by0 && s.wy0 <= by1
+        const reste = s.loupe && !sabotageRegions.sortieSurVisible &&
+          s.wx1 >= 2 * bx0 - bx1 && s.wx0 <= 2 * bx1 - bx0 && s.wy1 >= 2 * by0 - by1 && s.wy0 <= 2 * by1 - by0
+        if (vue || reste) deciderLoupe(s, bz, false)
+        else if (s.loupe && !s.dragging) rendusLoupe.push(s)
+      }
+    }
+  }
+  /**
+   * LES LOUPES VIDES SORTIES DE L'ÉCRAN — balayées APRÈS la boucle des morceaux à
+   * région (f64-a) : leur `epoch` n'est posée qu'ici, et un balayage d'avant prendrait
+   * pour « hors écran » la loupe vide d'un morceau visible — rendue, puis reprise à la
+   * passe suivante (n°33).
+   */
+  if (!farMode && ancresLoupe.size > 0) {
+    for (const s of ancresLoupe.keys()) {
+      if (!s.mesh && s.epoch !== epoch) orphelinsLoupe.push(s)
     }
   }
 
@@ -14652,11 +14709,11 @@ function refusRegion(s: TraitRec): string | null {
   if (stack.layers().some((l) => stack.plancherClipDe(l.id) > 0 && (l.id === s.layerId || stack.clipBaseRec(l.id)?.id === s.layerId))) {
     return 'calque à plancher d’écrêtage'
   }
-  // ZOOM PROFOND (garde 1a, bloquant n°3) : un morceau à région n'a jamais de loupe,
-  // et son contour est en f32 LOCAL — un parent sous loupe se disloquerait, et au-delà
-  // du seuil de la loupe le contour se quantifie. DETTE nommée : ancre f64 + contour
-  // relatif + `originShift`, comme la loupe.
-  if (s.loupe || aChamp(s) > LOUPE_A_BAS) return 'zoom profond (le morceau à région n’a pas encore de loupe)'
+  // ZOOM PROFOND (garde 1a, bloquant n°3) : un morceau à région SE REND sous loupe depuis
+  // f64-a, mais la COUPE au-delà du seuil n'est pas encore prise en charge — l'aperçu de
+  // l'attente n'est pas ancré, et le contour f32 se quantifie à ces échelles. C'est la
+  // sous-tranche f64-b (critère de précision par trait au lieu de ce refus).
+  if (s.loupe || aChamp(s) > LOUPE_A_BAS) return 'zoom profond (la coupe exacte n’y est pas encore prise en charge)'
   return null
 }
 
@@ -15138,7 +15195,24 @@ function moveStrokes(ids: number[], dx: number, dy: number, invalidateTiles = tr
     if (invalidateTiles) tiles.invalidate(s.nd ?? 0, s.wx0, s.wy0, s.wx1, s.wy1)
     // Même raison qu'à `poserBrosse` : l'ancre d'une loupe ne suit pas
     // `originX`, donc un trait déplacé resterait cloué à l'écran.
-    retirerLoupe(s, false)
+    // SAUF UN MORCEAU À RÉGION (f64-a, garde : majeur) : il ne passe pas `dragging`
+    // (`beginSelectionDrag` le saute, il glisse sur son propre mesh), et rendre sa
+    // loupe ici la faisait RE-POSER à la passe suivante — une tessellation entière et
+    // un éventail neuf par `pointermove`. Son ANCRE (et la fenêtre rangée, mêmes unités
+    // du nœud du trait que `originX`) suit la même translation : `originShift` et la
+    // fenêtre en px de dessin sont inchangés, la géométrie et l'éventail restent
+    // valides, `layoutStroke` suffit. Pendant le geste (salve de flèches comprise), ses
+    // décisions de loupe sont gelées (`refreshVisible`) ; à la fin du geste, ou hors
+    // geste (⌘Z), la passe suivante la recale sur la grille : une tessellation.
+    const anc = aRegion(s) && s.loupe && !sabotageRegions.retirerAuGlisse ? ancresLoupe.get(s) : undefined
+    if (anc !== undefined && !anc.arete) {
+      anc.x += dx
+      anc.y += dy
+      anc.fx0 += dx
+      anc.fx1 += dx
+      anc.fy0 += dy
+      anc.fy1 += dy
+    } else retirerLoupe(s, false)
     indexFor(s.nd ?? 0).remove(id)
     if (useChunks) stack.fieldFor(s.layerId, s.nd ?? 0).remove(id) // re-inséré à la nouvelle cellule via refresh
     s.originX += dx
@@ -23549,8 +23623,10 @@ function beginSelectionDrag(): void {
 function endSelectionDrag(): void {
   if (!useChunks) return
   let any = false
+  let loupe = false
   const coarse = selected.size > 64
   for (const s of selected) {
+    if (s.loupe && aRegion(s)) loupe = true
     if (!s.dragging) continue
     any = true
     s.dragging = false
@@ -23582,8 +23658,14 @@ function endSelectionDrag(): void {
     stack.touch(s.layerId)
   }
   // appelée aussi par clearSelection (changement d'outil, Échap…) : ne rien
-  // salir quand il n'y avait pas de déplacement en cours
-  if (!any) return
+  // salir quand il n'y avait pas de déplacement en cours. SAUF un morceau à région
+  // sous loupe (f64-a, garde) : il ne passe pas `dragging`, et ses décisions de loupe
+  // ont été gelées pendant le geste — sans une passe de `refreshVisible`, son ancre
+  // translatée attendrait le prochain mouvement de caméra pour se recaler.
+  if (!any) {
+    if (loupe) camera.dirty = true
+    return
+  }
   // purge en UNE passe : un indexOf par trait coûtait O(sélection × montés)
   mounted = mounted.filter((s) => s.mesh !== null)
   camera.dirty = true
@@ -24578,7 +24660,11 @@ function layoutStrokeXform(s: StrokeRec, tf: XformState): void {
   // n'était inoffensif que parce que la poignée ne mordait pas (B13). Refus = le
   // mesh reste où il est, jamais posé à la racine (n°64).
   if (!camera.poserVue(s.nd ?? 0)) return
-  const [wox, woy] = xformPoint(s.originX, s.originY, tf)
+  // L'ANCRE du mesh, pas l'origine (f64-a, garde : majeur) : sous LOUPE, ses sommets
+  // sont relatifs à l'ancre (`originShift`), et la matrice du geste, affine, s'applique
+  // au point d'ancrage comme à l'origine. Seul un morceau à région arrive ici sous loupe
+  // (`beginSelectionDrag` rend celle des autres) ; hors loupe `ancreX ≡ originX`, au bit.
+  const [wox, woy] = xformPoint(ancreX(s), ancreY(s), tf)
   const dxv = wox - camera.vueX
   const dyv = woy - camera.vueY
   const zv = camera.vueZoom
@@ -44378,6 +44464,22 @@ app.ticker.add(
    * marge (`brush.size / zoom`) — `banc:coupe-zoom` doit alors rougir au bord du trait. */
   regionsMontageSabotage: (ancienneMarge: boolean) => {
     sabotageMargeRegions = ancienneMarge
+    camera.dirty = true
+  },
+  /** CONTRE-PREUVE (hors production, f64-a) : sous loupe, l'éventail lit la région du
+   * document sans la ramener dans le repère du mesh ancré — les loupes sont rendues
+   * pour que la prochaine pose le prenne en compte. `banc:coupe-zoom` doit rougir. */
+  regionsLoupeSabotage: (on: boolean | { videCommeNul?: boolean; retirerAuGlisse?: boolean; sansGelGeste?: boolean; sortieSurVisible?: boolean }) => {
+    if (typeof on === 'boolean') sabotageRegions.sansRecalageLoupe = on
+    else {
+      // garde f64-a : le « dedans » vide dessiné sans test, la loupe rendue à chaque
+      // glissé, la loupe d'un morceau sélectionné décidée pendant le geste
+      sabotageRegions.videCommeNul = on.videCommeNul === true
+      sabotageRegions.retirerAuGlisse = on.retirerAuGlisse === true
+      sabotageRegions.sansGelGeste = on.sansGelGeste === true
+      sabotageRegions.sortieSurVisible = on.sortieSurVisible === true
+    }
+    retirerLoupes()
     camera.dirty = true
   },
   /** CONTRE-PREUVE (hors production) : le test de région éteint — `banc:a39-moteur`

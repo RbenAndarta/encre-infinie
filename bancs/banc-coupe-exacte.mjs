@@ -310,7 +310,8 @@ await jouer('BANC DE LA COUPE EXACTE (tranche 1a) — les voisins du morceau à 
       j.cas('6 · l’écran dit la même chose que la pipette', 'S×O noir, S×N bleu à l’écran', `S×O ${px(500, 300).join(',')} · S×N ${px(500, 380).join(',')}`, noirS(px(500, 300)) && bleu(px(500, 380)))
     }
 
-    /* ── 7. Zoom profond APRÈS la coupe (DETTE : ancre f64) ── */
+    /* ── 7. Zoom profond APRÈS la coupe (f64-a : le morceau prend une LOUPE, son éventail est
+     * ramené dans le repère ancré et découpé par la fenêtre — `regionAncree`) ── */
     {
       await recharger(page, { query: Q })
       await choisirOutil(page, 'pinceau')
@@ -325,10 +326,17 @@ await jouer('BANC DE LA COUPE EXACTE (tranche 1a) — les voisins du morceau à 
       const dessous = await page.evaluate(() => window.__encre.pick(500, 270))
       const dessus = await page.evaluate(() => window.__encre.pick(500, 230))
       const z = await page.evaluate(() => window.__encre.camera.zoom)
-      j.cas('7 · coupé à ×1 puis vu à ×10⁶ : le bord reste au contour (±20 px écran)', 'encre 20 px sous le bord, papier 20 px au-dessus',
-        `coupe ${r7.ok} · zoom ${z.toExponential(1)} · dessous ${dessous.join(',')} · dessus ${dessus.join(',')}`,
-        r7.ok === true && dessous[3] > 200 && dessous[0] < 80 && Math.max(...[0, 1, 2].map((k) => Math.abs(dessus[k] - papier[k]))) < 40,
-        { dette: 'coupe-exacte-f64' })
+      // « Papier » au `pick` : un pixel où rien n'est peint revient TRANSPARENT (pré-papier,
+      // leçon n°57 b) ou au papier — l'ancien critère (RVB contre le papier seul) rejetait le
+      // transparent : il ne pouvait pas passer, même juste. L'ÉCRAN (composé sur le papier)
+      // doit dire la même chose aux deux points (n°137 : deux cibles, mêmes verdicts).
+      const papierPick = (p) => p[3] < 40 || Math.max(...[0, 1, 2].map((k) => Math.abs(p[k] - papier[k]))) < 40
+      const ecran7 = await capture(page)
+      const sousE = noir(ecran7, papier, 500, 270)
+      const surE = noir(ecran7, papier, 500, 230)
+      j.cas('7 · coupé à ×1 puis vu à ×10⁶ : le bord reste au contour (±20 px écran)', 'encre 20 px sous le bord, papier 20 px au-dessus — au pick ET à l’écran',
+        `coupe ${r7.ok} · zoom ${z.toExponential(1)} · pick dessous ${dessous.join(',')} · dessus ${dessus.join(',')} · écran (écart au papier) dessous ${sousE} · dessus ${surE}`,
+        r7.ok === true && dessous[3] > 200 && dessous[0] < 80 && papierPick(dessus) && sousE >= 150 && surE < 40)
     }
 
     /* ── 8. Exception ENTRE deux marqueurs : la frame suivante est rendue (filet `prerender`) ── */

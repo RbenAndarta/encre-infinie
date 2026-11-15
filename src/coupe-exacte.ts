@@ -1,8 +1,9 @@
 import { Matrix, RenderContainer, type Container, type Renderer } from 'pixi.js'
-import { encadrer, leverStencil, marqueursInertes } from './stencilere'
+import { desencadrer, encadrer, leverStencil, marqueursInertes } from './stencilere'
 import { ORDER_UNIT } from './order'
 import type { RegionTrait } from './types'
 import { bandesPoly, type Bandes } from './transverse'
+import { regionRecalee } from './vectoriel'
 
 /**
  * LA COUPE EXACTE, TRANCHE 1 — LE RENDU D'UN MORCEAU À RÉGION PAR LE STENCIL
@@ -84,6 +85,10 @@ export const sondeRegions = {
   cibleSansStencil: '',
   /** Paires d'aperçu non frères (`encadrerPaire`) : éteintes, jamais fantômes. */
   pairesOrphelines: 0,
+  /** Encadrements d'un mesh de LOUPE, sa région ramenée dans le repère ancré. */
+  recalesLoupe: 0,
+  /** … dont le morceau n'avait rien de visible dans la fenêtre (non dessiné). */
+  videsLoupe: 0,
 }
 
 /**
@@ -118,6 +123,27 @@ export const sabotageRegions = {
    * petit lasso posé dans l'épaisseur d'un trait ne prend plus rien, comme avant le
    * 15/11 — `banc:lasso-epaisseur` DOIT rougir. */
   sansBordLasso: false,
+  /** Sous LOUPE, l'éventail lit la région du document telle quelle, sans la ramener
+   * dans le repère du mesh ancré (`regionAncree`) — le bord quitte son contour au zoom
+   * profond, et `banc:coupe-zoom` (sondes de position ×10⁴-×10⁸) DOIT rougir. */
+  sansRecalageLoupe: false,
+  /** Un morceau à région sous loupe REND sa loupe à chaque déplacement, comme avant la
+   * garde f64-a (majeur) : `banc:coupe-zoom` compte alors des poses de loupe PENDANT
+   * le glissement et DOIT rougir. Lu par `moveStrokes` (main.ts). */
+  retirerAuGlisse: false,
+  /** La loupe d'un morceau SÉLECTIONNÉ reste décidée pendant le geste qui le porte
+   * (le gel de `refreshVisible` désarmé) : l'ancre translatée sort de sa grille et se
+   * recale à chaque `pointermove` — `banc:coupe-zoom` DOIT rougir. */
+  sansGelGeste: false,
+  /** La SORTIE de loupe d'un morceau jugée sur la vue elle-même, comme l'entrée (le code
+   * d'avant la garde f64-a, mineur 1 : sans la bande d'un écran) : une loupe posée est
+   * rendue dès que sa boîte visible quitte la vue — l'oscillation au bord de la vue pose
+   * et rend à chaque passage, `banc:coupe-zoom` DOIT rougir. Lu par `refreshVisible`. */
+  sortieSurVisible: false,
+  /** Un « dedans » VIDE dans la fenêtre de la loupe est traité comme une région
+   * absente : le mesh se dessine SANS test — le parent entier là où le morceau n'a
+   * rien (`banc:coupe-zoom`, cas « vide », DOIT rougir). */
+  videCommeNul: false,
 }
 
 const VS = `#version 300 es
@@ -597,11 +623,71 @@ function glDe(r: Renderer): WebGL2RenderingContext | undefined {
 }
 
 /**
- * ENCADRE le mesh d'un morceau à région (à rappeler après CHAQUE pose : `encadrer`
- * retire l'ancien encadrement, et l'événement `removed` du mesh le nettoie).
+ * L'ANCRAGE D'UNE LOUPE, tel que le mesh d'un morceau le porte (`ancrageEcran`,
+ * main.ts) : le décalage `originShift` (px de DESSIN, repère du trait) que le
+ * tessellateur a soustrait aux sommets, et la FENÊTRE de clip (px de dessin, repère
+ * du trait NON décalé ; absente = aucun clip).
  */
-export function encadrerRegion(mesh: Container, region: RegionTrait): void {
-  const { avant, apres } = marqueurs(mesh, region, false)
+export interface AncrageRegion {
+  dx: number
+  dy: number
+  fenetre?: readonly [number, number, number, number]
+}
+
+/**
+ * LA RÉGION DANS LE REPÈRE D'UN MESH DE LOUPE (zoom profond, sous-tranche f64-a). Sous
+ * loupe, les sommets du mesh sont `points − (dx, dy)` : le contour doit l'être aussi,
+ * sans quoi l'éventail du stencil tombe à `(dx, dy)` px de dessin de l'encre — et à
+ * ×10⁶, ses sommets, à des centaines de px de dessin de l'ancre, vaudraient des
+ * centaines de millions de px en coordonnées GPU f32 : un bord à des dizaines de px de
+ * son contour (cas 7 de `banc:coupe-exacte`). Chaque maillon est donc translaté EN f64
+ * puis DÉCOUPÉ par la fenêtre de la loupe (`regionRecalee`, le producteur de l'export
+ * B59 : Sutherland-Hodgman, parité conservée pour tout point de la fenêtre), et écrit en
+ * f32 avec des nombres de la taille de la fenêtre.
+ *  - un maillon « dedans » VIDE dans la fenêtre : rien du morceau ne s'y voit → `'vide'` ;
+ *  - un maillon « dehors » vide : il garde toute la fenêtre → retiré de la chaîne ;
+ *  - plus aucun maillon : `null`, le mesh se dessine sans test.
+ */
+export function regionAncree(region: RegionTrait, a: AncrageRegion): RegionTrait | null | 'vide' {
+  const f = a.fenetre === undefined ? undefined : ([a.fenetre[0] - a.dx, a.fenetre[1] - a.dy, a.fenetre[2] - a.dx, a.fenetre[3] - a.dy] as const)
+  const garde: { poly: Float32Array; dedans: boolean }[] = []
+  for (let m: RegionTrait | undefined = region; m !== undefined; m = m.suite) {
+    const r = regionRecalee({ poly: m.poly, dedans: m.dedans }, a.dx, a.dy, f)
+    if (r.poly.length < 6) {
+      if (m.dedans) return 'vide'
+      continue
+    }
+    garde.push({ poly: Float32Array.from(r.poly), dedans: m.dedans })
+  }
+  let suite: RegionTrait | undefined
+  for (let i = garde.length - 1; i >= 0; i--) suite = suite === undefined ? garde[i]! : { ...garde[i]!, suite }
+  return suite ?? null
+}
+
+/**
+ * ENCADRE le mesh d'un morceau à région (à rappeler après CHAQUE pose : `encadrer`
+ * retire l'ancien encadrement, et l'événement `removed` du mesh le nettoie). `ancrage`
+ * : celui de sa LOUPE, s'il en porte une (`regionAncree`) ; `null` hors loupe, la
+ * région du document telle quelle (au bit). Rend `false` quand le morceau n'a RIEN de
+ * visible dans la fenêtre de sa loupe : l'appelant ne le dessine pas.
+ */
+export function encadrerRegion(mesh: Container, region: RegionTrait, ancrage: AncrageRegion | null = null): boolean {
+  let r: RegionTrait | null | 'vide' = region
+  if (ancrage !== null && !sabotageRegions.sansRecalageLoupe) {
+    r = regionAncree(region, ancrage)
+    sondeRegions.recalesLoupe++
+    if (r === 'vide' && sabotageRegions.videCommeNul) r = null
+  }
+  if (r === 'vide') {
+    desencadrer(mesh)
+    sondeRegions.videsLoupe++
+    return false
+  }
+  if (r === null) {
+    desencadrer(mesh)
+    return true
+  }
+  const { avant, apres } = marqueurs(mesh, r, false)
   encadrer(mesh, avant, apres)
   /**
    * LES MARQUEURS AU zIndex MÊME DU MESH (tranche 2, la recoupe). Tous les morceaux
@@ -615,6 +701,7 @@ export function encadrerRegion(mesh: Container, region: RegionTrait): void {
    */
   avant.zIndex = mesh.zIndex
   apres.zIndex = mesh.zIndex
+  return true
 }
 
 /**

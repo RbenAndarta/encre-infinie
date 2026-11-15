@@ -736,8 +736,10 @@ export function recalerPresDuCadre(t: TraitVectoriel, w: number, h: number, eten
  * est remplacé par un chemin le long du bord, qui ne tourne autour d'aucun point de
  * l'intérieur) : l'intérieur comme le complément restent justes là où l'on voit.
  * Un contour entièrement dehors rend un maillon VIDE (`emettreRegion` le lit).
+ * Second client : l'éventail du stencil d'un morceau sous LOUPE (`regionAncree`,
+ * coupe-exacte.ts) — la même translation, la même fenêtre (n°66).
  */
-function regionRecalee(m: RegionVectorielle, x0: number, y0: number, f: readonly [number, number, number, number] | undefined): RegionVectorielle {
+export function regionRecalee(m: RegionVectorielle, x0: number, y0: number, f: readonly [number, number, number, number] | undefined): RegionVectorielle {
   const src = m.poly
   let xs: number[] = []
   let ys: number[] = []
