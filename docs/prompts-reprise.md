@@ -1,5 +1,19 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-15 (~08:15) — FOCUS V1, régime économe : pointe vague10-theme = 83f7dad ; 4180 = 83f7dad ; dossier renommé « Encre infinie »
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
+>
+> **Depuis le bandeau du 09/11 05:00** : barre Sélection à deux étages (ac60850), barre Transformation à deux étages + Accrochage (42a793b), Galerie plein écran (29321f3), A103 et A105 clos, A106 ouvert (banc) ; dossier du projet renommé `Encre infinie` (10c51ee, efd1877 : chemins en dur corrigés ; le dossier voisin de l'analyse native EP a été SUPPRIMÉ par Reda, ee9db05) ; **Texte — création immédiate (3fb282b)** : boîte au centre, mot « Texte » présélectionné, état « vierge » qui ne pose jamais rien, A25 clos, touche morte AZERTY ; **écran « Guides de dessin » (83f7dad)** : mode d'édition, Annuler rend l'état d'entrée, rien n'agit sur ce que l'écran cache. Chacune : garde en 2 passes, bancs dans le message de commit.
+>
+> **AUCUN agent en vol.** Les worktrees `v1-texte` et `v1-guides` sont retirés (diffs intégrés). Les 8 anciens worktrees d'agents sont toujours là.
+>
+> **Décisions du lead (15/11)** : `T` reste le Stylo technique (pas de lettre pour le Texte) ; boîte vierge déplaçable au clic (plainte C.3) ; « Modifier le guide » allume un guide éteint (comme Procreate) ; le menu Options reste translucide (style commun) ; collage et dépôt refusés sous l'écran Guides.
+>
+> **Reste V1** : A55/A77 à mesurer en vrai Chrome ; passage de CHAQUE outil en vrai Chrome (critère de propreté, `docs/atelier/inventaire-v1.md` § 6 bis), console propre, aucun bouton mort — dont, pour ces deux tranches : le « ê » réellement composé dans la boîte de texte, la boîte vierge déplacée en zoom profond et sous rotation, l'écran Guides en vue dense / legacy / iPad (Safari ≥ 15.4 pour `:has`) ; dossier de gate des 10 minutes de Reda (arbitrages, limite A39, A70, mineurs). Dettes d'interface nommées : barre compagnon et feuille Style du Texte, ⌘V/⌘A dans la boîte, suppression d'un point de fuite au-dessus du nœud. Constats de banc ouverts : A106, A107 (zigzag de banc:texte), A108 (P5 de banc:api), qs-modif, primitives.
+>
+> **Ressenti de Reda attendu** sur 4180 (build figé, autre origine = toile vide) : les deux barres, la Galerie, le Texte, l'écran Guides. Le build vit dans un scratchpad de session : à rebâtir après un redémarrage (`git archive HEAD` → `vite build` → `python3 -m http.server 4180`).
+
 > # ⚑ 2026-11-09 (~05:00) — FOCUS V1, régime économe : pointe vague10-theme = 325c871 ; 4180 = 325c871
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 09/11 05:00 en tête de `docs/prompts-reprise.md` — focus V1, régime économe. »
