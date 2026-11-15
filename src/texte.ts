@@ -2,7 +2,7 @@ import { auBoutonUi, poserLectures, poserValeur } from './panneau-ui'
 import { Graphics } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
-import { onPopoverChange, togglePopover } from './tools'
+import { onPopoverChange, popoverActif, togglePopover } from './tools'
 import { estRefus, lirePolice, type Police } from './police'
 import { estBoutGomme } from './types'
 import { estFichierBrosses } from './encrebrosse'
@@ -182,7 +182,26 @@ interface Composition {
    * crénages du bloc d'un cran, en silence.
    */
   crenages: Map<number, number>
+  /**
+   * LE MOT D'ACCUEIL EST SÉLECTIONNÉ (création immédiate, UI § 5.1) — la boîte
+   * née de « Ajouter du texte » porte « Texte » en entier sélectionné, comme
+   * Procreate : la première frappe le REMPLACE, Retour arrière le vide, un
+   * déplacement du curseur le désélectionne (il reste alors du vrai texte).
+   *
+   * ÉTAT TRANSITOIRE PORTÉ PAR LA COMPOSITION, donc mort avec elle (leçon
+   * n°49) : `fermerComposition` est sa seule sortie commune, et rien hors de
+   * ce module ne le lit. Tant qu'il est vrai, la boîte n'a RIEN à poser
+   * (`poserLeBloc`), un posé hors d'elle la DÉPLACE au lieu de la poser
+   * (`texteSaisir`, plainte C.3 : « on ne peut pas choisir où »), et Échap la
+   * retire avec le panneau (`surTouche`).
+   */
+  vierge: boolean
 }
+
+/** Le mot d'accueil d'une boîte créée d'emblée (handbook : « Text »). */
+const MOT_ACCUEIL = 'Texte'
+/** Le voile de sélection du mot d'accueil — la teinte du cadre, par l'alpha. */
+const VOILE_ACCUEIL = 0.28
 
 let composition: Composition | null = null
 
@@ -203,6 +222,9 @@ let cligneTimer: ReturnType<typeof setInterval> | null = null
  * geste de `rowdrag.ts`, leçon n°71). */
 let geste: { pid: number; fin: () => void } | null = null
 let prise: 'boite' | 'gauche' | 'droite' | null = null
+/** Le centre de la vue dans le nœud de la caméra (A53), fourni par l'hôte à
+ * `installTexte` — le lieu des boîtes créées d'emblée. */
+let centreDeVue: (() => { x: number; y: number; nd: number; zoom: number }) | null = null
 
 export interface TexteHote {
   gesteActif(): boolean
@@ -621,6 +643,14 @@ interface Mise {
   caretLigne: Int32Array
   /** Le texte tel qu'il a été COMPOSÉ (majuscules appliquées). */
   rendu: string
+  /**
+   * LA PLUS GRANDE AVANCE CUMULÉE QU'A VUE LE REPLI, espaces de fin COMPRIS
+   * (px de dessin). `lignes[].largeur` les retire (pour l'alignement) ; le
+   * repli glouton, lui, les compte dans `x`. Une colonne qui doit tenir une
+   * ligne sans la replier se mesure donc ICI — le même accumulateur, dans le
+   * même ordre de sommation que le test `x + w > largeur` (garde, A25).
+   */
+  avanceMax: number
 }
 
 const MISE_VIDE: Mise = {
@@ -631,6 +661,7 @@ const MISE_VIDE: Mise = {
   caretX: new Float64Array(1),
   caretLigne: new Int32Array(1),
   rendu: '',
+  avanceMax: 0,
 }
 
 /**
@@ -701,6 +732,7 @@ function composer(texte: string, largeur: number, p: Police | null): Mise {
   let i = 0
   let curDebut = 0
   let x = 0
+  let xMax = 0
   let dernierEspace = -1
   while (i < n) {
     if (gids[i] === -1) {
@@ -731,11 +763,13 @@ function composer(texte: string, largeur: number, p: Police | null): Mise {
       curDebut = i
       debuts.push(curDebut)
       x = w
+      if (x > xMax) xMax = x
       i++
       continue
     }
     if (rendu.charCodeAt(i) === 32) dernierEspace = i
     x += w
+    if (x > xMax) xMax = x
     i++
   }
   fins.push(n)
@@ -793,6 +827,7 @@ function composer(texte: string, largeur: number, p: Police | null): Mise {
     caretX,
     caretLigne,
     rendu,
+    avanceMax: xMax,
   }
 }
 
@@ -889,6 +924,7 @@ function traitsDuBloc(): TraitTexte[] {
 let memo: {
   texte: string
   caret: number
+  vierge: boolean
   cligne: boolean
   bx: number
   by: number
@@ -979,6 +1015,13 @@ export const texteStats = {
    * prochain banc chercher un bug là où il y a une règle.
    */
   repereEncre: null as number | null,
+  /**
+   * NOMBRE DE LIGNES du dernier bloc POSÉ, écrit par `poserLeBloc` sur la mise
+   * en page même qu'il pose (leçon n°46). Seule preuve possible d'une ligne
+   * VIDE en trop (« BOJA␣ » replié sur son espace) : une ligne d'espaces ne
+   * pose aucun trait, le document ne la voit pas.
+   */
+  lignesPosees: null as number | null,
 }
 
 export function texteOverlay(): Graphics {
@@ -1115,6 +1158,7 @@ export function dessinerTexte(cam: Camera): void {
     m !== null &&
     m.texte === c.texte &&
     m.caret === c.caret &&
+    m.vierge === c.vierge &&
     m.cligne === caretVisible &&
     m.bx === c.bx &&
     m.by === c.by &&
@@ -1167,6 +1211,27 @@ export function dessinerTexte(cam: Camera): void {
   const w = cam.viewW
   const h = cam.viewH
   const LARGEUR_MAX = 2 * Math.hypot(w, h)
+
+  // ——— LE MOT D'ACCUEIL SÉLECTIONNÉ : un voile par ligne, SOUS les glyphes.
+  // Mêmes bornes verticales que le curseur (`ligneBase + l · hL`, hauteur hL),
+  // en px de dessin comme toute la mise en page (leçon n°50). Un voile hors de
+  // la garde n'est pas tracé : c'est un indicateur, pas de l'encre.
+  if (c.vierge && p !== null) {
+    const hL = (p.ascender - p.descender + p.lineGap) * s * etat.interligne
+    for (let l = 0; l < mise.lignes.length; l++) {
+      const li = mise.lignes[l]!
+      if (li.largeur <= 0) continue
+      const y1 = etat.ligneBase + l * hL
+      const y2 = y1 + hL
+      const x2 = li.x0 + li.largeur
+      const q = [px(li.x0, y1), py(li.x0, y1), px(x2, y1), py(x2, y1), px(x2, y2), py(x2, y2), px(li.x0, y2), py(li.x0, y2)]
+      if (!tousTracables(q, 4)) continue
+      gfx.moveTo(q[0]!, q[1]!)
+      for (let i = 1; i < 4; i++) gfx.lineTo(q[i * 2]!, q[i * 2 + 1]!)
+      gfx.closePath()
+      gfx.fill({ color: XBOITE, alpha: VOILE_ACCUEIL })
+    }
+  }
 
   // ——— LE TEXTE, en contour, dans la couleur active ———
   if (p !== null && mise.poses.length > 0) {
@@ -1311,8 +1376,8 @@ export function dessinerTexte(cam: Camera): void {
       .stroke({ color: 0xffffff, width: 1.5 })
   }
 
-  // ——— LE CURSEUR ———
-  if (caretVisible && p !== null) {
+  // ——— LE CURSEUR ——— (aucun sur un mot sélectionné : c'est le voile qui le dit)
+  if (caretVisible && p !== null && !c.vierge) {
     const i = Math.min(c.caret, mise.caretX.length - 1)
     const cxD = mise.caretX[i] ?? 0
     const l = mise.caretLigne[i] ?? 0
@@ -1330,6 +1395,7 @@ export function dessinerTexte(cam: Camera): void {
   memo = {
     texte: c.texte,
     caret: c.caret,
+    vierge: c.vierge,
     cligne: caretVisible,
     bx: c.bx,
     by: c.by,
@@ -1396,7 +1462,8 @@ function arme(): boolean {
  *   • AUCUNE composition, mode armé → la boîte s'ouvre LÀ OÙ LE POSÉ TOMBE ;
  *   • sur un nœud latéral → redimensionnement de la boîte ;
  *   • dans la boîte → déplacement, et un posé SANS glissement place le curseur ;
- *   • hors de la boîte → le bloc est POSÉ (le geste de validation du handbook).
+ *   • hors de la boîte → le bloc est POSÉ (le geste de validation du handbook) ;
+ *     une boîte VIERGE, elle, vient là où le posé tombe (panneau ouvert).
  */
 export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
   /**
@@ -1464,6 +1531,23 @@ export function texteSaisir(e: PointerEvent, cam: Camera): boolean {
       return true
     }
   }
+  /**
+   * HORS D'UNE BOÎTE VIERGE : elle VIENT LÀ (C.3 — « on ne peut pas choisir
+   * où »). Le mot d'accueil n'a rien à poser ; ce posé-là choisit le lieu, avec
+   * l'ancre du posé sur le canevas, et la boîte reste vierge. La fermeture
+   * passe par la porte unique, puis la même ouverture que le mode armé.
+   *
+   * SEULEMENT PANNEAU OUVERT (`arme()`) : un changement d'outil ou un autre
+   * panneau referme `#texte` — le clic suivant ne doit pas promener la boîte
+   * sous le pinceau. Il tombe alors à `poserLeBloc`, qui retire la boîte
+   * vierge sans rien poser et le dit.
+   */
+  if (c.vierge && arme()) {
+    fermerComposition()
+    cam.ecranVersNoeud(e.clientX, e.clientY, cam.node)
+    ouvrirTexte({ x: cam.ptX, y: cam.ptY }, 'ligne-de-base', cam.node, cam.vueZoom, true)
+    return true
+  }
   // Hors de la boîte : on POSE. Le clic est CONSOMMÉ — sans ça, le même geste
   // validerait le texte ET commencerait un trait, ce que personne n'a demandé.
   poserLeBloc()
@@ -1511,16 +1595,20 @@ function demarrer(e: PointerEvent, quoi: 'boite' | 'gauche' | 'droite', cam: Cam
     memo = null
     hote?.repeindre()
   }
-  const fin = (): void => {
+  /** `relache` : vrai SEULEMENT sur un `pointerup` — un `pointercancel`, une
+   * perte de focus (⌘Tab) ou une sortie de secours ne sont pas un clic, et ne
+   * placent pas le curseur (sinon le mot d'accueil se désélectionnait, et
+   * Échap posait « Texte » : garde de la création immédiate). */
+  const fin = (relache = false): void => {
     window.removeEventListener('pointermove', bouger)
     window.removeEventListener('pointerup', relacher)
     window.removeEventListener('pointercancel', relacher)
-    window.removeEventListener('blur', fin)
+    window.removeEventListener('blur', auBlur)
     if (prise !== null) {
       // Un posé SANS glissement dans la boîte place le CURSEUR (le geste
       // qu'attend n'importe quel champ de saisie). Le seuil de 3 px est celui
       // qui sépare déjà un clic d'un déplacement partout ailleurs.
-      if (!bouge && quoi === 'boite' && composition !== null) placerCaret(x0, y0, cam)
+      if (relache && !bouge && quoi === 'boite' && composition !== null) placerCaret(x0, y0, cam)
       prise = null
       majPanneau()
     }
@@ -1528,13 +1616,14 @@ function demarrer(e: PointerEvent, quoi: 'boite' | 'gauche' | 'droite', cam: Cam
   }
   const relacher = (ev: PointerEvent): void => {
     if (ev.pointerId !== pid) return
-    fin()
+    fin(ev.type === 'pointerup')
   }
-  geste = { pid, fin }
+  const auBlur = (): void => fin()
+  geste = { pid, fin: () => fin() }
   window.addEventListener('pointermove', bouger)
   window.addEventListener('pointerup', relacher)
   window.addEventListener('pointercancel', relacher)
-  window.addEventListener('blur', fin)
+  window.addEventListener('blur', auBlur)
 }
 
 /** Place le curseur au plus près du point d'écran donné. */
@@ -1604,6 +1693,10 @@ function toucheDuControle(e: KeyboardEvent): boolean {
  * éteint pile au moment où l'on tape donnerait l'impression que la touche n'est
  * pas passée. */
 function reveillerCaret(): void {
+  // Toute frappe et tout mouvement du curseur passent ici : le mot d'accueil
+  // n'est plus sélectionné (déjà remplacé par `inserer`/`effacer`, ou gardé
+  // comme du texte ordinaire après une flèche ou un clic dans la boîte).
+  if (composition !== null) composition.vierge = false
   caretVisible = true
   if (cligneTimer !== null) {
     clearInterval(cligneTimer)
@@ -1653,9 +1746,18 @@ function decalerCrenages(depuis: number, delta: number): void {
   c.crenages = neuf
 }
 
+/** Le mot d'accueil sélectionné s'efface devant la première frappe. */
+function viderAccueil(c: Composition): void {
+  c.texte = ''
+  c.caret = 0
+  c.crenages.clear()
+  c.vierge = false
+}
+
 function inserer(s: string): void {
   const c = composition
   if (c === null) return
+  if (c.vierge) viderAccueil(c)
   if (c.texte.length + s.length > TEXTE_MAX) {
     hote?.toast(`Bloc limité à ${TEXTE_MAX} caractères`)
     return
@@ -1669,6 +1771,11 @@ function inserer(s: string): void {
 function effacer(avant: boolean): void {
   const c = composition
   if (c === null) return
+  if (c.vierge) {
+    viderAccueil(c)
+    reveillerCaret()
+    return
+  }
   if (avant) {
     if (c.caret === 0) return
     c.texte = c.texte.slice(0, c.caret - 1) + c.texte.slice(c.caret)
@@ -1748,6 +1855,19 @@ function surTouche(e: KeyboardEvent): void {
   // un curseur `#tx-taille` focalisé ne la laisse pas filer à main.ts, qui
   // fermerait le panneau PENDANT que la composition survit.
   if (dansUnChampEtroit(e) || toucheDuControle(e)) return
+  /**
+   * LA TOUCHE MORTE NE SORT PAS DU BLOC (garde ; Reda tape en AZERTY). « ^ » et
+   * « ¨ » émettent `key: 'Dead'` sur la POSITION `BracketLeft` : laissée filer,
+   * elle atteignait `sensCrochet` (main.ts, en bulle) et la brosse perdait 5 %
+   * à chaque « Être ». Arrêtée ICI, en capture, avant tous les autres ; SANS
+   * `preventDefault`, pour ne pas casser la composition du système — la frappe
+   * suivante arrive avec la lettre composée (« ê »), insérée plus bas. Même
+   * règle pour `Process` (IME), qui ne porte aucun caractère non plus.
+   */
+  if (e.key === 'Dead' || e.key === 'Process') {
+    e.stopImmediatePropagation()
+    return
+  }
   const cmd = e.metaKey || e.ctrlKey
   const consommer = (): void => {
     e.preventDefault()
@@ -1755,6 +1875,17 @@ function surTouche(e: KeyboardEvent): void {
   }
   if (e.key === 'Escape') {
     consommer()
+    /**
+     * UNE BOÎTE VIERGE, C'EST « JE ME SUIS TROMPÉ » : rien n'a été tapé, Échap
+     * la retire ET referme le panneau — l'outil Texte se quitte en une touche,
+     * comme il s'est ouvert en un appui (règle UX de Reda). Rien n'est posé,
+     * rien n'est écrit dans l'historique.
+     */
+    if (composition.vierge) {
+      fermerComposition()
+      if (elPanneau?.classList.contains('ouvert') === true) togglePopover('texte')
+      return
+    }
     // Le plan (§6, tableau des états) tranche : Échap VALIDE et sort. Un bloc
     // vide ne pose rien — il n'y aurait pas de trait à retirer d'un ⌘Z.
     poserLeBloc()
@@ -1789,7 +1920,10 @@ function surTouche(e: KeyboardEvent): void {
       return
     case 'ArrowLeft':
       consommer()
-      if (composition.caret > 0) composition.caret--
+      // Sur le mot sélectionné, ← replie la sélection à son DÉBUT (l'usage de
+      // tout champ) ; → n'a rien à faire, le curseur y est déjà au bout.
+      if (composition.vierge) composition.caret = 0
+      else if (composition.caret > 0) composition.caret--
       reveillerCaret()
       return
     case 'ArrowRight':
@@ -1911,6 +2045,10 @@ export function ouvrirTexte(
   ancre: AncreTexte = 'centre',
   nd = 0,
   zoomNoeud: number | null = null,
+  /** Vrai = la boîte naît avec le mot d'accueil sélectionné (création
+   * immédiate) ; le défaut garde la boîte VIDE du posé armé, de la façade et
+   * du banc. */
+  vierge = false,
 ): void {
   if (composition !== null) return
   if (hote !== null && hote.gesteActif()) {
@@ -1939,8 +2077,9 @@ export function ouvrirTexte(
       ? etat.taille / 2
       : (p === null ? etat.taille * ASCENT_REPLI : (p.ascender * etat.taille) / p.upem) + etat.ligneBase
   composition = {
-    texte: '',
-    caret: 0,
+    texte: vierge ? MOT_ACCUEIL : '',
+    caret: vierge ? MOT_ACCUEIL.length : 0,
+    vierge,
     bx: centre.x - (ancre === 'centre' ? largeurEcran / 2 / zoom : 0),
     by: centre.y - hautDessin / zoom,
     bl: largeurEcran / zoom,
@@ -1971,6 +2110,13 @@ export function poserLeBloc(): void {
     fermerComposition()
     return
   }
+  // Le mot d'accueil n'a pas été tapé : il ne se pose pas — mais le DIRE, sinon
+  // « Terminé » sur une boîte qui affichait « Texte » ressemblerait à une panne.
+  if (c.vierge) {
+    fermerComposition()
+    hote?.toast('Aucun texte tapé — rien n’est posé')
+    return
+  }
   if (!policesPretes || policeCourante() === null) {
     hote?.toast('Les polices ne sont pas encore chargées')
     return
@@ -1993,6 +2139,7 @@ export function poserLeBloc(): void {
   // L'hôte a REFUSÉ (calque verrouillé, invisible…) : il l'a dit, et la
   // composition reste ouverte — sinon le texte disparaîtrait sans avoir été posé.
   if (n < 0) return
+  texteStats.lignesPosees = mise.lignes.length
   // CE QUI N'A PAS ÉTÉ POSÉ se dit AVEC ce qui l'a été : un bloc où il manque
   // la moitié des signes ne doit pas sortir sous un message de succès nu.
   const manquant = ennuis(mise)
@@ -2014,6 +2161,16 @@ export function annulerTexte(): void {
   hote?.toast('Texte annulé')
 }
 
+/** Retire la composition courante SANS la fermer (ni minuteur, ni overlay,
+ * ni panneau touchés) et la rend — la boîte vierge que `poserTexteApi` remet
+ * si rien n'est posé. Une fonction et non une affectation : le contrôle de
+ * flux de l'appelant ne voit pas `composition` rétrécie à `null`. */
+function mettreDeCote(): Composition | null {
+  const c = composition
+  composition = null
+  return c
+}
+
 /** La nature d'un refus de pose, dans le vocabulaire de la façade — les trois
  * seuls codes que cette porte peut produire. */
 export type RefusTexte = 'entree-invalide' | 'verrou' | 'interne'
@@ -2028,16 +2185,34 @@ export type RefusTexte = 'entree-invalide' | 'verrou' | 'interne'
  * bord de la boîte. Une boîte serrée autour du texte rend le centre de la
  * colonne et le centre du texte à peu près confondus.
  *
- * 0,6 cadratin par caractère est la largeur moyenne d'une lettre latine — une
- * APPROXIMATION, et elle est là pour ça : la mise en page exacte appartient à
- * `composer`, et qui veut une colonne précise passe `largeur`. Le plafond de 60
- * caractères est la longueur de ligne au-delà de laquelle un texte cesse d'être
- * lisible : au-delà, le bloc se replie plutôt que de s'étirer.
+ * MESURÉE, PLUS ESTIMÉE (A25, atelier S1 : « BOJA » → « BOJ / A »). L'ancienne
+ * règle comptait 0,6 cadratin par caractère ; une capitale en fait davantage,
+ * et la dernière lettre d'un mot court passait à la ligne. La largeur est donc
+ * celle que `composer` voit en mettant le texte en page SANS repli (colonne
+ * infinie), avec les réglages que l'appel vient d'écrire dans `etat` — police,
+ * corps, approche : la même arithmétique que la pose.
+ *
+ * ⚠️ `avanceMax` ET NON `lignes[].largeur` (garde) : la largeur de ligne RETIRE
+ * les espaces de fin, le repli les COMPTE — « HELLO WORLD␣ » mesuré sans son
+ * espace se repliait en « HELLO / WORLD », « BOJA␣ » gagnait une ligne vide.
+ * La mesure lit le même accumulateur que le test de repli : la pose voit
+ * exactement la colonne mesurée.
+ *
+ * UNITÉS (leçon n°50) : la mise en page parle en px de DESSIN au corps
+ * `etat.taille`, qui vaut `tailleMonde × zoom` ; `/ zoom` rend du MONDE. La
+ * pose recomposera à `bl × zoomBase`, soit la mesure à un ulp près — d'où la
+ * marge relative de 10⁻⁶ (0,0002 px sur un mot de 200 px), sans laquelle cet
+ * ulp suffirait à renvoyer la dernière lettre à la ligne.
+ *
+ * Le plafond de 36 cadratins (~60 signes) est la longueur de ligne au-delà de
+ * laquelle un texte cesse d'être lisible : au-delà, le bloc se replie plutôt
+ * que de s'étirer. Un plafond, pas une estimation de la largeur.
  */
-function largeurParDefaut(texte: string, tailleMonde: number): number {
-  let pire = 0
-  for (const ligne of texte.split('\n')) if (ligne.length > pire) pire = ligne.length
-  return Math.max(1, Math.min(pire, 60)) * 0.6 * tailleMonde
+const PLAFOND_LIGNE_EM = 36
+function largeurParDefaut(texte: string, zoom: number): number {
+  const mise = composer(texte, Infinity, policeCourante())
+  const dessin = Math.min(Math.max(mise.avanceMax, 1), PLAFOND_LIGNE_EM * etat.taille)
+  return (dessin * (1 + 1e-6)) / zoom
 }
 
 /**
@@ -2075,7 +2250,7 @@ export function poserTexteApi(o: {
   /** Corps, en unités MONDE. */
   tailleMonde: number
   /** Largeur utile du bloc, en unités MONDE — c'est elle qui décide du retour à
-   * la ligne. Absente, elle est DÉRIVÉE du corps et de la longueur du texte
+   * la ligne. Absente, elle est MESURÉE sur la ligne la plus longue du texte
    * (voir `largeurParDefaut`). */
   largeurMonde?: number
   alignement?: Alignement
@@ -2094,8 +2269,22 @@ export function poserTexteApi(o: {
   // `texteActif()` et non `composition !== null` : le second RÉTRÉCIRAIT le
   // type de `composition` à `null` pour tout le reste de la fonction, et le
   // test qui suit l'ouverture ne compilerait plus.
-  if (texteActif()) return refus('verrou', 'une saisie de texte est déjà ouverte — posez-la ou annulez-la d’abord')
+  /**
+   * UNE BOÎTE VIERGE NE BLOQUE PAS LA FAÇADE (garde) : elle ne contient rien de
+   * l'usager (le mot d'accueil n'a pas été tapé). Elle est MISE DE CÔTÉ une fois
+   * l'entrée validée, et ne disparaît que si l'appel POSE ; tout refus (calque
+   * verrouillé ou masqué, aucun contour, exception) la remet telle quelle —
+   * « refus ⇒ rien n'a changé » (garde, passe 2). Une boîte TAPÉE refuse comme
+   * avant — l'API n'efface jamais une frappe.
+   */
+  if (texteActif() && composition?.vierge !== true) {
+    return refus('verrou', 'une saisie de texte est déjà ouverte — posez-la ou annulez-la d’abord')
+  }
   if (hote !== null && hote.gesteActif()) return refus('verrou', 'terminez le geste avant de poser du texte')
+  // Le geste de BOÎTE (poignée tenue, boîte glissée) est propre à ce module et
+  // inconnu de `hote.gesteActif()` : la boîte vierge ne disparaît pas sous le
+  // doigt (garde, passe 2).
+  if (geste !== null) return refus('verrou', 'terminez le geste sur la boîte de texte avant de poser du texte')
   if (!policesPretes) return refus('interne', 'les polices ne sont pas encore chargées')
   if (o.texte.trim() === '') return refus('entree-invalide', 'texte vide')
   if (o.texte.length > TEXTE_MAX) {
@@ -2121,6 +2310,15 @@ export function poserTexteApi(o: {
       `corps de ${Math.round(px * 100) / 100} px de dessin, hors des bornes du texte [${TEXTE_BORNES.taille.min}, ${TEXTE_BORNES.taille.max}]` +
       ` — le corps demandé est converti au zoom courant (×${Math.round(zoom * 1e6) / 1e6}) ; changez la taille, ou zoomez`)
   }
+  /**
+   * LA BOÎTE VIERGE EST MISE DE CÔTÉ, PAS FERMÉE (vierge seulement : une boîte
+   * tapée est refusée en tête). `ouvrirTexte` exige `composition === null` ; la
+   * boîte garde son objet intact et revient au `finally` si rien n'a été posé.
+   * Son minuteur de clignotement est repris par celui de l'appel (`ouvrirTexte`
+   * le remplace, `fermerComposition` l'arrête) et recréé au retour.
+   */
+  const accueil = mettreDeCote()
+  let pose = false
   const avant: EtatTexte = { ...etat }
   try {
     /**
@@ -2187,7 +2385,7 @@ export function poserTexteApi(o: {
      * `centre.y − etat.taille/2/zoom`, et comme `etat.taille` vaut
      * `tailleMonde × zoom`, le zoom s'annule.
      */
-    const largeurMonde = o.largeurMonde ?? largeurParDefaut(o.texte, o.tailleMonde)
+    const largeurMonde = o.largeurMonde ?? largeurParDefaut(o.texte, composition.zoomBase)
     composition.bx = o.centre.x - largeurMonde / 2
     composition.bl = largeurMonde
     composition.texte = o.texte
@@ -2209,6 +2407,7 @@ export function poserTexteApi(o: {
     }
     // `null` et non un code de repli : un succès n'a pas de nature de refus,
     // et en inventer une la ferait lire un jour comme un verdict.
+    pose = true
     return { ok: true, raison: null, code: null }
   } finally {
     /**
@@ -2229,6 +2428,15 @@ export function poserTexteApi(o: {
      * ordinaires, `texteActif()` est déjà faux ici.
      */
     if (texteActif()) annulerTexte()
+    // RIEN N'A ÉTÉ POSÉ : la boîte vierge revient telle qu'elle était (même
+    // objet, même lieu, même nœud) avec son clignotement. Posé : elle est
+    // partie avec la composition de l'appel, en silence.
+    if (!pose && accueil !== null) {
+      composition = accueil
+      caretVisible = true
+      if (cligneTimer !== null) clearInterval(cligneTimer)
+      cligneTimer = setInterval(battre, CLIGNE_MS)
+    }
     /**
      * ⚠️ PAS DE `hote.enregistrer()` ICI, et c'est le pendant des écritures
      * directes ci-dessus : `etat` est revenu à l'identique, donc il n'y a RIEN
@@ -2242,27 +2450,46 @@ export function poserTexteApi(o: {
 }
 
 /**
- * LA PORTE DU TEXTE — poser si une composition vit, ARMER sinon. Le bouton T de
+ * LA PORTE DU TEXTE — poser si une composition vit, CRÉER sinon. Le bouton T de
  * la barre jusqu'à la TB, « Ajouter du texte » d'Actions › Ajouter depuis.
  *
- * ⚠️ IL N'OUVRE PLUS DE BLOC À LUI SEUL (C.3) : deux taps sur T posaient un
- * bloc au milieu de l'espace de travail, et c'est très exactement la plainte
- * (« il le pose automatiquement au milieu, on ne peut pas choisir où »). Il
- * ouvre le PANNEAU, ce qui arme le mode ; le lieu, c'est le posé sur le canevas
- * qui le donne. Un second tap referme le panneau et désarme — la sortie que
- * `togglePopover` porte déjà, et le contrat que T7 vient d'établir sur les six
- * boutons d'outil (leçon n°155).
- *
- * Le paramètre `centre` n'a plus d'emploi ici et disparaît : le garder ferait
- * croire qu'un lieu se décide au bouton.
+ * CRÉATION IMMÉDIATE (UI § 5.1, arbitrage 3 : « les deux ») : le panneau
+ * s'ouvre ET une boîte naît au centre de la vue, mot d'accueil sélectionné —
+ * plus d'écran d'explication ni de clic préalable. La plainte C.3 (« il le pose
+ * automatiquement au milieu, on ne peut pas choisir où ») reste fermée par
+ * l'état `vierge` : une boîte vierge ne pose RIEN (deux appuis ne laissent
+ * aucun trait, le second la RECENTRE), et le premier posé sur le canevas hors
+ * d'elle la DÉPLACE là.
+ * Le posé armé sans boîte (panneau ouvert, bloc posé) ouvre toujours la sienne
+ * où il tombe.
  */
 export function basculerTexte(): void {
   if (composition !== null) {
-    poserLeBloc()
-    return
+    // Une boîte TAPÉE se pose ; une boîte VIERGE revient au centre de la vue
+    // (garde : la porte crée, elle ne retire pas) — fermée en silence par la
+    // porte unique, rouverte ci-dessous, aucun « Aucun texte tapé ».
+    if (!composition.vierge) {
+      poserLeBloc()
+      return
+    }
+    fermerComposition()
   }
-  togglePopover('texte')
-  if (panneauOuvert) hote?.toast('Touchez le canevas pour placer le texte · contours uniquement')
+  // Ouvrir, jamais refermer : la porte crée, Échap et « Terminé » sortent. La
+  // CLASSE fait foi (l'état visible, leçon n°83), pas le miroir.
+  if (elPanneau !== null && !elPanneau.classList.contains('ouvert')) togglePopover('texte')
+  ajouterAuCentre()
+}
+
+/** Une boîte vierge au centre de la vue (A53 : nœud et zoom LOCAL de la
+ * caméra), et l'annonce de ce qu'elle deviendra. Muet si `ouvrirTexte` refuse
+ * (geste en cours) : il a déjà dit pourquoi. */
+function ajouterAuCentre(): void {
+  if (centreDeVue === null) return
+  const v = centreDeVue()
+  ouvrirTexte({ x: v.x, y: v.y }, 'centre', v.nd, v.zoom, true)
+  if (composition !== null) {
+    hote?.toast('Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire)')
+  }
 }
 
 // ──────────────────────────────── les commandes ──────────────────────────────
@@ -2642,21 +2869,19 @@ export function installTexte(
     console.warn('[encre] Texte : coquille absente du DOM')
     return
   }
+  // Le lieu des boîtes créées d'emblée, dans le nœud de la caméra et à son zoom
+  // local (A53), comme le posé.
+  centreDeVue = centreVue
   // ACTIONS › AJOUTER › « Ajouter du texte » (TB) — la porte qu'était le
-  // bouton T de la barre, et la MÊME fonction : elle n'ouvre pas de bloc, elle
-  // arme (C.3, cf. `basculerTexte`). `auBoutonUi` : le posé ne monte pas aux
+  // bouton T de la barre, et la MÊME fonction : elle CRÉE la boîte au centre
+  // (§ 5.1, cf. `basculerTexte`). `auBoutonUi` : le posé ne monte pas aux
   // filets `window.pointer*` de main.ts (leçon n°70), le clavier passe.
   const act = bouton('act-texte')
   if (act === null) console.warn('[encre] Texte : « Ajouter du texte » absent du DOM')
   else auBoutonUi(act, basculerTexte)
-  // LA VOIE DE SECOURS, et elle reste : un canevas où l'on vient de dézoomer à
-  // 10⁻⁶ n'offre pas toujours un endroit qu'on veut viser. Elle ouvre au CENTRE
-  // DE LA VUE, et son infobulle le dit — c'est ce qui la distingue du posé.
-  // Dans le nœud de la caméra et à son zoom local (A53), comme le posé.
-  bouton('tx-ajouter')?.addEventListener('click', () => {
-    const c = centreVue()
-    ouvrirTexte({ x: c.x, y: c.y }, 'centre', c.nd, c.zoom)
-  })
+  // « + Ajouter du texte » du panneau armé : la même boîte vierge au CENTRE DE
+  // LA VUE — la voie qui ne demande pas de viser, après un bloc posé.
+  bouton('tx-ajouter')?.addEventListener('click', () => ajouterAuCentre())
   bouton('tx-termine')?.addEventListener('click', () => poserLeBloc())
   bouton('tx-annuler')?.addEventListener('click', () => annulerTexte())
   bouton('tx-reset')?.addEventListener('click', () => resetTexte())
@@ -2720,6 +2945,18 @@ export function installTexte(
     if (ouvert === panneauOuvert) return
     panneauOuvert = ouvert
     if (ouvert) void chargerEmbarquees()
+    /**
+     * LA BOÎTE VIERGE MEURT AVEC LE MODE QUAND RIEN NE PREND SA PLACE (garde).
+     * `#texte` se ferme sans qu'aucun panneau ne s'ouvre : c'est un CHANGEMENT
+     * D'OUTIL (`select` → `togglePopover(null)`) ou une fermeture générale — la
+     * boîte ne doit pas rester avaler le raccourci suivant. Il se ferme parce
+     * qu'un AUTRE panneau s'ouvre (Couleurs pour la teinte du texte, Calques
+     * pour sa cible, Actions pour « Ajouter du texte ») : on la garde, l'usager
+     * prépare son bloc. Un compagnon DÉTACHÉ ne compte pas (`horsFlottants`) :
+     * il reste ouvert à côté de tout, il ne « prend la place » de rien. Une
+     * boîte TAPÉE n'est jamais retirée ici (elle porte du texte de l'usager).
+     */
+    if (!ouvert && composition !== null && composition.vierge && !popoverActif(true)) fermerComposition()
     majPanneau()
   })
   majPanneau()
@@ -2751,6 +2988,8 @@ export function texteLecture(): {
     zoomBase: number
     /** Le nœud dont `bx`/`by`/`bl`/`zoomBase` portent les unités (A53). */
     nd: number
+    /** Le mot d'accueil est-il encore sélectionné (création immédiate) ? */
+    vierge: boolean
     crenages: Array<[number, number]>
     lignes: number
     /** Position et largeur de CHAQUE ligne, en px de dessin. Sans elles, un
@@ -2775,6 +3014,8 @@ export function texteLecture(): {
      * s'il ne l'a pas été — constat n°20, cf. `texteStats.repereEncre`. */
     repereEncre: number | null
   }
+  /** Lignes du dernier bloc posé (`texteStats.lignesPosees`), `null` avant le premier. */
+  lignesPosees: number | null
 } {
   const c = composition
   const mise = c === null ? MISE_VIDE : miseCourante()
@@ -2812,6 +3053,7 @@ export function texteLecture(): {
             bl: c.bl,
             zoomBase: c.zoomBase,
             nd: c.nd,
+            vierge: c.vierge,
             crenages: [...c.crenages],
             lignes: mise.lignes.length,
             lignesPos: mise.lignes.map((l) => ({
@@ -2833,6 +3075,7 @@ export function texteLecture(): {
       contours: texteStats.contours,
       repereEncre: texteStats.repereEncre,
     },
+    lignesPosees: texteStats.lignesPosees,
   }
 }
 

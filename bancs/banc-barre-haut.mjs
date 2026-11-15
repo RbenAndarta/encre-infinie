@@ -182,9 +182,12 @@ await jouer('BANC BARRE DU HAUT (TB) — barre de Procreate, Texte et Guides dan
         await page.click('#act-texte')
         await attendre(page, 200)
       }
-      const tx = await page.evaluate(() => ({ ...(({ arme, panneauOuvert, actif }) => ({ arme, panneauOuvert, actif }))(window.__encre.texte()), actions: document.getElementById('actions').classList.contains('ouvert'), texteOuvert: document.getElementById('texte').classList.contains('ouvert') }))
-      j.cas(`${T} · 4c · « Ajouter du texte » arme l’outil Texte (panneau ouvert, posé armé, Actions refermé)`,
-        'arme · panneau · Actions fermé · aucun bloc', tx, tx.arme && tx.texteOuvert && !tx.actions && !tx.actif)
+      // CRÉATION IMMÉDIATE (§ 5.1) : la porte ouvre le panneau ET une boîte vierge
+      // (« Texte » sélectionné) — elle n'arme plus seulement. Échap (4e) la
+      // retire avec le panneau, sans rien poser.
+      const tx = await page.evaluate(() => ({ ...(({ arme, panneauOuvert, actif }) => ({ arme, panneauOuvert, actif }))(window.__encre.texte()), vierge: window.__encre.texte().composition?.vierge === true, actions: document.getElementById('actions').classList.contains('ouvert'), texteOuvert: document.getElementById('texte').classList.contains('ouvert') }))
+      j.cas(`${T} · 4c · « Ajouter du texte » ouvre l’outil Texte ET une boîte vierge (panneau ouvert, Actions refermé)`,
+        'panneau · Actions fermé · bloc vierge « Texte »', tx, tx.texteOuvert && !tx.actions && tx.actif && tx.vierge)
       const ancreT = await page.evaluate(() => {
         const a = document.getElementById('btn-actions').getBoundingClientRect()
         const p = document.getElementById('texte').getBoundingClientRect()

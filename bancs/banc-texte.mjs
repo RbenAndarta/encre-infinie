@@ -40,8 +40,8 @@ import { fileURLToPath } from 'node:url'
 import { mkdirSync } from 'node:fs'
 
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
-import { recharger, choisirOutil, obstacle } from './pilote.mjs'
-import { appuyerTexte } from './barre-pilote.mjs'
+import { recharger, choisirOutil, obstacle, etat } from './pilote.mjs'
+import { appuyerTexte, ouvrirOngletActions } from './barre-pilote.mjs'
 import {
   apparier,
   cheminsSvg,
@@ -273,11 +273,649 @@ function parSommets(traits, n) {
   return traits.filter((t) => t.pose && t.n === n)
 }
 
+/* ═══════════ CRÉATION IMMÉDIATE (UI § 5.1, tranche v1-texte) ═══════════ */
+/**
+ * « Ajouter du texte » crée TOUT DE SUITE une boîte au centre de la vue, mot
+ * d'accueil « Texte » sélectionné ; les lettres-raccourcis vont au bloc ; Échap
+ * / Terminé / ⌘Z font ce que le toast annonce ; une boîte vierge ne pose rien et
+ * vient là où l'on clique ; A25 : « BOJA » posé par l'API tient sur une ligne.
+ *
+ * SA PROPRE PAGE, et c'est voulu : la première partie du banc change d'outil,
+ * pose des traits et laisse des panneaux dans des états qu'elle documente ; ces
+ * cas-ci partent d'une page neuve (leçon n°120). Les gestes passent par la VRAIE
+ * porte (`#act-texte` cliqué nu, `page.keyboard`), jamais par `texteOps.ouvrir`,
+ * sauf A27 qui doit tenir sur TOUT bloc et monte le sien comme `banc:ui-p0b`.
+ *
+ * `ENCRE_TEXTE_PARTIE=creation` ne joue que cette partie.
+ */
+async function creationImmediate(j) {
+  const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
+  const traits = () => page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
+  /** Les pas d'annulation empilés — la vérité « rien n'est entré dans l'historique ». */
+  const pas = () => page.evaluate(() => window.__encre.history.done.length)
+  const toast = () => page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
+  const pastille = () => page.evaluate(() => getComputedStyle(document.getElementById('pastille-couleur')).backgroundColor)
+  const lire = () => page.evaluate(() => {
+    const E = window.__encre
+    const l = E.texte()
+    const c = l.composition
+    const cam = E.camera
+    const [cx, cy] = cam.screenToWorld(cam.viewW / 2, cam.viewH / 2)
+    return {
+      actif: l.actif,
+      vierge: c?.vierge ?? null,
+      texte: c?.texte ?? null,
+      caret: c?.caret ?? null,
+      panneau: document.getElementById('texte')?.classList.contains('ouvert') === true,
+      actions: document.getElementById('actions')?.classList.contains('ouvert') === true,
+      // Le CENTRE promis, dans la convention d'`ouvrirTexte` (ancre 'centre') :
+      // milieu horizontal de la colonne, `by + corps/2` en vertical.
+      dxCentre: c === null ? null : +(c.bx + c.bl / 2 - cx).toFixed(4),
+      dyCentre: c === null ? null : +(c.by + l.etat.taille / 2 / c.zoomBase - cy).toFixed(4),
+      outil: E.tools.tool,
+    }
+  })
+  /** Un point d'écran de la boîte, dérivé du monde (leçon n°46) : `fx` en
+   * fraction de la largeur, à mi-hauteur. */
+  const pointBoite = (fx) => page.evaluate((f) => {
+    const E = window.__encre
+    const c = E.texte().composition
+    if (c === null) return null
+    const hD = Math.max(c.hauteur, E.texte().etat.taille)
+    const wx = c.bx + c.bl * f
+    const wy = c.by + hD / 2 / c.zoomBase
+    return [E.camera.worldToScreenX(wx, wy), E.camera.worldToScreenY(wx, wy)]
+  }, fx)
+  const ajouter = async () => {
+    await ouvrirOngletActions(page, 'ajouter')
+    await page.click('#act-texte')
+    await page.waitForTimeout(200)
+    await frame(page, 2)
+  }
+  const OK_CENTRE = 0.01
+  try {
+    await recharger(page)
+    await choisirOutil(page, 'stylo')
+    await page.evaluate(async () => {
+      const E = window.__encre
+      await E.texteOps.pretes()
+      E.texteOps.reset()
+    })
+    const t0 = await traits()
+
+    /* ── CI-1 · la porte CRÉE la boîte, vierge, au centre de la vue ── */
+    await ajouter()
+    const l1 = await lire()
+    const toast1 = await toast()
+    j.cas('CI-1 · « Ajouter du texte » crée TOUT DE SUITE une boîte « Texte » sélectionnée au centre de la vue',
+      `panneau ouvert, Actions fermé, bloc vierge « Texte », centre à ≤ ${OK_CENTRE} u, document inchangé`,
+      { ...l1, traits: [t0, await traits()] },
+      l1.panneau && !l1.actions && l1.actif && l1.vierge === true && l1.texte === 'Texte' &&
+        Math.abs(l1.dxCentre ?? 1) <= OK_CENTRE && Math.abs(l1.dyCentre ?? 1) <= OK_CENTRE && (await traits()) === t0)
+    // Le texte du lead (garde, point 6) : il ne promet plus qu'Échap POSE — sur
+    // une boîte vierge, Échap la retire et Terminé ne pose rien.
+    j.cas('CI-1 · le toast de création : tapez · toucher le canevas DÉPLACE la boîte · Terminé pose en contours (⌘Z)',
+      '« Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire) »', `« ${toast1} »`,
+      toast1 === 'Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire)')
+
+    /* ── CI-2 · les lettres-RACCOURCIS vont au bloc (et remplacent « Texte ») ── */
+    const av2 = { pastille: await pastille(), outil: (await lire()).outil }
+    for (const k of ['x', 'c', 'b']) await page.keyboard.press(k)
+    await frame(page, 2)
+    const l2 = await lire()
+    const ap2 = {
+      pastille: await pastille(),
+      palette: await page.evaluate(() => document.getElementById('palette')?.classList.contains('ouvert') === true),
+    }
+    j.cas('CI-2 · x c b tapés dans la boîte neuve : « xcb » remplace « Texte », AUCUN raccourci',
+      'texte « xcb » · plus vierge · pastille et outil inchangés · sélecteur fermé',
+      { texte: l2.texte, vierge: l2.vierge, pastille: [av2.pastille, ap2.pastille], outil: [av2.outil, l2.outil], palette: ap2.palette },
+      l2.texte === 'xcb' && l2.vierge === false && ap2.pastille === av2.pastille && l2.outil === av2.outil && !ap2.palette)
+
+    /* ── CI-3 · ⌘Z refusé pendant la saisie, Échap POSE, un ⌘Z retire le bloc ── */
+    await page.keyboard.press('Meta+z')
+    await frame(page, 2)
+    const l3a = await lire()
+    const t3a = await traits()
+    const toast3a = await toast()
+    j.cas('CI-3a · ⌘Z pendant la saisie : refusé et DIT, le bloc vit, aucun trait défait',
+      `bloc « xcb » vivant · ${t0} traits · toast « Terminez ou annulez… »`,
+      { texte: l3a.texte, traits: t3a, toast: toast3a },
+      l3a.texte === 'xcb' && t3a === t0 && /Terminez ou annulez/.test(toast3a))
+    await page.keyboard.press('Escape')
+    await frame(page, 3)
+    const l3b = await lire()
+    const t3b = await traits()
+    const toast3b = await toast()
+    j.cas('CI-3b · Échap POSE le bloc tapé en traits (le toast le dit au passé)',
+      'composition close · traits ajoutés · toast « Texte posé en contours … ⌘Z »',
+      { actif: l3b.actif, traits: [t0, t3b], toast: toast3b },
+      !l3b.actif && t3b > t0 && toast3b.startsWith('Texte posé') && /⌘Z/.test(toast3b))
+    await page.evaluate(() => document.activeElement?.blur?.())
+    await page.keyboard.press('Meta+z')
+    await frame(page, 2)
+    const t3c = await traits()
+    j.cas('CI-3c · UN ⌘Z retire tout le bloc posé', `${t0} traits`, { avant: t3b, apres: t3c }, t3b > t0 && t3c === t0)
+
+    /* ── CI-4 · Terminé pose aussi ── */
+    if (await page.evaluate(() => document.getElementById('texte')?.classList.contains('ouvert') === true)) {
+      await page.keyboard.press('Escape') // refermer le panneau resté armé
+      await page.waitForTimeout(150)
+    }
+    await ajouter()
+    for (const k of ['B', 'O']) await page.keyboard.press(k)
+    await frame(page, 2)
+    const pre4 = await lire()
+    if (await page.locator('#tx-termine').isVisible()) await page.click('#tx-termine')
+    await frame(page, 3)
+    const l4 = await lire()
+    const t4 = await traits()
+    const toast4 = await toast()
+    j.cas('CI-4 · « BO » tapé puis Terminé : posé en traits, panneau laissé ouvert',
+      'prémisse « BO » · composition close · traits ajoutés · toast « Texte posé »',
+      { avant: pre4.texte, actif: l4.actif, panneau: l4.panneau, traits: [t0, t4], toast: toast4 },
+      pre4.texte === 'BO' && !l4.actif && l4.panneau && t4 > t0 && toast4.startsWith('Texte posé'))
+    await page.evaluate(() => document.activeElement?.blur?.())
+    await page.keyboard.press('Meta+z')
+    await frame(page, 2)
+    await page.keyboard.press('Escape') // refermer le panneau
+    await page.waitForTimeout(150)
+    const t4b = await traits()
+
+    /* ── CI-5 · boîte VIERGE + Échap : rien posé, tout refermé en une touche ── */
+    await ajouter()
+    const pre5 = await lire()
+    await page.keyboard.press('Escape')
+    await frame(page, 2)
+    const l5 = await lire()
+    j.cas('CI-5 · boîte vierge puis Échap : retirée AVEC le panneau, rien posé',
+      'prémisse vierge · composition close · panneau fermé · document inchangé',
+      { vierge: pre5.vierge, actif: l5.actif, panneau: l5.panneau, traits: [t4b, await traits()] },
+      pre5.vierge === true && !l5.actif && !l5.panneau && (await traits()) === t4b)
+
+    /* ── CI-6 · boîte VIERGE + Terminé : rien posé, et c'est DIT ── */
+    await ajouter()
+    const pre6 = await lire()
+    if (await page.locator('#tx-termine').isVisible()) await page.click('#tx-termine')
+    await frame(page, 2)
+    const l6 = await lire()
+    const toast6 = await toast()
+    j.cas('CI-6 · boîte vierge puis Terminé : rien posé, le toast le dit, panneau ouvert',
+      'prémisse vierge · composition close · document inchangé · toast « Aucun texte tapé »',
+      { vierge: pre6.vierge, actif: l6.actif, panneau: l6.panneau, traits: [t4b, await traits()], toast: toast6 },
+      pre6.vierge === true && !l6.actif && l6.panneau && (await traits()) === t4b && /Aucun texte tapé/.test(toast6))
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(150)
+
+    /* ── CI-7 · DEUX « Ajouter du texte » ne posent RIEN (plainte C.3) ; le
+     *    second RECENTRE la boîte vierge, sans « Aucun texte tapé » (garde, pt 5) ── */
+    await ajouter()
+    const pre7 = await lire()
+    await ajouter()
+    const l7 = await lire()
+    const t7 = await traits()
+    const toast7 = await toast()
+    j.cas('CI-7 · deux « Ajouter du texte » de suite : aucun trait posé, la boîte vierge est toujours là, au centre',
+      'prémisse vierge au 1er · au 2e : vierge « Texte » au centre · document inchangé · pas de « Aucun texte tapé »',
+      { vierge: [pre7.vierge, l7.vierge], actif: l7.actif, dx: l7.dxCentre, dy: l7.dyCentre, traits: [t4b, t7], toast: toast7 },
+      pre7.vierge === true && l7.actif && l7.vierge === true && Math.abs(l7.dxCentre ?? 1) <= OK_CENTRE &&
+        Math.abs(l7.dyCentre ?? 1) <= OK_CENTRE && t7 === t4b && !/Aucun texte tapé/.test(toast7))
+    if (l7.actif) await page.keyboard.press('Escape') // vierge : retire la boîte ET le panneau
+    await page.waitForTimeout(150)
+    const l7b = await lire()
+    if (l7b.panneau) {
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(150)
+    }
+
+    /* ── CI-8 · un posé HORS de la boîte vierge la DÉPLACE là ── */
+    let ci8 = null
+    await ajouter()
+    const pre8 = await lire()
+    const CIBLES = [[820, 620], [900, 640], [760, 680]]
+    let cible = null
+    for (const [x, y] of CIBLES) {
+      if ((await obstacle(page, [[x, y, 0.5]])) === null) { cible = [x, y]; break }
+    }
+    if (cible === null || pre8.vierge !== true) {
+      j.nonJoue('CI-8/CI-9 · déplacement et clic dans la boîte', `prémisse fausse : vierge ${pre8.vierge}, cible ${cible}`)
+    } else {
+      const monde = await page.evaluate(([x, y]) => window.__encre.camera.screenToWorld(x, y), cible)
+      const pas8 = await pas()
+      await geste(cdp, [[cible[0], cible[1], 0.5]])
+      await frame(page, 2)
+      const b8 = await page.evaluate(() => {
+        const c = window.__encre.texte().composition
+        return c === null ? null : { bx: c.bx, by: c.by, bl: c.bl, zoomBase: c.zoomBase, hauteur: c.hauteur, vierge: c.vierge, texte: c.texte, y0: c.lignesPos[0]?.y ?? null }
+      })
+      const d8 = b8 === null || b8.y0 === null ? null : {
+        dxBord: +(b8.bx - monde[0]).toFixed(4),
+        dyLigneBase: +(b8.by + b8.y0 / b8.zoomBase - monde[1]).toFixed(4),
+      }
+      j.cas(`CI-8 · un posé en (${cible[0]}, ${cible[1]}) hors de la boîte vierge l’y DÉPLACE (ancre ligne de base), toujours vierge`,
+        'bord gauche et 1re ligne de base sur le point (≤ 0,01 u) · vierge « Texte » · aucun trait · aucun pas d’historique',
+        { ...d8, vierge: b8?.vierge, texte: b8?.texte, traits: [t4b, await traits()], pas: [pas8, await pas()] },
+        d8 !== null && Math.abs(d8.dxBord) <= 0.01 && Math.abs(d8.dyLigneBase) <= 0.01 &&
+          b8.vierge === true && b8.texte === 'Texte' && (await traits()) === t4b && (await pas()) === pas8)
+      ci8 = { traits: await traits(), t4b, pas: await pas(), pas8 }
+
+      /* ── CI-9 · un clic DANS la boîte vierge la désélectionne, « Texte » reste ── */
+      const p9 = await pointBoite(0.05)
+      const ob9 = p9 === null ? 'aucune boîte' : await obstacle(page, [[p9[0], p9[1], 0.5]])
+      if (ob9 !== null) {
+        j.nonJoue('CI-9 · clic dans la boîte vierge', `point masqué : ${ob9}`)
+      } else {
+        await geste(cdp, [[p9[0], p9[1]]], { type: 'mouse' })
+        await frame(page, 2)
+        const l9 = await lire()
+        j.cas('CI-9 · un clic sans glisser DANS la boîte vierge : le mot reste, désélectionné, curseur placé',
+          'texte « Texte » · vierge faux · composition vivante · document inchangé',
+          { texte: l9.texte, vierge: l9.vierge, caret: l9.caret, actif: l9.actif },
+          l9.actif && l9.texte === 'Texte' && l9.vierge === false && (await traits()) === t4b)
+
+        /* ── CI-13 · hors d'une boîte NON vierge : comportement INCHANGÉ — le
+         *    posé POSE le bloc (le geste de validation du handbook), consommé :
+         *    aucun trait de pinceau, un seul pas d'historique, un ⌘Z le retire. ── */
+        const AUTRES = [[300, 650], [250, 700], [1100, 300]]
+        let c13 = null
+        for (const [x, y] of AUTRES) {
+          if ((await obstacle(page, [[x, y, 0.5]])) === null) { c13 = [x, y]; break }
+        }
+        if (c13 === null || l9.vierge !== false) {
+          j.nonJoue('CI-13 · clic hors boîte non vierge', `prémisse fausse : vierge ${l9.vierge}, cible ${c13}`)
+        } else {
+          const t13 = await traits()
+          const pas13 = await pas()
+          // Le nombre ATTENDU se lit sur la composition (contours prêts à poser),
+          // jamais compté de tête : le « e » a une contreforme, « Texte » en fait 7.
+          const contours13 = await page.evaluate(() => window.__encre.texte().composition?.contours ?? -1)
+          await geste(cdp, [[c13[0], c13[1], 0.5]])
+          await frame(page, 3)
+          const l13 = await lire()
+          const apres13 = { traits: await traits(), pas: await pas(), toast: await toast() }
+          j.cas(`CI-13 · un posé en (${c13[0]}, ${c13[1]}) hors d’une boîte NON vierge « Texte » la POSE (comportement d’avant, inchangé)`,
+            'composition close · exactement les contours annoncés posés, aucun trait de pinceau · +1 pas d’historique · toast « Texte posé »',
+            { actif: l13.actif, contours: contours13, traits: [t13, apres13.traits], pas: [pas13, apres13.pas], toast: apres13.toast },
+            !l13.actif && contours13 > 0 && apres13.traits === t13 + contours13 && apres13.pas === pas13 + 1 && apres13.toast.startsWith('Texte posé'))
+          await page.evaluate(() => document.activeElement?.blur?.())
+          await page.keyboard.press('Meta+z')
+          await frame(page, 2)
+          j.cas('CI-13 · … et un ⌘Z le retire entier', `${t13} traits · ${pas13} pas`,
+            { traits: await traits(), pas: await pas() }, (await traits()) === t13 && (await pas()) === pas13)
+        }
+      }
+    }
+    await page.evaluate(() => window.__encre.texteOps.annuler())
+    if (await page.evaluate(() => document.getElementById('texte')?.classList.contains('ouvert') === true)) {
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(150)
+    }
+
+    /* ── CI-12 · boîte vierge, panneau Texte REFERMÉ par un autre panneau : le
+     *    posé sur la toile ne la promène pas, il la retire (rien posé, c'est dit). ── */
+    await ajouter()
+    const pre12 = await lire()
+    await page.click('#btn-calques')
+    await page.waitForTimeout(150)
+    const panneau12 = await page.evaluate(() => document.getElementById('texte')?.classList.contains('ouvert') === true)
+    const cible12 = [[900, 640], [820, 620], [760, 680]]
+    let c12 = null
+    for (const [x, y] of cible12) {
+      if ((await obstacle(page, [[x, y, 0.5]])) === null) { c12 = [x, y]; break }
+    }
+    if (c12 === null || pre12.vierge !== true || panneau12) {
+      j.nonJoue('CI-12 · boîte vierge, panneau refermé', `prémisse fausse : vierge ${pre12.vierge}, panneau Texte ${panneau12}, cible ${c12}`)
+    } else {
+      await geste(cdp, [[c12[0], c12[1], 0.5]])
+      await frame(page, 2)
+      const l12 = await lire()
+      const toast12 = await toast()
+      j.cas('CI-12 · boîte vierge, panneau Texte refermé (Calques ouvert) : le posé la RETIRE, sans trait ni déplacement',
+        'composition close · document inchangé · toast « Aucun texte tapé »',
+        { actif: l12.actif, traits: [t4b, await traits()], toast: toast12 },
+        !l12.actif && (await traits()) === t4b && /Aucun texte tapé/.test(toast12))
+    }
+    await page.evaluate(() => window.__encre.texteOps.annuler())
+    if (await page.evaluate(() => document.getElementById('calques')?.classList.contains('ouvert') === true)) {
+      await page.click('#btn-calques')
+      await page.waitForTimeout(150)
+    }
+
+    /* ── CI-10 · A27 : après un curseur du panneau, les lettres vont au bloc et
+     *    un clic dans la boîte rend le clavier à la composition. Monté comme
+     *    `banc:ui-p0b` (bloc « AB » au centre) : la règle tient sur TOUT bloc. ── */
+    await appuyerTexte(page) // armer (le pilote retire la boîte vierge éventuelle)
+    await page.waitForTimeout(150)
+    const x10 = await page.evaluate(() => Math.round(document.getElementById('texte').getBoundingClientRect().right) + 120)
+    await page.evaluate((px) => {
+      const E = window.__encre
+      const [wx, wy] = E.camera.screenToWorld(px, 420)
+      E.texteOps.ouvrir(wx, wy)
+      E.texteOps.taper('AB')
+    }, x10)
+    await frame(page, 2)
+    await page.focus('#tx-taille')
+    const focus10 = await page.evaluate(() => document.activeElement?.id ?? null)
+    const pas10 = await pastille()
+    await page.keyboard.press('x')
+    await frame(page, 2)
+    const l10a = await lire()
+    const p10 = await pointBoite(0.5)
+    const ob10 = p10 === null ? 'aucune boîte' : await obstacle(page, [[p10[0], p10[1], 0.5]])
+    if (ob10 !== null) {
+      j.nonJoue('CI-10 · A27', `point de la boîte masqué : ${ob10}`)
+    } else {
+      await geste(cdp, [[p10[0], p10[1]]], { type: 'mouse' })
+      await frame(page, 2)
+      const focusApres = await page.evaluate(() => document.activeElement?.id ?? null)
+      const c0 = (await lire()).caret
+      const taille0 = await page.evaluate(() => +document.getElementById('tx-taille').value)
+      await page.keyboard.press('ArrowLeft')
+      await frame(page, 1)
+      const c1 = (await lire()).caret
+      const taille1 = await page.evaluate(() => +document.getElementById('tx-taille').value)
+      j.cas('CI-10 · A27 : curseur Taille focalisé → « x » va au bloc ; clic dans la boîte → ← bouge le curseur de TEXTE',
+        'prémisse focus tx-taille · « ABx » · pastille inchangée · focus rendu · caret −1 · taille inchangée',
+        { focusAvant: focus10, texte: l10a.texte, pastille: [pas10, await pastille()], focusApres, caret: [c0, c1], taille: [taille0, taille1] },
+        focus10 === 'tx-taille' && l10a.texte === 'ABx' && (await pastille()) === pas10 &&
+          focusApres !== 'tx-taille' && c0 !== null && c1 === c0 - 1 && taille1 === taille0)
+    }
+    await page.evaluate(() => window.__encre.texteOps.annuler())
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(150)
+
+    /* ── CI-11 · A25 : « BOJA » posé par l'API SANS largeur tient sur UNE ligne ── */
+    const t11 = await traits()
+    const r11 = await page.evaluate(async () => {
+      const r = await window.encre.appeler('dessin.texte', {
+        cadre: { type: 'vue' }, x: 640, y: 300, texte: 'BOJA', taille: 64, couleur: '#202020',
+      })
+      if (!r.ok) return { ok: false, erreur: r.erreur }
+      const ids = new Set(r.sortie.ids)
+      const s = window.__encre.strokes.filter((t) => ids.has(t.id))
+      let y0 = Infinity, y1 = -Infinity
+      for (const t of s) { y0 = Math.min(y0, t.wy0); y1 = Math.max(y1, t.wy1) }
+      const zoom = window.__encre.camera.zoom
+      return { ok: true, n: s.length, hauteurEcran: +((y1 - y0) * zoom).toFixed(2) }
+    })
+    /**
+     * LE SEUIL EST 1,5 CORPS, ET IL A ÉTÉ MESURÉ, PAS SUPPOSÉ : le J de DejaVu
+     * DESCEND sous la ligne de base, si bien qu'une ligne de « BOJA » à 64 px fait
+     * 82 px (sonde, −44 → +38) ; « BOJ / A » en fait 161 (le A de 52 à 117, une
+     * interligne de ~75 px plus bas). Un premier seuil à 1 corps rendait la
+     * ligne unique ROUGE à tort.
+     */
+    const SEUIL_UNE_LIGNE = 1.5 * 64
+    j.cas('CI-11 · A25 : « BOJA » posé par l’API sans largeur tient sur UNE ligne',
+      `hauteur du bloc < ${SEUIL_UNE_LIGNE} px à l’écran (une ligne, descendante du J comprise), 8 contours`,
+      r11, r11.ok === true && r11.n === 8 && r11.hauteurEcran < SEUIL_UNE_LIGNE)
+    if (r11.ok) {
+      await page.evaluate(() => window.encre.appeler('historique.annuler'))
+      await frame(page, 2)
+    }
+    j.note(`CI-11 : document ${t11} → ${await traits()} après l’annulation du « BOJA »`)
+
+
+    /* ═══════ CORRECTIONS DE LA GARDE (G1-G7) — chacune rouge sur le témoin
+     *         « avant-garde » (le diff d'avant ces corrections), verte après ═══════ */
+    await choisirOutil(page, 'stylo')
+    const fermerTout = async () => {
+      await page.evaluate(() => { if (window.__encre.texte().actif) window.__encre.texteOps.annuler() })
+      for (let k = 0; k < 3; k++) {
+        const ouvert = await page.evaluate(() => [...document.querySelectorAll('.popover.ouvert')].length > 0)
+        if (!ouvert) break
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(120)
+      }
+    }
+    await fermerTout()
+
+    /* G1 · A25 : la mesure voit les espaces de fin comme le repli */
+    const poserApi = (texte) => page.evaluate(async (t) => {
+      const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 640, y: 300, texte: t, taille: 64, couleur: '#202020' })
+      if (!r.ok) return { ok: false, erreur: r.erreur?.code ?? r.erreur }
+      const lignes = window.__encre.texte().lignesPosees
+      await window.encre.appeler('historique.annuler')
+      return { ok: true, lignes, traits: r.sortie.ids.length }
+    }, texte)
+    for (const [texte, attendu, nom] of [
+      ['HELLO WORLD ', 1, '« HELLO WORLD␣ »'],
+      ['ligne1 \nligne2', 2, '« ligne1␣⏎ligne2 »'],
+      ['BOJA ', 1, '« BOJA␣ »'],
+    ]) {
+      const r = await poserApi(texte)
+      j.cas(`G1 · A25 : ${nom} posé par l’API sans largeur garde ses ${attendu} ligne(s) — l’espace de fin ne replie rien`,
+        `${attendu} ligne(s) posée(s) (sonde lignesPosees)`, r, r.ok === true && r.lignes === attendu)
+    }
+
+    /* G2 · la touche morte « ^ » (Dead, position BracketLeft) ne sort pas de la boîte */
+    const morte = async () => {
+      // Vrai événement de clavier (CDP, `isTrusted`) : key 'Dead', code 'BracketLeft'.
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Dead', code: 'BracketLeft', windowsVirtualKeyCode: 219, nativeVirtualKeyCode: 33 })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Dead', code: 'BracketLeft', windowsVirtualKeyCode: 219, nativeVirtualKeyCode: 33 })
+    }
+    await page.evaluate(() => {
+      window.__sondeMorte = []
+      window.addEventListener('keydown', (e) => { if (e.key === 'Dead') window.__sondeMorte.push(e.code) }, true)
+    })
+    const taille2a = (await etat(page)).taille
+    await morte()
+    await frame(page, 1)
+    const taille2b = (await etat(page)).taille
+    const vu2 = await page.evaluate(() => window.__sondeMorte.slice())
+    j.cas('G2 · prémisse et non-régression : HORS boîte, la touche morte (BracketLeft) baisse toujours la taille',
+      'keydown Dead/BracketLeft reçu · taille −5 %', { recu: vu2, taille: [taille2a, taille2b] },
+      vu2.includes('BracketLeft') && taille2b < taille2a)
+    await ajouter()
+    for (const k of ['A', 'B']) await page.keyboard.press(k)
+    const taille2c = (await etat(page)).taille
+    await morte()
+    await page.keyboard.press('e')
+    await frame(page, 2)
+    const l2g = await lire()
+    const taille2d = (await etat(page)).taille
+    j.cas('G2 · boîte ouverte : touche morte puis « e » → la taille de brosse NE BOUGE PAS, « e » va au bloc',
+      'taille inchangée · texte « ABe »', { taille: [taille2c, taille2d], texte: l2g.texte },
+      taille2d === taille2c && l2g.texte === 'ABe')
+    j.note('G2 : le « ê » réellement COMPOSÉ par le système (touche morte puis e) n’est pas reproductible en headless — la frappe composée n’y existe pas ; seul « la morte ne fuit pas » est mesuré')
+    await fermerTout()
+
+    /* G3 · un posé dans la boîte vierge suivi d'un pointercancel / d'une perte de
+     *      focus n'est PAS un clic : le mot reste sélectionné, Échap ne pose rien */
+    for (const voie of ['blur', 'pointercancel']) {
+      await ajouter()
+      const p3 = await pointBoite(0.05)
+      const t3 = await traits()
+      if (p3 === null || (await obstacle(page, [[p3[0], p3[1], 0.5]])) !== null) {
+        j.nonJoue(`G3 · ${voie}`, 'point de la boîte vierge introuvable ou masqué')
+        await fermerTout()
+        continue
+      }
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p3[0], y: p3[1] })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p3[0], y: p3[1], button: 'left', clickCount: 1 })
+      await frame(page, 1)
+      const enGeste = await page.evaluate(() => window.__encre.texte().geste)
+      await page.evaluate((v) => {
+        if (v === 'blur') window.dispatchEvent(new Event('blur'))
+        else window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' }))
+      }, voie)
+      await frame(page, 1)
+      const apres3 = await lire()
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p3[0], y: p3[1], button: 'left', clickCount: 1 })
+      await frame(page, 1)
+      await page.keyboard.press('Escape')
+      await frame(page, 2)
+      j.cas(`G3 · posé dans la boîte vierge puis ${voie} : pas un clic — toujours vierge, Échap ne pose rien`,
+        'prémisse geste « boite » · vierge après la sortie · document inchangé après Échap',
+        { geste: enGeste, vierge: apres3.vierge, traits: [t3, await traits()] },
+        enGeste === 'boite' && apres3.vierge === true && (await traits()) === t3)
+      await fermerTout()
+    }
+
+    /* G4 · changement d'OUTIL avec une boîte vierge : elle part ; Couleurs et
+     *      Calques ouverts par-dessus : elle reste */
+    await ajouter()
+    await page.click('#btn-gomme')
+    await page.waitForTimeout(150)
+    const l4g = await lire()
+    j.cas('G4 · boîte vierge puis bouton Gomme : la boîte est RETIRÉE (le raccourci suivant ne lui revient plus)',
+      'outil eraser · composition close', { outil: l4g.outil, actif: l4g.actif }, l4g.outil === 'eraser' && !l4g.actif)
+    await fermerTout()
+    await choisirOutil(page, 'stylo')
+    await fermerTout()
+    for (const [bouton, nom] of [['#btn-couleur', 'Couleurs'], ['#btn-calques', 'Calques']]) {
+      await ajouter()
+      await page.click(bouton)
+      await page.waitForTimeout(150)
+      const l = await lire()
+      j.cas(`G4 · boîte vierge puis ${nom} ouvert : la boîte RESTE (choisir sa teinte / son calque)`,
+        'composition vivante et vierge', { actif: l.actif, vierge: l.vierge }, l.actif && l.vierge === true)
+      await fermerTout()
+    }
+
+    /* G5 · « Ajouter du texte » sur une boîte vierge DÉPLACÉE la recentre */
+    await ajouter()
+    const c5 = [[820, 620], [900, 640], [760, 680]]
+    let cible5 = null
+    for (const [x, y] of c5) if ((await obstacle(page, [[x, y, 0.5]])) === null) { cible5 = [x, y]; break }
+    if (cible5 === null) j.nonJoue('G5 · recentrage', 'aucune zone libre')
+    else {
+      await geste(cdp, [[cible5[0], cible5[1], 0.5]])
+      await frame(page, 2)
+      const deplacee = await lire()
+      await ajouter()
+      const l5g = await lire()
+      const toast5 = await toast()
+      j.cas('G5 · boîte vierge déplacée puis « Ajouter du texte » : elle revient AU CENTRE, vierge, sans « Aucun texte tapé »',
+        'prémisse déplacée (dx ≠ 0) · puis centre à ≤ 0,01 u · vierge · toast de création',
+        { avant: deplacee.dxCentre, apres: [l5g.dxCentre, l5g.dyCentre], vierge: l5g.vierge, toast: toast5 },
+        Math.abs(deplacee.dxCentre ?? 0) > 1 && l5g.actif && l5g.vierge === true &&
+          Math.abs(l5g.dxCentre ?? 1) <= OK_CENTRE && Math.abs(l5g.dyCentre ?? 1) <= OK_CENTRE && /^Tapez votre texte/.test(toast5))
+    }
+    await fermerTout()
+
+    /* G7 · l'API ne bute plus sur une boîte VIERGE ; une boîte TAPÉE refuse toujours */
+    await ajouter()
+    const t7g = await traits()
+    const r7 = await page.evaluate(async () => {
+      const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 300, y: 300, texte: 'OK', taille: 64, couleur: '#202020' })
+      return { ok: r.ok, code: r.ok ? null : r.erreur?.code, actif: window.__encre.texte().actif, n: r.ok ? r.sortie.ids.length : 0 }
+    })
+    j.cas('G7 · boîte vierge ouverte : dessin.texte la retire en silence et POSE',
+      'ok · traits ajoutés · plus de composition', { ...r7, traits: [t7g, await traits()] },
+      r7.ok === true && r7.n > 0 && !r7.actif && (await traits()) === t7g + r7.n)
+    if (r7.ok) await page.evaluate(() => window.encre.appeler('historique.annuler'))
+    await fermerTout()
+    await ajouter()
+    await page.keyboard.press('Z')
+    const r7b = await page.evaluate(async () => {
+      const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 300, y: 300, texte: 'OK', taille: 64, couleur: '#202020' })
+      return { ok: r.ok, code: r.ok ? null : r.erreur?.code, texte: window.__encre.texte().composition?.texte ?? null }
+    })
+    j.cas('G7 · boîte TAPÉE (« Z ») : dessin.texte refuse toujours, la frappe est intacte',
+      'refus · composition « Z » intacte', r7b, r7b.ok === false && r7b.texte === 'Z')
+    await fermerTout()
+
+    /* G8 · « refus ⇒ rien n'a changé » : calque actif VERROUILLÉ, boîte vierge
+     *      ouverte, dessin.texte refuse ET la boîte vierge est toujours là (passe 2) */
+    await ajouter()
+    const pre8g = await lire()
+    const r8 = await page.evaluate(async () => {
+      const E = window.__encre
+      const id = E.stack.activeId
+      E.stack.setLocked(id, true)
+      const t0 = E.strokes.filter((s) => !s.deleted).length
+      const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 300, y: 300, texte: 'OK', taille: 64, couleur: '#202020' })
+      const c = E.texte().composition
+      const t1 = E.strokes.filter((s) => !s.deleted).length
+      E.stack.setLocked(id, false)
+      return { ok: r.ok, code: r.ok ? null : r.erreur?.code, actif: E.texte().actif, vierge: c?.vierge ?? null, texte: c?.texte ?? null, traits: [t0, t1] }
+    })
+    await frame(page, 2)
+    const l8g = await lire()
+    // Le calque verrouillé est refusé EN AMONT par la façade (`calqueVise`,
+    // commandes/dessin.ts) : `poserTexteApi` n'est pas appelé — vert sur le
+    // témoin comme sur le diff, c'est une non-régression. Le refus INTERNE est G8b.
+    j.cas('G8 · calque verrouillé + boîte vierge : dessin.texte REFUSE et la boîte vierge reste, au même endroit',
+      'refus · composition vierge « Texte » · même centre · document inchangé',
+      { ...r8, dx: [pre8g.dxCentre, l8g.dxCentre] },
+      pre8g.vierge === true && r8.ok === false && r8.actif && r8.vierge === true && r8.texte === 'Texte' &&
+        r8.traits[0] === r8.traits[1] && l8g.dxCentre === pre8g.dxCentre)
+    await fermerTout()
+
+    /* G8b · refus INTERNE à `poserTexteApi` (aucun contour posable : caractères
+     *       absents de la fonte embarquée) — la boîte vierge doit revenir */
+    await ajouter()
+    const pre8b = await lire()
+    const r8b = await page.evaluate(async () => {
+      const E = window.__encre
+      const t0 = E.strokes.filter((s) => !s.deleted).length
+      const pas0 = E.history.done.length
+      const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 300, y: 300, texte: '日本', taille: 64, couleur: '#202020' })
+      const c = E.texte().composition
+      return { ok: r.ok, code: r.ok ? null : r.erreur?.code, vierge: c?.vierge ?? null, texte: c?.texte ?? null,
+        traits: [t0, E.strokes.filter((s) => !s.deleted).length], pas: [pas0, E.history.done.length] }
+    })
+    await frame(page, 2)
+    const l8b = await lire()
+    j.cas('G8b · « 日本 » (absent de la fonte) + boîte vierge : dessin.texte REFUSE et la boîte vierge revient, intacte',
+      'refus · composition vierge « Texte » au même centre · document et historique inchangés',
+      { ...r8b, dx: [pre8b.dxCentre, l8b.dxCentre] },
+      pre8b.vierge === true && r8b.ok === false && r8b.vierge === true && r8b.texte === 'Texte' &&
+        r8b.traits[0] === r8b.traits[1] && r8b.pas[0] === r8b.pas[1] && l8b.dxCentre === pre8b.dxCentre && l8b.actif)
+    await fermerTout()
+
+    /* G9 · poignée de la boîte vierge TENUE : dessin.texte refuse, la boîte ne
+     *      disparaît pas sous le doigt (passe 2) */
+    await ajouter()
+    const p9g = await pointBoite(1)
+    const ob9g = p9g === null ? 'aucune boîte' : await obstacle(page, [[p9g[0], p9g[1], 0.5]])
+    if (ob9g !== null) j.nonJoue('G9 · poignée tenue', `poignée droite masquée : ${ob9g}`)
+    else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p9g[0], y: p9g[1] })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p9g[0], y: p9g[1], button: 'left', clickCount: 1 })
+      await frame(page, 1)
+      const r9 = await page.evaluate(async () => {
+        const E = window.__encre
+        const prise = E.texte().geste
+        const r = await window.encre.appeler('dessin.texte', { cadre: { type: 'vue' }, x: 300, y: 300, texte: 'OK', taille: 64, couleur: '#202020' })
+        const c = E.texte().composition
+        return { prise, ok: r.ok, code: r.ok ? null : r.erreur?.code, vierge: c?.vierge ?? null }
+      })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p9g[0], y: p9g[1], button: 'left', clickCount: 1 })
+      await frame(page, 1)
+      j.cas('G9 · poignée de la boîte vierge tenue : dessin.texte refuse (verrou), la boîte reste vierge',
+        'prémisse prise « droite » · refus verrou · composition vierge', r9,
+        r9.prise === 'droite' && r9.ok === false && r9.code === 'verrou' && r9.vierge === true)
+    }
+    await fermerTout()
+
+    /* ── CONTRE-PREUVES, chacune sur la mesure de SON cas (n°120) ── */
+    j.cas('CP CI-7 · « deux Ajouter du texte posent “Texte” »', 'doit tomber : le document a gagné des traits',
+      { t4b, t7 }, t7 > t4b, { contrePreuve: true })
+    j.cas('CP CI-2 · « les lettres partent aux raccourcis »', 'doit tomber : pastille changée ou sélecteur ouvert',
+      { pastille: [av2.pastille, ap2.pastille], palette: ap2.palette }, ap2.pastille !== av2.pastille || ap2.palette, { contrePreuve: true })
+    j.cas('CP CI-8 · « le déplacement de la boîte vierge entre dans l’historique ou pose un trait »',
+      'doit tomber : pas ou traits ont bougé au déplacement', ci8 ?? 'CI-8 non joué',
+      ci8 !== null && (ci8.pas !== ci8.pas8 || ci8.traits !== ci8.t4b), { contrePreuve: true })
+    j.cas('CP CI-11 · « l’oracle de hauteur accepte deux lignes »', 'doit tomber : « BOJ / A » mesuré (161 px) passerait le seuil',
+      { seuil: SEUIL_UNE_LIGNE, deuxLignes: 161 }, 161 < SEUIL_UNE_LIGNE, { contrePreuve: true })
+
+    j.cas('CI · zéro erreur page', 'aucune', erreurs.length === 0 ? 'aucune' : erreurs, erreurs.length === 0)
+  } finally {
+    await fermer()
+  }
+}
+
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
 await jouer(
   `BANC TEXTE — contour de fonte vs lissage (constat n°18)${CORRIGE ? '' : ' [mode AVANT-CORRECTIF]'}`,
   async (j) => {
+    if (process.env.ENCRE_TEXTE_PARTIE === 'creation') {
+      await creationImmediate(j)
+      return
+    }
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
     const tombe = async (nom) => `capture : ${await capture(page, nom)}`
 
@@ -1117,5 +1755,6 @@ await jouer(
     } finally {
       await fermer()
     }
+    await creationImmediate(j)
   },
 )

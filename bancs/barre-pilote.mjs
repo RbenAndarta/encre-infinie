@@ -32,6 +32,15 @@ export async function ouvrirOngletActions(page, onglet) {
  *  · un bloc en saisie → il est POSÉ, panneau laissé tel quel (« Terminé ») ;
  *  · panneau armé, aucun bloc → il se FERME (Échap, la sortie de la TB) ;
  *  · sinon → Actions › Ajouter › « Ajouter du texte » arme le panneau.
+ *
+ * CRÉATION IMMÉDIATE (§ 5.1) : « Ajouter du texte » ouvre AUSSI une boîte
+ * vierge (« Texte » sélectionné) au centre de la vue. Ce pilote reste
+ * l'appui qui ARME — le contrat dont dépendent les bancs qui posent ensuite
+ * leur boîte par `texteOps.ouvrir` ou un posé sur le canevas — : la boîte
+ * vierge est retirée par « Annuler » (`texteOps.annuler`, rien n'est posé, le
+ * panneau reste ouvert). Sur un arbre d'avant, `vierge` est absent : aucun
+ * geste de plus. La création elle-même se joue en cliquant `#act-texte` nu
+ * (banc:texte, cas « création immédiate »).
  */
 export async function appuyerTexte(page) {
   if (await ancienBouton(page, 'btn-texte')) return page.click('#btn-texte')
@@ -44,6 +53,9 @@ export async function appuyerTexte(page) {
   if (await ouvert(page, 'texte')) return page.keyboard.press('Escape')
   await ouvrirOngletActions(page, 'ajouter')
   await page.click('#act-texte')
+  await page.evaluate(() => {
+    if (window.__encre.texte().composition?.vierge === true) window.__encre.texteOps.annuler()
+  })
 }
 
 /** Ouvre le panneau Texte s'il ne l'est pas (jamais ne le referme). */
