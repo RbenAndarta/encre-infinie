@@ -8379,7 +8379,7 @@
     <div id="texte" class="popover">
       <div class="pop-titre ui-entete"><h3 class="ui-titre">Texte</h3>
         <button class="ui-info" data-ui-info aria-label="Aide : Texte et espacement" aria-expanded="false" aria-controls="tx-bulle">ⓘ</button>
-        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Texte en contours · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
+        <div class="ui-bulle" id="tx-bulle" role="note" hidden><span class="ui-bulle-texte">Lettres pleines · crénage entre deux lettres.<br>Approche : espacement de toutes les lettres.</span>
           <button id="tx-aide-lien" class="ui-aide-lien" data-ui-aide="aide-texte">Lire dans l’Aide ›</button>
         </div>
       </div>
@@ -8424,14 +8424,6 @@
             <span class="ui-libelle">Ligne de base</span><b class="ui-valeur" id="tx-lignebase-val">0 px</b>
             <input id="tx-lignebase" type="range" min="-200" max="200" step="1" value="0" />
           </label>
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Opacité</span><b class="ui-valeur" id="tx-opacite-val">100 %</b>
-            <input id="tx-opacite" type="range" min="5" max="100" step="1" value="100" />
-          </label>
-          <label class="ui-rangee sel-rgl">
-            <span class="ui-libelle">Épaisseur du trait</span><b class="ui-valeur" id="tx-epaisseur-val">2 px</b>
-            <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
-          </label>
 
           <div class="tx-section">Attributs</div>
           <div class="gd-modes">
@@ -8448,12 +8440,20 @@
             <span class="ui-libelle">Majuscules</span>
             <input class="ui-interrupteur" id="tx-majuscules" type="checkbox" role="switch" />
           </label>
+          <label class="ui-rangee sel-rgl" title="Éteint : lettres pleines. Allumé : le texte est posé en contour, en traits">
+            <span class="ui-libelle">Contour</span>
+            <input class="ui-interrupteur" id="tx-contour" type="checkbox" role="switch" />
+          </label>
+          <label class="ui-rangee sel-rgl" id="tx-epaisseur-rangee" style="display: none">
+            <span class="ui-libelle">Épaisseur du trait</span><b class="ui-valeur" id="tx-epaisseur-val">2 px</b>
+            <input id="tx-epaisseur" type="range" min="0.5" max="24" step="0.5" value="2" />
+          </label>
 
           <button id="tx-reset" class="pop-action" title="Taille, espacements, alignement et attributs d'usine — le texte tapé ne bouge pas">
             ↺ Réinitialiser le style
           </button>
           <div class="tx-sorties">
-            <button id="tx-termine" class="pop-action" title="Poser le bloc en traits ordinaires (Échap fait la même chose) — un seul ⌘Z les retire">
+            <button id="tx-termine" class="pop-action" title="Poser le bloc en lettres pleines (Échap fait la même chose) — un seul ⌘Z le retire">
               Terminé
             </button>
             <button id="tx-annuler" class="pop-action" title="Fermer sans rien poser">Annuler</button>
@@ -8971,20 +8971,22 @@
             <b>Ajouter du texte</b> crée une boîte au centre de la vue, « Texte »
             sélectionné : tapez pour le remplacer, ou <b>cliquez sur le canevas</b>
             pour placer la boîte ailleurs. Un bloc
-            se pose en <b>contours</b> : chaque lettre devient des traits
-            ordinaires, qui zooment, se gomment, se sélectionnent et s’exportent
-            comme le reste du dessin.
+            se pose en <b>lettres pleines</b>, trous des lettres percés : chaque
+            lettre devient une surface opaque de la couleur active, qui zoome, se
+            gomme, se sélectionne et s’exporte comme le reste du dessin ; son
+            opacité se règle au calque.
           </p><p>
             Le <b>crénage</b> agit entre les <b>deux lettres où est le curseur</b>
             (le curseur de gauche est éteint tant qu’il est à un bout du bloc) ;
             l’<b>approche</b> agit sur toutes.
           </p><p>
-            <b>Contour</b> est l’attribut de cette tranche : tout le texte est en
-            contour (les glyphes PLEINS sont la tranche suivante). L’orientation
+            L’attribut <b>Contour</b> (dans Attributs) pose le texte en contour :
+            chaque lettre devient des traits, de l’<b>épaisseur</b> réglée juste
+            dessous. Éteint, le texte est plein. L’orientation
             <b>verticale</b> n’est pas là — elle demande un moteur de mise en page
             CJK.
-          </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucun contour : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite un contour incomplet.</p>
-<p>Terminé pose les lettres en traits ordinaires et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
+          </p><p>Les polices embarquées portent le latin. Un caractère absent ne donne aucune lettre : importer une police complète le rend disponible. Une police trop complexe peut atteindre son budget de composants : changer de police évite une lettre incomplète.</p>
+<p>Terminé pose les lettres, pleines ou en contour, et fige le bloc ; un seul ⌘Z le retire. Annuler ferme sans poser. La taille et l’épaisseur sont en pixels de dessin.</p></section>
           <section id="aide-guides" tabindex="-1"><h3>Guides de dessin</h3><p>
             <b>Touchez le canevas</b> pour poser un point de fuite (3 au maximum),
             un <b>nœud</b> pour le déplacer. La <b>ligne d'horizon</b> se déduit :
@@ -9049,7 +9051,7 @@
           <section id="aide-partager-export" tabindex="-1"><h3>Exporter</h3>
             <p>« Tout le dessin » cadre la boîte de l’encre sans marge. Fond décoché : PNG transparent ; le damier n’est jamais exporté. JPEG impose le fond.</p>
             <p>La mémoire indiquée est celle des pixels bruts RGBA (4 octets par pixel), pas le poids du fichier. La taille d’un SVG/PDF est une estimation par point de tracé ; un dessin très zoomé peut produire davantage de points. L’impression traduit les centimètres en pixels au DPI choisi.</p>
-            <p>SVG/PDF : la gomme n’est pas représentée ; les traits doux sortent avec un contour net, sans leur dégradé ni leur opacité variable. Le PNG restitue ces effets. Les aplats et images manquent au vectoriel. Les modes de fusion incompatibles deviennent Normal, l’écrêtage et le verrou alpha ne limitent plus l’encre, les bouts coupés sont arrondis et les recouvrements sous opacité de calque peuvent devenir plus denses.</p>
+            <p>SVG/PDF : la gomme n’est pas représentée ; les traits doux sortent avec un contour net, sans leur dégradé ni leur opacité variable. Le PNG restitue ces effets. Les remplissages et le texte plein y sortent en surfaces pleines, trous percés ; les images manquent au vectoriel. Les modes de fusion incompatibles deviennent Normal, l’écrêtage et le verrou alpha ne limitent plus l’encre, les bouts coupés sont arrondis et les recouvrements sous opacité de calque peuvent devenir plus denses.</p>
             <p>Le cadre de sélection est un recadrage en PNG/JPEG : l’encre non sélectionnée qui le traverse reste visible. SVG/PDF exportent seulement la sélection. La netteté agit sur les pixels du fichier : un export agrandi donne un effet plus fin.</p>
             <div id="exp-details"></div>
           </section>

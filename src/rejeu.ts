@@ -286,9 +286,12 @@ export class Rejeu {
       )
     }
     // Les traits DOUX (moteur de brosses, D1) : même raison, même aveu. Les
-    // APLATS (pot de peinture) se voient à l'écran et en PNG depuis T3, mais le
-    // rejeu ne les remonte pas encore (`rejeuMonter`) : même aveu, compté à part
-    // — un aplat n'a pas de brosse à interroger.
+    // APLATS (pot de peinture, et depuis le 15/11 les lettres du texte PLEIN) se
+    // voient à l'écran et en PNG depuis T3, mais le rejeu ne les remonte pas
+    // encore (`rejeuMonter`) : même aveu, compté à part — un aplat n'a pas de
+    // brosse à interroger. Un aplat ne garde pas la trace de ce qui l'a posé :
+    // la phrase nomme les DEUX origines plutôt que de parler d'« aplats » à
+    // quelqu'un qui a tapé du texte.
     let doux = 0
     let aplats = 0
     // Les IMAGES (calque-image) : rendues à l'écran depuis T3, mais le rejeu ne
@@ -312,14 +315,14 @@ export class Rejeu {
     }
     if (aplats > 0) {
       avertissements.push(
-        `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
+        `${nb(aplats)} aplat${aplats > 1 ? 's' : ''} (remplissages ou lettres de texte plein) ${aplats > 1 ? 'ne sont' : 'n’est'} pas encore ${aplats > 1 ? 'rejoués' : 'rejoué'} : ${aplats > 1 ? 'ils n’apparaîtront' : 'il n’apparaîtra'} pas dans la vidéo.`,
       )
     }
     const lecturesUi = [`${nb(vivants.length)} traits · ${nb(dureeS)} s visées`, `${nb(w)} × ${nb(h)} px · ${FPS} i/s max`, `Poids maximum : ${mo(octets)}`, `Débit maximum : ${nb(DEBIT_BPS / 1e6)} Mb/s`, '⚠ Dessin gelé pendant le rejeu']
     if (verrouilles > 0) lecturesUi.push(`⚠ Épaisseur verrouillée : ${nb(verrouilles)} trait(s) absents`)
     if (doux > 0) lecturesUi.push(`⚠ Traits doux absents : ${nb(doux)}`)
     if (images > 0) lecturesUi.push(`⚠ Images absentes : ${nb(images)}`)
-    if (aplats > 0) lecturesUi.push(`⚠ Aplats absents : ${nb(aplats)}`)
+    if (aplats > 0) lecturesUi.push(`⚠ Aplats absents (remplissages, texte plein) : ${nb(aplats)}`)
     return { refus: null, lecture, avertissements, lecturesUi }
   }
 

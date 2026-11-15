@@ -39531,14 +39531,47 @@ function centreVueGuides(): { x: number; y: number; nd: number } {
  * d'appeler. */
 let opTexteApi: number | null = null
 
+/** Les MÊMES refus que le posé de pinceau, et par la même porte : un calque
+ * verrouillé ou invisible qui accepterait du texte serait une exception à
+ * retenir, et un refus muet est indiscernable d'un bug. Vrai = refusé (dit). */
+function texteRefuse(): boolean {
+  if (stack.isLocked(stack.activeId)) {
+    toast('Calque verrouillé — déverrouillez-le pour y poser du texte')
+    return true
+  }
+  if (!stack.effVisible(stack.active)) {
+    toast('Calque masqué — cochez sa case dans le panneau Calques pour y poser du texte')
+    return true
+  }
+  return false
+}
+
 /**
- * TEXTE (vague 8, T7 — décision E). Le seul verbe que `texte.ts` ne sait pas
- * conjuguer est POSER : il compose des contours, `main.ts` les fait entrer dans
- * le document. Et il les fait entrer par le chemin ORDINAIRE — `addStroke`,
- * `mountStroke`, `tiles.invalidate`, `persist.markDirty` — parce que c'est très
- * exactement ce que la décision E achète : pas un genre de géométrie nouveau,
- * donc aucun des dix sites qui re-tessellisent depuis `s.points` n'a à savoir
- * qu'un « B » n'est pas un gribouillis.
+ * L'ENGAGEMENT d'un bloc posé, plein ou en contour : UN pas d'historique.
+ *
+ * L'`opId` DU BLOC EST RETENU POUR LA FAÇADE (T9). `poserLeBloc` ne rend rien —
+ * c'est un chemin de bouton —, mais `dessin.texte` doit dire quel pas
+ * d'annulation son appel a créé (contrat d'`opId`, `src/api/schema.ts`). Il est
+ * écrit ICI, au site du `push`, et lu une seule fois par `poserTexte` qui l'a
+ * remis à `null` juste avant d'appeler : un pense-bête à UN écrivain et à un
+ * lecteur qui le vide, jamais un état partagé.
+ */
+function texteEngage(ops: HistoryOp[], couleur: string): number {
+  stack.touch(stack.activeId)
+  opTexteApi = history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
+  // USAGE ENGAGÉ de la couleur (vague 5, T5) : le texte est posé, la couleur a servi.
+  paletteApi.noterUsage(couleur)
+  return ops.length
+}
+
+/**
+ * TEXTE (vague 8, T7 ; lettres pleines, décision de Reda du 15/11). Le seul
+ * verbe que `texte.ts` ne sait pas conjuguer est POSER : il compose des îlots de
+ * glyphes, `main.ts` les fait entrer dans le document. Et il les fait entrer par
+ * le chemin du POT DE PEINTURE — `addAplat`, `enrolerTrait`, `tiles.invalidate`,
+ * `persist.markDirty`, `persist.preparerGenres` — parce qu'un îlot (un contour
+ * extérieur et ses trous) est exactement ce qu'un aplat porte : rendu, tuiles,
+ * export, sélection, transformation, gomme et persistance le savent déjà.
  *
  * Le pas d'historique est UN SEUL `batch` : un bloc de texte est un geste, et
  * ⌘Z doit le retirer entier — sinon la pile rendrait le mot lettre par lettre,
@@ -39555,33 +39588,56 @@ installTexte(
     enregistrer: () => persist.markTexte(texteEnregistrement()),
     couleur: () => paletteApi.getColor(),
     zoom: () => camera.zoom,
-    poser: (traits, drawZoom, couleur, alpha, epaisseur, nd) => {
-      // Les MÊMES refus que le posé de pinceau, et par la même porte : un
-      // calque verrouillé ou invisible qui accepterait du texte serait une
-      // exception à retenir, et un refus muet est indiscernable d'un bug.
-      if (stack.isLocked(stack.activeId)) {
-        toast('Calque verrouillé — déverrouillez-le pour y poser du texte')
-        return -1
+    poser: (aplats, drawZoom, couleur, nd) => {
+      if (texteRefuse()) return -1
+      const ops: HistoryOp[] = []
+      for (const a of aplats) {
+        // Le contrat d'`addAplat` : une géométrie PROUVÉE. Un îlot illisible
+        // (impossible par construction : ≥ 3 sommets par anneau, coordonnées
+        // finies) est nommé à la console et sauté, jamais posé de travers.
+        const raison = raisonAnneauxInvalides(a.anneaux, a.debuts)
+        if (raison !== null) {
+          console.warn(`[encre] texte : îlot de glyphe écarté — ${raison}`)
+          continue
+        }
+        /**
+         * `nd`, LE NŒUD DE LA BOÎTE (A53) — et surtout pas `ndNaissance()` :
+         * la boîte vit dans le nœud de la caméra AU POSÉ QUI L'A OUVERTE
+         * (`texte.ts`, `Composition.nd`), ses `a.ox/a.oy` et son `drawZoom`
+         * sont dans les unités de CE nœud-là. Le nœud du regard, si la caméra
+         * a changé d'étage depuis, poserait les glyphes à 2³² de leur place et
+         * gonflerait `maxDrawZoomDoc` de 4·10⁹ (la butée du constat n°22). La
+         * façade et le banc ouvrent leurs boîtes à la racine : `nd = 0`, le
+         * chemin d'avant.
+         */
+        const rec = addAplat(a.anneaux, a.debuts, { genre: 'unie' }, a.ox, a.oy, drawZoom, couleur, stack.activeId, nd)
+        // Même entretien que tout objet neuf, par la porte commune : sans
+        // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
+        // purge avant que la tuile qui le porte soit recuite (leçon n°49).
+        enrolerTrait(rec)
+        tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
+        persist.markDirty(rec.id)
+        ops.push({ type: 'add', id: rec.id, nom: 'Texte' }) // nommé pour la pilule d'historique (P6)
       }
-      if (!stack.effVisible(stack.active)) {
-        toast('Calque masqué — cochez sa case dans le panneau Calques pour y poser du texte')
-        return -1
-      }
+      if (ops.length === 0) return 0
+      // La montée de la base part DÈS la pose, comme au pot de peinture : un
+      // onglet fermé dans les 800 ms ne perd pas le premier texte plein.
+      persist.preparerGenres()
+      return texteEngage(ops, couleur)
+    },
+    /**
+     * L'ATTRIBUT CONTOUR (arbitrage du lead, 15/11) : le chemin d'avant les
+     * lettres pleines, au bit — chaque contour de glyphe devient un TRAIT par la
+     * porte ordinaire (`addStroke`, `enrolerTrait`, `tiles.invalidate`).
+     */
+    poserTraits: (traits, drawZoom, couleur, alpha, epaisseur, nd) => {
+      if (texteRefuse()) return -1
       /**
        * LE RAYON EST BAKÉ (leçon n°59) : le 3ᵉ canal des points EST la largeur
-       * finale, et le chemin baké ne rappelle plus perfect-freehand. C'est ce
-       * qu'il faut ici pour trois raisons qui se cumulent — un contour de
-       * glyphe n'a ni pression, ni fuseau d'extrémité (il est FERMÉ : ses deux
-       * bouts sont le même point), et le streamline arrondirait les angles
-       * d'un « M » ou d'un « W ».
-       *
-       * ET `exactCenterline` (constat n°18) : `bakedRadius` ne court-circuite
-       * que perfect-freehand — la passe de LISSAGE SPLINE, elle, reste sur le
-       * chemin de tout trait, et c'est ELLE qui arrondit les angles du E, du L
-       * et du V (9 px de dessin mesurés à 200 px de corps, contre les 0,004 px
-       * de `TOL_DESSIN` auxquels la fonte a été aplatie). La précaution du
-       * streamline avait été prise contre le mauvais lisseur ; les points
-       * rangés SONT le contour, il n'y a rien à interpréter.
+       * finale — un contour de glyphe n'a ni pression, ni fuseau d'extrémité, et
+       * le streamline arrondirait les angles d'un « M ». ET `exactCenterline`
+       * (constat n°18) : la passe de LISSAGE SPLINE arrondissait les angles du
+       * E, du L et du V ; les points rangés SONT le contour.
        */
       const brosse: BrushOptions = {
         size: epaisseur,
@@ -39593,46 +39649,19 @@ installTexte(
       }
       const ops: HistoryOp[] = []
       for (const t of traits) {
+        // Jamais verrouillé en épaisseur (un texte grossit avec le dessin) ; `nd`
+        // = le nœud de la BOÎTE (A53, cf. `poser`).
         const rec = addStroke(
           t.points, t.ox, t.oy, drawZoom, brosse, couleur,
-          // Jamais verrouillé en épaisseur : un texte doit grossir avec le
-          // dessin, comme l'encre à côté de lui.
-          /**
-           * `nd`, LE NŒUD DE LA BOÎTE (A53) — et surtout pas `ndNaissance()` :
-           * la boîte vit dans le nœud de la caméra AU POSÉ QUI L'A OUVERTE
-           * (`texte.ts`, `Composition.nd`), ses `t.ox/t.oy` et son `drawZoom`
-           * sont dans les unités de CE nœud-là. Le nœud du regard, si la caméra
-           * a changé d'étage depuis, poserait les glyphes à 2³² de leur place et
-           * gonflerait `maxDrawZoomDoc` de 4·10⁹ (la butée du constat n°22). La
-           * façade et le banc ouvrent leurs boîtes à la racine : `nd = 0`, le
-           * chemin d'avant.
-           */
           false, alpha, stack.activeId, nd, false, false,
         )
-        // Même entretien que tout trait neuf, par la porte commune : sans
-        // `recentStrokes`, un bloc posé en vue DENSE serait démonté par la
-        // purge avant que la tuile qui le porte soit recuite (leçon n°49).
         enrolerTrait(rec)
         tiles.invalidate(rec.nd ?? 0, rec.wx0, rec.wy0, rec.wx1, rec.wy1)
         persist.markDirty(rec.id)
-        ops.push({ type: 'add', id: rec.id, nom: 'Texte' }) // nommé pour la pilule d'historique (P6)
+        ops.push({ type: 'add', id: rec.id, nom: 'Texte' })
       }
       if (ops.length === 0) return 0
-      stack.touch(stack.activeId)
-      /**
-       * L'`opId` DU BLOC EST RETENU POUR LA FAÇADE (T9). `poserLeBloc` ne rend
-       * rien — c'est un chemin de bouton, et un bouton n'a pas d'appelant à qui
-       * répondre —, mais `dessin.texte` doit dire quel pas d'annulation son
-       * appel a créé (contrat d'`opId`, `src/api/schema.ts`). Il est écrit ICI,
-       * au site du `push`, et lu une seule fois par `poserTexte` qui l'a remis à
-       * `null` juste avant d'appeler : un pense-bête à UN écrivain et à un
-       * lecteur qui le vide, jamais un état partagé.
-       */
-      opTexteApi = history.push(ops.length === 1 ? ops[0]! : { type: 'batch', ops })
-      // USAGE ENGAGÉ de la couleur (vague 5, T5), au même titre qu'un trait :
-      // le texte est posé, la couleur a servi.
-      paletteApi.noterUsage(couleur)
-      return ops.length
+      return texteEngage(ops, couleur)
     },
   },
   // Le centre de la vue dans le nœud de la CAMÉRA, avec son zoom LOCAL (A53) : la

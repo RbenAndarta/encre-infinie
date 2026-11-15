@@ -5278,8 +5278,8 @@ await jouer('BANC — API interne : le kit de style survit au rechargement', asy
     const txt = await appeler2('dessin.texte', {
       cadre: { type: 'vue' }, x: 200, y: 300, texte: 'Encre', taille: 90, couleur: '#202020',
     })
-    j.cas('T9 · dessin.texte pose des contours de glyphes, en UN pas d’annulation',
-      'au moins 5 traits',
+    j.cas('T9 · dessin.texte pose des lettres PLEINES, en UN pas d’annulation',
+      'au moins 5 objets (un aplat par lettre)',
       `ok ${txt.ok} · ${txt.ok ? `${txt.sortie.ids.length} trait(s)` : `${txt.erreur.code} ${txt.erreur.message}`}`,
       txt.ok === true && txt.sortie.ids.length >= 5)
     const avantUndo = await page.evaluate(() => window.__encre.strokes.filter((s) => !s.deleted).length)
@@ -5330,11 +5330,11 @@ await jouer('BANC — API interne : le kit de style survit au rechargement', asy
     }
     const mesures = []
     for (const n of [60, 120, 180, 240, 300]) mesures.push(await mesurerTexte(n))
-    j.note(`coût de dessin.texte par longueur : ${mesures.map((m) => `${m.n} car → pas ${m.pas} ms (mur ${m.ms}, ${m.contours} contours)`).join(' · ')}`)
+    j.note(`coût de dessin.texte par longueur : ${mesures.map((m) => `${m.n} car → pas ${m.pas} ms (mur ${m.ms}, ${m.contours} objets)`).join(' · ')}`)
     const auPlafond = await mesurerTexte(TEXTE_MAX_ATTENDU)
     j.cas('T9 · dessin.texte AU PLAFOND de son schéma tient sous une frame',
       `${TEXTE_MAX_ATTENDU} caractères : le PAS de la file sous 16 ms`,
-      `${auPlafond.contours} contour(s) · pas ${auPlafond.pas} ms (mur ${auPlafond.ms} ms, dont ~18 d’attente de frame)`,
+      `${auPlafond.contours} objet(s) · pas ${auPlafond.pas} ms (mur ${auPlafond.ms} ms, dont ~18 d’attente de frame)`,
       auPlafond.contours > 0 && auPlafond.pas < 16)
     const troplong = await appeler2('dessin.texte', {
       cadre: { type: 'vue' }, x: 500, y: 500, taille: 20, texte: PHRASE.repeat(6).slice(0, TEXTE_MAX_ATTENDU + 1),
@@ -5415,12 +5415,21 @@ await jouer('BANC — API interne : le kit de style survit au rechargement', asy
      * modèle : un panneau laissé en « majuscules » aurait rendu EN CAPITALES un
      * texte qu'il croyait minuscule, sans qu'aucun refus ne le dise. Le nombre
      * de CONTOURS sépare les deux cas (« abc » en fait 5, « ABC » en fait 6) —
-     * une grandeur qui distingue vraiment ce qu'elle prétend distinguer.
+     * une grandeur qui distingue vraiment ce qu'elle prétend distinguer. Depuis
+     * les lettres PLEINES (15/11), un contour est un ANNEAU d'aplat : le nombre
+     * d'OBJETS (3 de chaque côté) ne sépare plus rien (leçon n°85), on compte
+     * donc les anneaux sur le document.
      */
     const contoursDe = async () => {
       const r = await appeler2('dessin.texte', { cadre: CADRE_TEXTE, x: 300, y: 700, taille: 60, texte: 'abc' })
+      const n = r.ok
+        ? await page.evaluate((ids) => ids.reduce((t, id) => {
+          const s = window.__encre.strokes[id]
+          return t + (s.forme === 'aplat' ? s.debutsAnneaux.length - 1 : 1)
+        }, 0), r.sortie.ids)
+        : -1
       await appeler2('historique.annuler')
-      return r.ok ? r.sortie.ids.length : -1
+      return n
     }
     const contoursUsine = await contoursDe()
     await page.evaluate(() => window.__encre.texteOps.majuscules(true))

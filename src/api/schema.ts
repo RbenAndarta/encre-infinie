@@ -798,11 +798,13 @@ const SCHEMA_STYLE_PROMPT: Schema = {
  * LE TEXTE.
  *
  * ⚠️ IL NE PREND NI `brosse` NI la `taille` DU PROFIL DE STYLE, et l'omission
- * est le contrat : un contour de glyphe est posé avec une brosse fixe à rayon
- * baké (`main.ts`, le poseur de bloc), pas avec une brosse du dessinateur.
- * `taille` désigne donc ici le CORPS du texte, en unités de cadre — un même mot
- * pour deux grandeurs aurait fait apprendre au modèle la mauvaise. Un `style`
- * de preset reste accepté : il n'y sert qu'à la couleur et à l'opacité.
+ * est le contrat : une lettre est posée PLEINE, en aplat opaque (`main.ts`, le
+ * poseur de bloc), pas avec une brosse du dessinateur. `taille` désigne donc
+ * ici le CORPS du texte, en unités de cadre — un même mot pour deux grandeurs
+ * aurait fait apprendre au modèle la mauvaise. Un `style` de preset reste
+ * accepté : il n'y sert qu'à la couleur (et à l'opacité, en contour). PLEIN par
+ * défaut ; `contour: true` pose le texte en contour et honore alors `epaisseur`
+ * et `opacite`, qu'en plein la réponse déclare ignorées (`avertissements`).
  */
 const SCHEMA_TEXTE: Schema = {
   t: 'objet',
@@ -849,6 +851,10 @@ const SCHEMA_TEXTE: Schema = {
     style: S_PROFIL_STYLE.style!,
     couleur: S_PROFIL_STYLE.couleur!,
     opacite: S_PROFIL_STYLE.opacite!,
+    /** L'attribut Contour : absent ou faux = lettres pleines. */
+    contour: { t: 'booleen' },
+    /** Épaisseur du contour, en unités de cadre (lue en contour seulement). */
+    epaisseur: { t: 'nombre', min: 0.0001, max: 1e6 },
   },
   requis: ['x', 'y', 'texte', 'taille'],
 }
@@ -1001,7 +1007,7 @@ export const SCHEMAS = {
   'dessin.texte': {
     entree: SCHEMA_TEXTE,
     description:
-      'Pose un texte en CONTOURS de glyphes. `x` est le centre horizontal de la colonne, `y` la ligne de DÉPART ; `taille` est le corps et `largeur` la colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
+      'Pose un texte en LETTRES PLEINES (opaques, les trous des lettres percés) ; `contour: true` le pose en contour (traits), avec `epaisseur` (unités de cadre) et `opacite`. `x` est le centre horizontal de la colonne, `y` la ligne de DÉPART ; `taille` est le corps et `largeur` la colonne (le retour à la ligne), tous en unités de cadre. Un seul pas d’annulation pour tout le bloc. En plein, `epaisseur` et `opacite` sont ignorées et la réponse le dit dans `avertissements` : l’opacité d’un texte plein se règle à son calque. Les réglages du panneau de texte ne s’appliquent pas : ce qui n’est pas demandé ici est à sa valeur d’usine.',
     mutante: true,
   },
   /* ─────────────────────── T7 — voir et cadrer ─────────────────────────── */

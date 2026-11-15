@@ -1184,6 +1184,7 @@ export function commandesDessin(
         couleur?: string; style?: string; opacite?: number
         alignement?: 'gauche' | 'centre' | 'droite' | 'justifie'
         calqueId?: number; objet?: string
+        contour?: boolean; epaisseur?: number
       }) => {
         /**
          * LA DEMANDE PART AU PREMIER PAS, ET ELLE EST MÉMOÏSÉE CHEZ L'APPELANT
@@ -1224,12 +1225,18 @@ export function commandesDessin(
           const centre = versMonde(r, e.x, e.y)
           /**
            * LE PRESET N'EST LU QUE POUR SA COULEUR ET SON OPACITÉ, et le schéma
-           * dit déjà pourquoi : un contour de glyphe est posé avec une brosse fixe
-           * à rayon baké, pas avec celle du dessinateur. `profilDuStyle` est quand
-           * même le chemin — c'est lui qui REFUSE un preset inconnu en nommant les
-           * connus, et se le réécrire ici en aurait fait un second refus à tenir
-           * d'accord (leçon n°79). Sans `style`, on ne l'appelle pas : il exigerait
-           * une brosse et une taille que cette commande n'a pas.
+           * dit déjà pourquoi : une lettre est posée avec une géométrie fixe
+           * (aplat plein, ou contour à rayon baké), pas avec une brosse du
+           * dessinateur. `profilDuStyle` est quand même le chemin — c'est lui qui
+           * REFUSE un preset inconnu en nommant les connus, et se le réécrire ici
+           * en aurait fait un second refus à tenir d'accord (leçon n°79). Sans
+           * `style`, on ne l'appelle pas : il exigerait une brosse et une taille
+           * que cette commande n'a pas.
+           *
+           * PLEIN par défaut, CONTOUR sur demande (`contour: true`, arbitrage du
+           * lead du 15/11). En plein, une `epaisseur` ou une `opacite` reçue n'a
+           * rien à quoi s'appliquer : elle est IGNORÉE et la réponse le dit
+           * (`avertissements`) — jamais une erreur, jamais le silence (n°64).
            */
           const preset = e.style === undefined ? null : profilDuStyle(kit(), { style: e.style }, hote)
           const n0 = hote.strokes.length
@@ -1269,7 +1276,14 @@ export function commandesDessin(
               // de la palette — le comportement du bouton, et donc le seul que
               // l'utilisateur reconnaîtra.
               couleur: e.couleur ?? preset?.couleur,
-              opacite: e.opacite ?? preset?.alpha,
+              contour: e.contour === true,
+              // L'épaisseur suit la MÊME conversion que le corps : unités de
+              // cadre → monde par `r.u`, la conversion vers le dessin restant au
+              // module de texte (leçon n°50).
+              epaisseurMonde: e.epaisseur === undefined ? undefined : e.epaisseur * r.u,
+              // Explicite, ou celle du preset — seulement si l'un des deux la
+              // donne : en plein, sa simple PRÉSENCE vaut un avertissement.
+              opacite: e.opacite ?? (e.contour === true ? preset?.alpha : undefined),
             })
           } finally {
             rendreLeCalque()
@@ -1284,8 +1298,8 @@ export function commandesDessin(
           if (!res.ok) throw erreur(res.code ?? 'interne', `texte refusé — ${res.raison ?? 'raison inconnue'}`)
           /**
            * LES IDS SONT LUS SUR LE DOCUMENT, jamais comptés d'après ce qu'on
-           * croit avoir demandé : c'est le poseur qui décide combien de contours
-           * un « É » fait (leçon n°48).
+           * croit avoir demandé : c'est le poseur qui décide combien d'aplats
+           * (ou de traits, en contour) un « É » fait (leçon n°48).
            */
           const ids: number[] = []
           for (let id = n0; id < hote.strokes.length; id++) {
@@ -1302,7 +1316,12 @@ export function commandesDessin(
            */
           const opNom = e.objet !== undefined && nommer !== null ? nommer(ids, e.objet) : null
           hote.repeindre()
-          return { ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? res.opId }
+          return {
+            ids, boite: boiteDesTraits(hote, ids, r), opId: opNom ?? res.opId,
+            // Présent seulement s'il y a quelque chose à dire (la forme d'une
+            // réponse sans surprise reste celle d'avant).
+            ...(res.avertissements.length > 0 ? { avertissements: res.avertissements } : {}),
+          }
         }
         return {
           pas(): boolean {

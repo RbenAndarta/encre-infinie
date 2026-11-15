@@ -368,8 +368,10 @@ export interface ApiHote {
     largeurMonde?: number
     alignement?: 'gauche' | 'centre' | 'droite' | 'justifie'
     couleur?: string
+    contour?: boolean
+    epaisseurMonde?: number
     opacite?: number
-  }): { ok: boolean; raison: string | null; code: 'entree-invalide' | 'verrou' | 'interne' | null; opId: number | null }
+  }): { ok: boolean; raison: string | null; code: 'entree-invalide' | 'verrou' | 'interne' | null; avertissements: string[]; opId: number | null }
   /** Les polices EMBARQUÉES, prêtes. Attendue avant le premier `dessin.texte` :
    * un refus rendu au modèle doit être une vraie impossibilité, pas une course
    * perdue au premier appel. */

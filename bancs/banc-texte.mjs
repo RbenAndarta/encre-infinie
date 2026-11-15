@@ -1,39 +1,25 @@
 /**
- * BANC TEXTE — « la vectorisation est plus que médiocre » (constat n°18).
+ * BANC TEXTE — « la vectorisation est plus que médiocre » (constat n°18), puis
+ * les LETTRES PLEINES (décision de Reda du 15/11).
  *
  * Deux captures de Reda : à l'édition, « ONELOVE » est net, les angles du E, du
- * L et du V sont vifs. Une fois posé (9 traits), les angles s'arrondissent.
- * Cause tranchée : une lettre posée devient un `StrokeRec` ordinaire, donc elle
- * traverse `smoothCenterline`, le lissage conçu pour la main levée.
+ * L et du V sont vifs. Une fois posé (9 traits), les angles s'arrondissaient :
+ * une lettre posée devenait un `StrokeRec`, donc traversait `smoothCenterline`.
+ * Le correctif n°18 (`exactCenterline`) l'avait fermé ; les lettres PLEINES le
+ * ferment par construction — une lettre posée est un APLAT, dont les côtés SONT
+ * les segments du contour de fonte, sans ligne centrale ni lissage. Le cas 5-6
+ * le mesure AU BIT (côtés exactement horizontaux ou verticaux du L et des E) ;
+ * le zigzag à main levée (cas 8) prouve que le lissage, lui, reste où il doit.
+ * Le mode `ENCRE_N18=avant` (l'A/B des TRAITS de texte) n'a plus d'objet et a
+ * été retiré avec eux.
  *
- * L'oracle est dans `oracle-fonte.mjs`, avec la justification de ses deux
- * sources. Ce fichier-ci ne fait que poser le texte et poser les questions.
+ * La partie « lettres pleines » (`texte-plein-partie.mjs`) lit l'ÉCRAN : encre
+ * dans les lettres, papier dans les trous, à tous les régimes de rendu et sous
+ * tous les consommateurs du document.
  *
- * ══════════════ LE DÉFAUT EST FERMÉ — LES DEUX MODES S'INVERSENT ══════════════
- *
- * Ce banc a d'abord été écrit VERT SUR UN DÉFAUT OUVERT : il assérait l'écart
- * de 9 px sous des noms qui le disaient (`N°18 OUVERT`), et un second jeu
- * d'attentes attendait sous `ENCRE_N18=corrige`. Le correctif est tombé
- * (`BrushOptions.exactCenterline`), donc **le défaut n'est plus le comportement
- * normal et le mode corrigé devient le DÉFAUT** :
- *
- *     npm run banc:texte              → le comportement ATTENDU : écart NUL
- *     ENCRE_N18=avant npm run banc:texte → les attentes d'AVANT le correctif
- *
- * Le second mode est conservé — c'est l'A/B du constat n°18, pas une porte de
- * CI : sur CETTE révision il est ROUGE, et c'est précisément ce qu'il prouve.
- * Il redevient vert sur une révision antérieure au correctif. Aucune assertion
- * n'a été réécrite pour la bascule : les deux jeux d'attentes existaient déjà.
- *
- * ══════════════════ LA MESURE EST AU BIT, PLUS SOUS TOLÉRANCE ══════════════════
- *
- * La première version lisait la ligne centrale dans l'export SVG, qui écrit ses
- * coordonnées à UNE décimale : elle plafonnait à « ≤ 0,15 px » et ne pouvait
- * pas prouver le « 0 EXACTEMENT » du constat. La sonde `__encre.centerline(id)`
- * existe désormais et rend les `Float64` du moteur ; les mesures passent par
- * elle. L'export SVG reste lu à côté, comme SECOND témoin — `centerlineFor` et
- * `tessellateStroke` portent la même passe en deux exemplaires (leçon n°66), et
- * les faire mesurer le même trait est la seule façon de voir qu'ils s'accordent.
+ *     npm run banc:texte                          → tout
+ *     ENCRE_TEXTE_PARTIE=creation npm run banc:texte → la création immédiate seule
+ *     ENCRE_TEXTE_PARTIE=plein npm run banc:texte    → les lettres pleines seules
  */
 
 import { fileURLToPath } from 'node:url'
@@ -42,82 +28,34 @@ import { mkdirSync } from 'node:fs'
 import { frame, geste, jouer, ouvrir } from './harnais.mjs'
 import { recharger, choisirOutil, obstacle, etat } from './pilote.mjs'
 import { appuyerTexte, ouvrirOngletActions } from './barre-pilote.mjs'
+import { lettresPleines } from './texte-plein-partie.mjs'
 import {
-  apparier,
   cheminsSvg,
   ecartMax,
   empreinte,
   ligneCentraleRendue,
   ligneCentraleSonde,
-  verifierContreGpu,
 } from './oracle-fonte.mjs'
 
 /* ─────────────── les grandeurs, ANNONCÉES avant toute mesure ─────────────── */
 
 /** Le mot de la capture de Reda. */
 const MOT = 'ONELOVE'
-/** Ses contours : O(2) N(1) E(1) L(1) O(2) V(1) E(1). Vérifié contre la
- * composition avant toute mesure — c'est la garde de la leçon n°95. */
+/** Ses contours : O(2) N(1) E(1) L(1) O(2) V(1) E(1) — les ANNEAUX des aplats
+ * posés. Vérifié contre la composition avant toute mesure — c'est la garde de
+ * la leçon n°95. */
 const CONTOURS = 9
+/** Ses APLATS (lettres pleines) : un par glyphe, aucune lettre n'ayant deux
+ * morceaux ; les contreformes des O sont des trous, pas des aplats. */
+const APLATS = 7
 
-/**
- * TAILLE DE POSE — 200, et ce chiffre est CHOISI, pas trouvé.
- *
- * Le dégât est proportionnel à la longueur des segments : l'arrondi vaut
- * `0,5 · d · sin(θ/2)` avec `d = min(l/2, 16)` (`CORNER_CLAMP`,
- * `tessellate.ts:112`). Sous ~64 px de corps, les fûts d'un E font moins de
- * 32 px et `d` retombe à `l/2` — l'écart mesuré tombe alors à ~2,5 px, en
- * dessous du seuil du constat, sans que le défaut ait changé de nature.
- * 200 place la mesure dans le régime que le constat décrit (segments ≥ 32 px),
- * qui est aussi celui d'un titre — l'usage où Reda l'a vu.
- *
- * Le chiffre est donc une CONDITION DE MESURE, pas un réglage à recopier
- * ailleurs. Les deux régimes sont relevés dans le rapport.
- */
+/** TAILLE DE POSE — 200 : le régime d'un titre, celui où Reda a vu le constat
+ * n°18 (segments du E ≥ 32 px). Une CONDITION DE MESURE, pas un réglage. */
 const TAILLE = 200
 
-/** Ce que le lissage coûtait aux angles droits, en px de dessin (mode `avant`). */
-const ECART_DEFAUT_MIN = 5
-/**
- * Ce que le correctif promet : **ZÉRO, au bit** — et non « sous tolérance ».
- *
- * Le court-circuit `exactCenterline` est une RECOPIE (`copyCenterline`) : la
- * ligne centrale sort telle qu'elle est entrée, il n'y a aucune arithmétique
- * pour introduire un epsilon. Un seuil non nul ici rendrait le banc complaisant
- * — il passerait aussi sur un lissage simplement adouci.
- */
+/** Ce que le court-circuit `exactCenterline` promet au trait QUI EN PORTE : zéro,
+ * au bit — seuil de la contre-preuve CP1 (le zigzag, lui, n'en porte pas). */
 const ECART_CORRIGE_MAX = 0
-/**
- * Ce que les COURBES doivent garder dans les deux régimes : elles sont déjà
- * denses (l'aplatissement à `TOL_DESSIN` les échantillonne finement), donc le
- * lissage n'a presque rien à couper. Ce cas n'est pas décoratif — il prouve que
- * le défaut est aux ANGLES et pas partout, donc qu'un correctif qui ne toucherait
- * qu'aux courbes serait à côté.
- */
-const ECART_COURBES_MAX = 0.15
-/** Marge d'appariement chemin ↔ trait : le lissage RENTRE les angles, jamais de
- * plus que le pire écart attendu, et la boîte ne peut que rétrécir. */
-const MARGE_APPARIEMENT = 12
-/** Quantification du fichier SVG : 0,05 px par axe, deux fois sur `x`. */
-const TOL_QUANTIF = 0.15
-/**
- * Tolérance sonde ↔ sommets GPU. Elle n'absorbe qu'UNE chose : les positions du
- * GPU sont des `Float32`, la sonde des `Float64`. À ~500 px de coordonnée,
- * l'ulp du `Float32` vaut ~3·10⁻⁵ px ; 10⁻³ laisse trois ordres de marge et
- * reste 5 000 fois sous le plus petit écart que le lissage produisait.
- */
-const TOL_GPU = 1e-3
-/**
- * ZOOM du cas 10 — le point que PERSONNE n'avait exercé.
- *
- * Le constat AFFIRME que le LOD ne casse rien : les ancres du lissage ne
- * dépendent pas de `quality`, seul le nombre de `steps` en dépend, et le
- * court-circuit rend `m = n` quel que soit `detail`. C'est la seule affirmation
- * du correctif qui n'était pas instrumentée. ×20 est franc : `detail` passe de
- * 1 à 20, donc `quality` de 1 à √20 ≈ 4,47 — le zigzag témoin, lui, DOIT gagner
- * des sub-points, sinon c'est que le zoom n'est jamais arrivé au tessellateur.
- */
-const ZOOM_CIBLE = 20
 
 /** Le trait À MAIN LEVÉE de la contre-preuve — un zigzag à angles vifs, donc
  * le plus sensible qui soit au lissage. Dans une zone du canvas vérifiée libre
@@ -140,26 +78,11 @@ const ECART_MAIN_LEVEE_MIN = 0.5
 const EMPREINTE_ZIGZAG = 'bebf0850'
 
 /**
- * DÉCALAGE DU SABOTAGE (contre-preuve n°2), en px de dessin.
- *
- * La contre-preuve a dû CHANGER avec le correctif, et c'est le signe qu'elle
- * travaille : tant que le L était arrondi, « l'écart du L est-il nul ? » suffisait
- * à saborder l'oracle. Il EST nul désormais, et la question ne saborde plus rien.
- * On lui donne donc la vraie ligne centrale du L contre une source translatée :
- * s'il rend encore zéro, c'est qu'il ne mesure rien. 7 px, soit 1 750 fois la
- * tolérance d'aplatissement de la fonte et sous le pire écart du lissage.
+ * DÉCALAGE DU SABOTAGE (contre-preuve n°2), en px de dessin : un sommet du L
+ * décalé de 7 px doit faire voir à l'oracle des angles vifs un côté OBLIQUE —
+ * sinon il ne mesure rien (leçon n°104 : saboter l'instrument).
  */
 const DECALAGE_SABOTAGE = 7
-
-/**
- * LE CORRECTIF EST LE COMPORTEMENT NORMAL — c'est le défaut du banc.
- *
- * `ENCRE_N18=avant` rejoue les attentes d'avant le correctif (rouge ici, vert
- * sur une révision antérieure). `ENCRE_N18=corrige` reste accepté : c'est le nom
- * sous lequel la tranche du correctif a rendu ce banc vert, et le casser ferait
- * mentir son rapport.
- */
-const CORRIGE = process.env.ENCRE_N18 !== 'avant'
 
 /* ─────────────────────────────── outillage ─────────────────────────────── */
 
@@ -234,22 +157,21 @@ async function poserLeMot(page) {
       const poses = new Set(vivants.map((s) => s.id).filter((id) => !avant.includes(id)))
       return {
         police: lect.policeCourante,
-        contours: c === null ? -1 : c.contours,
+        objets: c === null ? -1 : c.objets,
+        anneaux: c === null ? -1 : c.anneaux,
         glyphes: c === null ? -1 : c.glyphes,
         tailleReglee: lect.etat.taille,
         traits: vivants.map((s) => ({
           id: s.id,
           pose: poses.has(s.id),
-          n: s.points.length / 3,
-          pts: Array.from(s.points),
-          // Les deux drapeaux du correctif : celui qui existe, et celui qui
-          // n'existe pas encore (`undefined` aujourd'hui).
-          bakedRadius: s.brush.bakedRadius === true,
-          exactCenterline: s.brush.exactCenterline === true,
-          gpu: E.tessGeo(s.id).pos,
-          // LA SONDE — `centerlineFor(rec.points, tessOptionsFor(rec))`, donc
-          // la ligne centrale du moteur en `Float64`, sans quantification.
-          ligne: E.centerline(s.id),
+          forme: s.forme ?? 'trait',
+          // Un APLAT : ses anneaux (px de dessin) et leurs débuts ; un TRAIT :
+          // ses points et sa ligne centrale (la SONDE, `centerlineFor`).
+          anneaux: s.forme === 'aplat' ? Array.from(s.anneaux) : null,
+          debuts: s.forme === 'aplat' ? Array.from(s.debutsAnneaux) : [0, 0],
+          n: s.forme === 'aplat' ? s.anneaux.length / 2 : s.points.length / 3,
+          pts: s.forme === 'aplat' ? null : Array.from(s.points),
+          ligne: s.forme === 'aplat' ? null : E.centerline(s.id),
         })),
         svg: E.svgTexte('tout', false),
       }
@@ -261,8 +183,9 @@ async function poserLeMot(page) {
 /**
  * IDENTIFIE UNE LETTRE PAR SON NOMBRE DE SOMMETS, jamais par son rang.
  *
- * Le L de DejaVu Sans est le seul contour à 7 points, le E le seul à 13 (il y
- * en a deux, le mot en porte deux). Un rang codé en dur mesurerait le E sur le
+ * Le L de DejaVu Sans est le seul contour à 6 sommets utiles, le E le seul à 12
+ * (7 et 13 points en comptant celui qui referme la boucle ; il y en a deux, le
+ * mot en porte deux). Un aplat ne garde que les sommets utiles. Un rang codé en dur mesurerait le E sur le
  * contour du L le jour où la fonte ou le mot changent, en silence ; une
  * identification par la géométrie ÉCHOUE bruyamment. Les lettres droites ont un
  * nombre de sommets indépendant de la taille de pose (aucune courbe à aplatir),
@@ -270,7 +193,7 @@ async function poserLeMot(page) {
  * ainsi.
  */
 function parSommets(traits, n) {
-  return traits.filter((t) => t.pose && t.n === n)
+  return traits.filter((t) => t.pose && t.forme === 'aplat' && t.debuts.length === 2 && t.n === n)
 }
 
 /* ═══════════ CRÉATION IMMÉDIATE (UI § 5.1, tranche v1-texte) ═══════════ */
@@ -354,9 +277,9 @@ async function creationImmediate(j) {
         Math.abs(l1.dxCentre ?? 1) <= OK_CENTRE && Math.abs(l1.dyCentre ?? 1) <= OK_CENTRE && (await traits()) === t0)
     // Le texte du lead (garde, point 6) : il ne promet plus qu'Échap POSE — sur
     // une boîte vierge, Échap la retire et Terminé ne pose rien.
-    j.cas('CI-1 · le toast de création : tapez · toucher le canevas DÉPLACE la boîte · Terminé pose en contours (⌘Z)',
-      '« Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire) »', `« ${toast1} »`,
-      toast1 === 'Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire)')
+    j.cas('CI-1 · le toast de création : tapez · toucher le canevas DÉPLACE la boîte · Terminé pose (⌘Z)',
+      '« Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose (⌘Z le retire) »', `« ${toast1} »`,
+      toast1 === 'Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose (⌘Z le retire)')
 
     /* ── CI-2 · les lettres-RACCOURCIS vont au bloc (et remplacent « Texte ») ── */
     const av2 = { pastille: await pastille(), outil: (await lire()).outil }
@@ -387,8 +310,8 @@ async function creationImmediate(j) {
     const l3b = await lire()
     const t3b = await traits()
     const toast3b = await toast()
-    j.cas('CI-3b · Échap POSE le bloc tapé en traits (le toast le dit au passé)',
-      'composition close · traits ajoutés · toast « Texte posé en contours … ⌘Z »',
+    j.cas('CI-3b · Échap POSE le bloc tapé (le toast le dit au passé)',
+      'composition close · objets ajoutés · toast « Texte posé en lettres pleines … ⌘Z »',
       { actif: l3b.actif, traits: [t0, t3b], toast: toast3b },
       !l3b.actif && t3b > t0 && toast3b.startsWith('Texte posé') && /⌘Z/.test(toast3b))
     await page.evaluate(() => document.activeElement?.blur?.())
@@ -526,15 +449,15 @@ async function creationImmediate(j) {
         } else {
           const t13 = await traits()
           const pas13 = await pas()
-          // Le nombre ATTENDU se lit sur la composition (contours prêts à poser),
-          // jamais compté de tête : le « e » a une contreforme, « Texte » en fait 7.
-          const contours13 = await page.evaluate(() => window.__encre.texte().composition?.contours ?? -1)
+          // Le nombre ATTENDU se lit sur la composition (aplats prêts à poser),
+          // jamais compté de tête : un îlot par lettre, « Texte » en fait 5.
+          const contours13 = await page.evaluate(() => window.__encre.texte().composition?.objets ?? -1)
           await geste(cdp, [[c13[0], c13[1], 0.5]])
           await frame(page, 3)
           const l13 = await lire()
           const apres13 = { traits: await traits(), pas: await pas(), toast: await toast() }
           j.cas(`CI-13 · un posé en (${c13[0]}, ${c13[1]}) hors d’une boîte NON vierge « Texte » la POSE (comportement d’avant, inchangé)`,
-            'composition close · exactement les contours annoncés posés, aucun trait de pinceau · +1 pas d’historique · toast « Texte posé »',
+            'composition close · exactement les aplats annoncés posés, aucun trait de pinceau · +1 pas d’historique · toast « Texte posé »',
             { actif: l13.actif, contours: contours13, traits: [t13, apres13.traits], pas: [pas13, apres13.pas], toast: apres13.toast },
             !l13.actif && contours13 > 0 && apres13.traits === t13 + contours13 && apres13.pas === pas13 + 1 && apres13.toast.startsWith('Texte posé'))
           await page.evaluate(() => document.activeElement?.blur?.())
@@ -636,7 +559,12 @@ async function creationImmediate(j) {
       let y0 = Infinity, y1 = -Infinity
       for (const t of s) { y0 = Math.min(y0, t.wy0); y1 = Math.max(y1, t.wy1) }
       const zoom = window.__encre.camera.zoom
-      return { ok: true, n: s.length, hauteurEcran: +((y1 - y0) * zoom).toFixed(2) }
+      // Les ANNEAUX (contours) du bloc : un aplat par lettre depuis les lettres
+      // pleines, mais le compte des contours reste celui de la fonte (B 3, O 2,
+      // J 1, A 2) — la grandeur qui prouve qu'aucune lettre n'est tronquée.
+      let anneaux = 0
+      for (const t of s) anneaux += t.forme === 'aplat' ? t.debutsAnneaux.length - 1 : 1
+      return { ok: true, n: s.length, anneaux, hauteurEcran: +((y1 - y0) * zoom).toFixed(2) }
     })
     /**
      * LE SEUIL EST 1,5 CORPS, ET IL A ÉTÉ MESURÉ, PAS SUPPOSÉ : le J de DejaVu
@@ -647,8 +575,8 @@ async function creationImmediate(j) {
      */
     const SEUIL_UNE_LIGNE = 1.5 * 64
     j.cas('CI-11 · A25 : « BOJA » posé par l’API sans largeur tient sur UNE ligne',
-      `hauteur du bloc < ${SEUIL_UNE_LIGNE} px à l’écran (une ligne, descendante du J comprise), 8 contours`,
-      r11, r11.ok === true && r11.n === 8 && r11.hauteurEcran < SEUIL_UNE_LIGNE)
+      `hauteur du bloc < ${SEUIL_UNE_LIGNE} px à l’écran (une ligne, descendante du J comprise), 4 aplats portant 8 contours`,
+      r11, r11.ok === true && r11.n === 4 && r11.anneaux === 8 && r11.hauteurEcran < SEUIL_UNE_LIGNE)
     if (r11.ok) {
       await page.evaluate(() => window.encre.appeler('historique.annuler'))
       await frame(page, 2)
@@ -910,10 +838,14 @@ async function creationImmediate(j) {
 /* ─────────────────────────────── le banc ─────────────────────────────── */
 
 await jouer(
-  `BANC TEXTE — contour de fonte vs lissage (constat n°18)${CORRIGE ? '' : ' [mode AVANT-CORRECTIF]'}`,
+  'BANC TEXTE — angles exacts (constat n°18), création immédiate, lettres pleines',
   async (j) => {
     if (process.env.ENCRE_TEXTE_PARTIE === 'creation') {
       await creationImmediate(j)
+      return
+    }
+    if (process.env.ENCRE_TEXTE_PARTIE === 'plein') {
+      await lettresPleines(j)
       return
     }
     const { page, cdp, erreurs, fermer } = await ouvrir({ query: '?seed=1', w: 1280, h: 800 })
@@ -929,306 +861,103 @@ await jouer(
       await tracerZigzag(page, cdp)
       const d = await poserLeMot(page)
 
-      /* ── 1. PRÉMISSE — on mesure bien les 9 contours du bloc, et rien d'autre ── */
+      /* ── 1. PRÉMISSE — le bloc devient des APLATS : un par îlot, un anneau par contour ── */
+      /**
+       * LETTRES PLEINES (15/11) : « ONELOVE » ne pose plus 9 traits mais 7
+       * APLATS (un par glyphe : aucun n'a deux morceaux) portant 9 ANNEAUX (les
+       * deux O ont leur contreforme). La composition les annonce par la même
+       * fonction que la pose (`objets`, `anneaux`) — garde de la leçon n°95.
+       */
       const poses = d.traits.filter((t) => t.pose)
       const prem = {
         police: d.police,
-        contoursAnnonces: d.contours,
+        objetsAnnonces: d.objets,
+        anneauxAnnonces: d.anneaux,
         glyphes: d.glyphes,
-        traitsPoses: poses.length,
+        aplatsPoses: poses.filter((t) => t.forme === 'aplat').length,
+        anneauxPoses: poses.reduce((n, t) => n + (t.debuts.length - 1), 0),
         taille: d.tailleReglee,
         cheminsSvg: cheminsSvg(d.svg).length,
-        traitsDoc: d.traits.length,
+        objetsDoc: d.traits.length,
       }
       const mauvais = ecart(prem, {
         police: 'DejaVuSans#0',
-        contoursAnnonces: CONTOURS,
+        objetsAnnonces: APLATS,
+        anneauxAnnonces: CONTOURS,
         glyphes: MOT.length,
-        traitsPoses: CONTOURS,
+        aplatsPoses: APLATS,
+        anneauxPoses: CONTOURS,
         taille: TAILLE,
       })
       const chemins = cheminsSvg(d.svg)
-      const ok1 = mauvais === null && chemins.length === d.traits.length
+      const ok1 = mauvais === null && chemins.length === d.traits.length && poses.length === APLATS
       j.cas(
-        `1 · PRÉMISSE — ${CONTOURS} contours posés, ${CONTOURS} traits, autant de chemins que de traits`,
-        `police DejaVuSans#0, ${CONTOURS} contours, ${MOT.length} glyphes, taille ${TAILLE}, chemins = traits`,
+        `1 · PRÉMISSE — ${APLATS} aplats posés portant ${CONTOURS} anneaux, autant de chemins SVG que d’objets`,
+        `police DejaVuSans#0, ${APLATS} objets et ${CONTOURS} anneaux annoncés ET posés, ${MOT.length} glyphes, taille ${TAILLE}, chemins = objets`,
         mauvais === null ? prem : `PRÉMISSE FAUSSE — ${mauvais}`,
         ok1,
       )
       if (!ok1) {
         j.note(await tombe('texte-1-premisse'))
         j.note('les cas suivants mesureraient un chemin jamais emprunté — arrêt de la mesure')
-        j.cas('2..8 · non joués', 'prémisse tenue', 'prémisse fausse', false)
+        j.cas('5..8 · non joués', 'prémisse tenue', 'prémisse fausse', false)
       } else {
-        /* ── 2. PRÉMISSE — l'appariement chemin ↔ trait se PROUVE ── */
+        /* ── 5 & 6. LES ANGLES DU L ET DES E SONT VIFS — AU BIT ── */
         /**
-         * DEUX LECTURES DE LA MÊME LIGNE CENTRALE, et elles ne font pas le même
-         * travail. `rendus` vient de la SONDE (`__encre.centerline`) : c'est par
-         * elle que passent toutes les MESURES, parce qu'elle rend les `Float64`
-         * du moteur et permet d'exiger zéro au bit. `rendusSvg` vient de
-         * l'export : il sert de SECOND témoin (leçon n°66, les deux jumeaux) et
-         * porte l'empreinte historique du zigzag.
+         * Un aplat n'a ni ligne centrale ni lissage : ses côtés SONT les
+         * segments du contour de fonte. Le L et le E de DejaVu n'ont que des
+         * côtés horizontaux et verticaux ; leurs sommets, recopiés de la fonte
+         * par la même arithmétique (`aplatsDuBloc`), partagent donc EXACTEMENT
+         * leur abscisse ou leur ordonnée d'un sommet au suivant. Un lissage, un
+         * arrondi d'angle ou une densification casserait cette égalité au bit.
+         * Repérés par leur NOMBRE de sommets (6 pour le L, 12 pour le E), jamais
+         * par leur rang (leçon n°95, cf. `parSommets`).
          */
-        const rendus = d.traits.map((t) => ligneCentraleSonde(t.ligne))
+        const axial = (t) => {
+          const n = t.anneaux.length / 2
+          let obliques = 0
+          for (let i = 0; i < n; i++) {
+            const k = (i + 1) % n
+            if (t.anneaux[i * 2] !== t.anneaux[k * 2] && t.anneaux[i * 2 + 1] !== t.anneaux[k * 2 + 1]) obliques++
+          }
+          return { id: t.id, sommets: n, obliques }
+        }
+        const L = parSommets(poses, 6).map(axial)
+        const E = parSommets(poses, 12).map(axial)
+        j.cas('5 · le L posé a ses 6 angles VIFS (côtés exactement horizontaux ou verticaux)', '1 aplat à 6 sommets, 0 côté oblique', L,
+          L.length === 1 && L.every((m) => m.obliques === 0))
+        j.cas('6 · les deux E posés ont leurs 12 angles VIFS', '2 aplats à 12 sommets, 0 côté oblique', E,
+          E.length === 2 && E.every((m) => m.obliques === 0))
+        const leL = parSommets(poses, 6)[0]
+        if (leL !== undefined) {
+          const decale = { ...leL, anneaux: leL.anneaux.slice() }
+          decale.anneaux[0] += DECALAGE_SABOTAGE
+          sabotage = { decalage: DECALAGE_SABOTAGE, ...axial(decale) }
+        }
+
+        /* ── 8. LE TRAIT À MAIN LEVÉE — son lissage doit RESTER, À L'IDENTIQUE ── */
+        const rendus = d.traits.map((t) => (t.ligne === null ? [] : ligneCentraleSonde(t.ligne)))
         const rendusSvg = chemins.map(ligneCentraleRendue)
-        const desappariés = []
-        for (let i = 0; i < d.traits.length; i++) {
-          const e = apparier(d.traits[i].pts, rendusSvg[i], MARGE_APPARIEMENT)
-          if (e !== null) desappariés.push(`#${i} (id ${d.traits[i].id}) : ${e}`)
-        }
-        j.cas(
-          '2 · PRÉMISSE — chaque chemin est apparié à SON trait',
-          'aucune divergence de boîte englobante',
-          desappariés.length === 0 ? `${d.traits.length} chemins appariés` : desappariés,
-          desappariés.length === 0,
-        )
-
-        /* ── 3. PRÉMISSE — les points de la SONDE sont ceux que le GPU dessine ── */
-        let absents = 0
-        let pireGpu = 0
-        for (let i = 0; i < d.traits.length; i++) {
-          const v = verifierContreGpu(rendus[i], d.traits[i].gpu, TOL_GPU)
-          absents += v.absents
-          if (v.pire > pireGpu) pireGpu = v.pire
-        }
-        j.cas(
-          '3 · PRÉMISSE — les points de la SONDE sont des sommets de la tessellation',
-          `0 point absent, écart ≤ ${TOL_GPU} px (arrondi Float32 du GPU)`,
-          { pointsAbsents: absents, pireEcart: pireGpu },
-          absents === 0 && pireGpu <= TOL_GPU,
-        )
-
-        /* ── 3bis. PRÉMISSE — les DEUX jumeaux disent la même chose (leçon n°66) ── */
-        /**
-         * `centerlineFor` (la sonde, l'export SVG) et `tessellateStroke` (l'écran)
-         * portent la MÊME passe de lissage en deux exemplaires, et le correctif
-         * vient de toucher les deux. Le cas 3 prouve déjà sonde ↔ GPU ; celui-ci
-         * ferme le triangle sonde ↔ FICHIER, dont la désynchronisation serait
-         * silencieuse. Même compte de points ET mêmes coordonnées à la
-         * quantification près.
-         */
-        const comptes = []
-        let pireSvg = 0
-        for (let i = 0; i < d.traits.length; i++) {
-          if (rendus[i].length !== rendusSvg[i].length) {
-            comptes.push(`#${i} : sonde ${rendus[i].length} vs SVG ${rendusSvg[i].length}`)
-            continue
-          }
-          for (let k = 0; k < rendus[i].length; k++) {
-            const e = Math.hypot(rendus[i][k][0] - rendusSvg[i][k][0], rendus[i][k][1] - rendusSvg[i][k][1])
-            if (e > pireSvg) pireSvg = e
-          }
-        }
-        j.cas(
-          "3bis · PRÉMISSE — la sonde et l'export SVG s'accordent (leçon n°66)",
-          `mêmes comptes de sub-points, écart ≤ ${TOL_QUANTIF} px (quantification du fichier)`,
-          { desaccordsDeCompte: comptes, pireEcart: +pireSvg.toFixed(4) },
-          comptes.length === 0 && pireSvg <= TOL_QUANTIF,
-        )
-
-        /* ── 4. GARDE DE PRÉMISSE — le drapeau AVANT toute mesure de zéro ── */
-        /**
-         * BLOQUANTE, et c'est tout son intérêt (leçon n°95) : mesurer un écart
-         * nul sur des traits qui ne portent PAS `exactCenterline`, ce serait
-         * mesurer zéro sur un chemin jamais emprunté — le défaut exact des
-         * quatre bancs complaisants du projet. Les cas 5 à 11 ne se jouent donc
-         * pas si cette garde tombe.
-         */
-        const avecDrapeau = poses.filter((t) => t.exactCenterline).length
-        const avecBaked = poses.filter((t) => t.bakedRadius).length
-        const ok4 = j.cas(
-          CORRIGE ? '4 · GARDE — exactCenterline posé sur les 9 contours' : '4 · N°18 OUVERT — aucun drapeau de géométrie exacte',
-          CORRIGE ? `exactCenterline = true sur ${CONTOURS}/${CONTOURS}` : `exactCenterline absent sur ${CONTOURS}/${CONTOURS}, bakedRadius présent sur ${CONTOURS}/${CONTOURS}`,
-          { exactCenterline: avecDrapeau, bakedRadius: avecBaked, sur: poses.length },
-          CORRIGE ? avecDrapeau === CONTOURS : avecDrapeau === 0 && avecBaked === CONTOURS,
-        )
-
-        if (CORRIGE && !ok4) {
-          j.note('drapeau absent : mesurer 0 px ici prouverait un chemin jamais emprunté (leçon n°95)')
-          j.cas('5..11 · non joués', 'garde de prémisse tenue', 'exactCenterline absent des traits posés', false)
+        const idx = new Map(d.traits.map((t, i) => [t.id, i]))
+        const zig = d.traits.find((t) => !t.pose && t.forme === 'trait' && t.n > 10 && t.n < 200)
+        if (zig === undefined) {
+          j.cas('8 · le zigzag à main levée est lissé', `écart ≥ ${ECART_MAIN_LEVEE_MIN} px`, 'zigzag introuvable dans le document', false)
         } else {
-          /* ── 5 & 6. LA MESURE — le L, puis les deux E ── */
-          const idx = new Map(d.traits.map((t, i) => [t.id, i]))
-          const mesurer = (t) => ({ id: t.id, sommets: t.n, ...ecartMax(rendus[idx.get(t.id)], t.pts) })
-          const L = parSommets(poses, 7).map(mesurer)
-          const E = parSommets(poses, 13).map(mesurer)
-          const N = parSommets(poses, 11).map(mesurer)
-          const V = parSommets(poses, 8).map(mesurer)
-          const courbes = poses.filter((t) => t.n > 100).map(mesurer)
-
-          /** Le L sert deux fois : au cas 11 (découpe) et au sabotage de la CP2. */
-          const leL = parSommets(poses, 7)[0]
-          if (leL !== undefined) {
-            const decalee = leL.pts.slice()
-            for (let i = 0; i < decalee.length; i += 3) decalee[i] += DECALAGE_SABOTAGE
-            sabotage = { decalage: DECALAGE_SABOTAGE, ...ecartMax(rendus[idx.get(leL.id)], decalee) }
-          }
-
+          const m = ecartMax(rendus[idx.get(zig.id)], zig.pts)
           /**
-           * DEUX GRANDEURS, PAS UNE, dans le régime corrigé :
-           *  - `brut` (l'écart NON arrondi) contre zéro — `max` est arrondi à 3
-           *    décimales pour le journal, et afficherait `0` pour 0,0004 ;
-           *  - `points === sommets` : le court-circuit rend `m = n`, alors que le
-           *    lissage démultiplie (le L passe de 7 points à 44). Un écart nul
-           *    obtenu avec 44 sub-points dirait qu'on a densifié, pas recopié.
+           * L'EMPREINTE EST LUE SUR L'EXPORT SVG, et c'est délibéré : c'est la
+           * seule des deux lectures qui ait un AVANT. `EMPREINTE_ZIGZAG` a été
+           * relevée sur la révision d'avant le correctif n°18 ; la sonde, elle,
+           * fait partie de ce diff-là, une empreinte de sonde n'aurait rien à
+           * quoi se comparer.
            */
-          const exact = (m) => m.brut <= ECART_CORRIGE_MAX && m.points === m.sommets
-          const verdict = (liste, attendus) =>
-            liste.length === attendus && liste.every((m) => (CORRIGE ? exact(m) : m.max >= ECART_DEFAUT_MIN))
-
-          const okL = verdict(L, 1)
+          const emp = empreinte(rendusSvg[idx.get(zig.id)])
+          mainLevee = { id: zig.id, sommets: zig.n, subPoints: m.points, max: m.max, mediane: m.mediane, empreinte: emp }
           j.cas(
-            CORRIGE ? '5 · le L suit son contour AU BIT' : '5 · N°18 OUVERT — le L est arrondi',
-            CORRIGE ? `1 contour à 7 sommets, écart = ${ECART_CORRIGE_MAX} px et 7 sub-points` : `1 contour à 7 sommets, écart ≥ ${ECART_DEFAUT_MIN} px`,
-            L,
-            okL,
-          )
-          if (!okL) j.note(await tombe('texte-5-L'))
-
-          const okE = verdict(E, 2)
-          j.cas(
-            CORRIGE ? '6 · les deux E suivent leur contour AU BIT' : '6 · N°18 OUVERT — les deux E sont arrondis',
-            CORRIGE ? `2 contours à 13 sommets, écart = ${ECART_CORRIGE_MAX} px et 13 sub-points` : `2 contours à 13 sommets, écart ≥ ${ECART_DEFAUT_MIN} px`,
-            E,
-            okE,
-          )
-          if (!okE) j.note(await tombe('texte-6-E'))
-
-          j.note(`N (11 sommets) : ${JSON.stringify(N.map((m) => m.max))} — V (8 sommets) : ${JSON.stringify(V.map((m) => m.max))}`)
-
-          /* ── 7. LES COURBES, elles, sont déjà fidèles — le défaut est aux ANGLES ── */
-          const okC =
-            courbes.length === 4 &&
-            courbes.every((m) => m.max <= ECART_COURBES_MAX) &&
-            (!CORRIGE || courbes.every(exact))
-          j.cas(
-            '7 · les contours COURBES (les deux O) restent fidèles',
-            `4 contours denses, écart ≤ ${ECART_COURBES_MAX} px — le défaut est aux angles, pas partout`,
-            courbes.map((m) => ({ id: m.id, sommets: m.sommets, max: m.max, subPoints: m.points })),
-            okC,
-          )
-
-          /* ── 8. LE TRAIT À MAIN LEVÉE — son lissage doit RESTER, À L'IDENTIQUE ── */
-          const zig = d.traits.find((t) => !t.pose && t.n > 10 && t.n < 200)
-          if (zig === undefined) {
-            j.cas('8 · le zigzag à main levée est lissé', `écart ≥ ${ECART_MAIN_LEVEE_MIN} px`, 'zigzag introuvable dans le document', false)
-          } else {
-            const m = ecartMax(rendus[idx.get(zig.id)], zig.pts)
-            /**
-             * L'EMPREINTE EST LUE SUR L'EXPORT SVG, et c'est délibéré : c'est la
-             * seule des deux lectures qui ait un AVANT. `EMPREINTE_ZIGZAG` a été
-             * relevée sur la révision d'avant le correctif ; la sonde, elle, fait
-             * partie du diff du correctif, une empreinte de sonde n'aurait rien à
-             * quoi se comparer.
-             */
-            const emp = empreinte(rendusSvg[idx.get(zig.id)])
-            mainLevee = { id: zig.id, sommets: zig.n, subPoints: m.points, max: m.max, mediane: m.mediane, empreinte: emp }
-            j.cas(
-              "8 · le zigzag à MAIN LEVÉE est lissé À L'IDENTIQUE (le correctif ne le touche PAS)",
-              `écart ≥ ${ECART_MAIN_LEVEE_MIN} px ET empreinte ${EMPREINTE_ZIGZAG}, relevée AVANT le correctif`,
-              mainLevee,
-              m.max >= ECART_MAIN_LEVEE_MIN && emp === EMPREINTE_ZIGZAG,
-            )
-          }
-
-          /* ── 10. LE ZOOM — le LOD ne réveille pas le lissage ── */
-          /**
-           * Le seul point du constat qui n'était pas instrumenté. `tessOptionsFor`
-           * pose `detail = camera.zoom / drawZoom`, dont `smoothCenterline` tire
-           * `quality = min(20, √detail)` : à ×20, `quality` passe de 1 à ~4,47.
-           * Le court-circuit ne lit ni l'un ni l'autre, donc `m = n` doit tenir.
-           *
-           * `zoomAtDirect` — le chemin du PINCEMENT — et non `zoomAt`, qui n'écrit
-           * que la CIBLE et laisse le zoom rendu la rejoindre par un lissage de
-           * ~90 ms : la mesure porterait sur un zoom en pleine course.
-           */
-          const zAtteint = await page.evaluate((z) => {
-            const E = window.__encre
-            E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, z / E.camera.zoom)
-            return E.camera.zoom
-          }, ZOOM_CIBLE)
-          await frame(page, 3)
-          const lignesZ = await page.evaluate(
-            (ids) => ids.map((id) => window.__encre.centerline(id)),
-            d.traits.map((t) => t.id),
-          )
-          const rendusZ = lignesZ.map(ligneCentraleSonde)
-          const posesZ = poses.map((t) => ({ id: t.id, sommets: t.n, ...ecartMax(rendusZ[idx.get(t.id)], t.pts) }))
-          /**
-           * COMPLICITÉ DE LA MESURE : le zoom doit être ARRIVÉ au tessellateur.
-           * Le témoin est le zigzag, dont la spline se raffine avec `quality`.
-           * S'il ne gagne pas de sub-points, le cas ne prouve rien du LOD — il
-           * prouve seulement qu'on a lu deux fois la même chose.
-           */
-          const subZig = zig === undefined ? [0, 0] : [rendus[idx.get(zig.id)].length, rendusZ[idx.get(zig.id)].length]
-          const okZ =
-            Math.abs(zAtteint - ZOOM_CIBLE) / ZOOM_CIBLE <= 1e-6 &&
-            subZig[1] > subZig[0] &&
-            posesZ.length === CONTOURS &&
-            posesZ.every((m) => (CORRIGE ? exact(m) : m.max >= ECART_DEFAUT_MIN))
-          j.cas(
-            `10 · au zoom ×${ZOOM_CIBLE}, la ligne centrale ne bouge pas`,
-            CORRIGE
-              ? `zoom ×${ZOOM_CIBLE} atteint, zigzag densifié (témoin du LOD), écart des 9 = ${ECART_CORRIGE_MAX} px`
-              : `zoom ×${ZOOM_CIBLE} atteint, zigzag densifié, écart des 9 ≥ ${ECART_DEFAUT_MIN} px`,
-            { zoom: +zAtteint.toFixed(4), subPointsZigzag: subZig, pire: Math.max(...posesZ.map((m) => m.max)), sommets: posesZ.map((m) => m.points) },
-            okZ,
-          )
-          // LE CAS RANGE CE QU'IL A SORTI : un zoom qui survit à son cas ferait
-          // mesurer le cas 11 à ×20 sans que rien ne le dise (leçon n°49
-          // appliquée au banc lui-même).
-          await page.evaluate(() => {
-            const E = window.__encre
-            E.camera.zoomAtDirect(E.camera.viewW / 2, E.camera.viewH / 2, 1 / E.camera.zoom)
-          })
-          await frame(page, 2)
-
-          /* ── 11. LE MORCEAU DÉCOUPÉ — l'avertissement de la leçon n°56, mesuré ── */
-          /**
-           * Le drapeau est PROPRE AU TEXTE, jamais dérivé de `bakedRadius` : tous
-           * les morceaux découpés portent `bakedRadius`, et les dispenser du
-           * lissage pour autant ferait diverger un morceau coupé de son parent
-           * intact. Ce que ce cas exige est l'autre moitié du contrat — un morceau
-           * de TEXTE, lui, hérite bien du drapeau (`bakedBrush` recopie la brosse)
-           * et reste exact.
-           */
-          const coupe = leL === undefined ? null : await page.evaluate(
-            ([id, k]) => {
-              const E = window.__encre
-              const r = E.split(id, k)
-              if (r === null) return null
-              return r.morceaux.map((mid) => {
-                const s = E.strokes[mid]
-                return {
-                  id: mid,
-                  n: s.points.length / 3,
-                  pts: Array.from(s.points),
-                  exactCenterline: s.brush.exactCenterline === true,
-                  bakedRadius: s.brush.bakedRadius === true,
-                  ligne: E.centerline(mid),
-                }
-              })
-            },
-            [leL.id, 3],
-          )
-          const morceaux = (coupe ?? []).map((mo) => ({
-            id: mo.id,
-            sommets: mo.n,
-            exactCenterline: mo.exactCenterline,
-            bakedRadius: mo.bakedRadius,
-            ...ecartMax(ligneCentraleSonde(mo.ligne), mo.pts),
-          }))
-          const okM =
-            morceaux.length >= 2 &&
-            morceaux.every((mo) => mo.bakedRadius && mo.exactCenterline === CORRIGE) &&
-            (!CORRIGE || morceaux.every(exact))
-          j.cas(
-            '11 · un morceau DÉCOUPÉ du L garde le drapeau et reste exact',
-            CORRIGE
-              ? `≥ 2 morceaux, exactCenterline = true sur chacun, écart = ${ECART_CORRIGE_MAX} px`
-              : '≥ 2 morceaux, exactCenterline absent de chacun (le drapeau n’existe pas)',
-            morceaux.map((mo) => ({ id: mo.id, sommets: mo.sommets, exact: mo.exactCenterline, max: mo.max, subPoints: mo.points })),
-            okM,
+            "8 · le zigzag à MAIN LEVÉE est lissé À L'IDENTIQUE (le texte plein ne le touche PAS)",
+            `écart ≥ ${ECART_MAIN_LEVEE_MIN} px ET empreinte ${EMPREINTE_ZIGZAG}, relevée AVANT le correctif n°18`,
+            mainLevee,
+            m.max >= ECART_MAIN_LEVEE_MIN && emp === EMPREINTE_ZIGZAG,
           )
         }
       }
@@ -1435,9 +1164,9 @@ await jouer(
       )
       j.cas(
         'C.3 · (d) pendant la frappe, la phrase est au FUTUR',
-        'la note annonce la pose future en contours',
+        'la note annonce la pose future en lettres pleines',
         `« ${frappe.note.slice(0, 40)}… »`,
-        /^(?:À poser|Se posera)\b/i.test(frappe.note) && /contours/i.test(frappe.note),
+        /^(?:À poser|Se posera)\b/i.test(frappe.note) && /plein/i.test(frappe.note),
       )
 
       await page.evaluate(() => window.__encre.texteOps.taper('def'))
@@ -1498,38 +1227,36 @@ await jouer(
         `corps ${lu.corpsVisible} · vide ${lu.videVisible}`,
         lu.corpsVisible === true && lu.videVisible === false)
       /**
-       * L'ORACLE PORTE SUR LA **PLACE**, PAS SUR LA PRÉSENCE — et ce n'est pas
-       * un assouplissement, c'est le contraire. « la note contient contour »
-       * passait DÉJÀ au run rouge : la note disait « …, contour de 2 px », au
-       * milieu de la fiche technique, où personne ne lit un avertissement. Un
-       * cas vert avant le correctif n'aurait rien prouvé (leçon n°104). On
-       * exige donc que « contour » arrive AVANT la fiche, repérée par sa propre
-       * formule (« px de dessin ») et non par une chaîne du correctif : le banc
-       * ne récite pas la phrase qu'on va écrire, il mesure leur ORDRE.
+       * L'ORACLE PORTE SUR LA **PLACE**, PAS SUR LA PRÉSENCE (A15) : ce que le
+       * texte deviendra s'annonce AVANT la fiche technique, repérée par sa
+       * propre formule (« px de dessin ») et non par une chaîne du correctif —
+       * le banc ne récite pas la phrase, il mesure leur ORDRE. Depuis les
+       * lettres pleines (15/11), l'annonce est « plein », et le mot « contour »
+       * ne doit plus apparaître NULLE PART dans ce que l'utilisateur lit.
        */
       const noteTexte = String(lu.note)
-      const iContour = noteTexte.search(/contour/i)
+      const iPlein = noteTexte.search(/plein/i)
       const iFiche = noteTexte.search(/px de dessin/i)
-      j.cas('A15 · pendant la frappe, la note VISIBLE annonce le CONTOUR EN TÊTE',
-        '« contour » avant la fiche technique (« px de dessin »)',
+      j.cas('A15 · pendant la frappe, la note VISIBLE annonce « plein » EN TÊTE',
+        '« plein » avant la fiche technique (« px de dessin »)',
         lu.noteVisible
-          ? `contour@${iContour} · fiche@${iFiche} · « ${noteTexte.slice(0, 90)}… »`
+          ? `plein@${iPlein} · fiche@${iFiche} · « ${noteTexte.slice(0, 90)}… »`
           : 'note MASQUÉE',
-        lu.noteVisible === true && iContour >= 0 && iFiche >= 0 && iContour < iFiche)
+        lu.noteVisible === true && iPlein >= 0 && iFiche >= 0 && iPlein < iFiche)
       // MÊME GARDE DE VISIBILITÉ que le cas frère, et pour la même raison : sans
       // elle, ce cas resterait vert panneau fermé (vérifié au run saboté), donc
       // il prouverait le contenu d'une phrase que personne ne peut lire.
-      j.cas('A15 · elle dit aussi ce que ça n’est PAS (des lettres pleines)',
-        'la note contient « plein »',
+      j.cas('A15 · la note ne dit plus « contour » (le vocabulaire suit les lettres pleines)',
+        'aucun « contour » dans la note',
         lu.noteVisible ? `« ${noteTexte.slice(0, 120)}… »` : 'note MASQUÉE',
-        lu.noteVisible === true && /plein/i.test(noteTexte))
+        lu.noteVisible === true && !/contour/i.test(noteTexte))
 
       // Le toast de POSE le redit une fois — la dernière occasion de le lire.
       await page.evaluate(() => window.__encre.texteOps.poser())
       await frame(page, 2)
       const toast = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '')
       j.cas('A15 · le message de pose redit en quoi le texte a été posé',
-        'le toast contient « contour »', `« ${toast} »`, /contour/i.test(toast))
+        'le toast contient « plein » et pas « contour »', `« ${toast} »`, /plein/i.test(toast) && !/contour/i.test(toast))
       /**
        * C.3 · (d) LES DEUX TEMPS SE RÉPONDENT. Le panneau parle d'un bloc qui
        * n'est pas encore dans le document (« À poser »), le toast d'un fait
@@ -1734,19 +1461,19 @@ await jouer(
 
       /* ── CONTRE-PREUVE n°1 : « le lissage a été désactivé PARTOUT » ── */
       j.cas(
-        'CP1 · « le lissage a été retiré partout, texte ET main levée »',
+        'CP1 · « le lissage a été retiré partout, main levée comprise »',
         `écart du zigzag ≤ ${ECART_CORRIGE_MAX} px`,
         mainLevee ?? 'cas 8 non joué',
         mainLevee !== null && mainLevee.max <= ECART_CORRIGE_MAX,
         { contrePreuve: true },
       )
 
-      /* ── CONTRE-PREUVE n°2 : « l'oracle rend zéro quoi qu'on lui donne » ── */
+      /* ── CONTRE-PREUVE n°2 : « l'oracle des angles vifs dit oui à tout » ── */
       j.cas(
-        "CP2 · « l'oracle mesure zéro sur tout »",
-        `écart du L nul alors que sa source est décalée de ${DECALAGE_SABOTAGE} px`,
+        "CP2 · « l'oracle des angles vifs dit oui à tout »",
+        `0 côté oblique alors qu’un sommet du L est décalé de ${DECALAGE_SABOTAGE} px`,
         sabotage ?? 'cas 5 non joué',
-        sabotage !== null && sabotage.brut <= ECART_CORRIGE_MAX,
+        sabotage !== null && sabotage.obliques === 0,
         { contrePreuve: true },
       )
 
@@ -1756,5 +1483,6 @@ await jouer(
       await fermer()
     }
     await creationImmediate(j)
+    await lettresPleines(j)
   },
 )

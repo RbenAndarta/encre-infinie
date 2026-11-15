@@ -1,5 +1,5 @@
 import { auBoutonUi, poserLectures, poserValeur } from './panneau-ui'
-import { Graphics } from 'pixi.js'
+import { Graphics, earcut } from 'pixi.js'
 import { boutonAuClavier, capteLesFleches, dansUnChamp as dansUnChampPartage, estUnChamp } from './champs'
 import type { Camera } from './camera'
 import { onPopoverChange, popoverActif, togglePopover } from './tools'
@@ -7,30 +7,32 @@ import { estRefus, lirePolice, type Police } from './police'
 import { estBoutGomme } from './types'
 import { estFichierBrosses } from './encrebrosse'
 import { ACCENT_GPU } from './theme'
-import { pointTracable, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
+import { pointTracable, rognerPolygone, segmentGarde, tousTracables, tracerPolyligneRognee } from './trace'
 import { citer } from './citer'
+import { classerContours, sommetsUtiles, type IlotGlyphe } from './glyphe-plein'
 
 /**
  * VAGUE 8, TRANCHE 7 — TEXTE : l'outil, la boîte, le style, les polices.
  * (docs/vague8-tranches.md, rangée 8.7, DÉCISION E.)
  *
- * ─────────────────── CE QUE LA DÉCISION E CHANGE DE TOUT ───────────────────
+ * ──────────────────────── LES LETTRES SONT PLEINES ───────────────────────
  *
  * Le mur du texte vectoriel n'est pas d'OBTENIR les contours d'un glyphe, c'est
- * de les REMPLIR (un « o » a un trou, et notre tessellateur ne sait remplir
- * aucun polygone — leçon n°1 : earcut est interdit sur un contour de trait).
+ * de les REMPLIR : un « o » a un trou, un « i » deux morceaux. La décision E
+ * (8.7) l'avait contourné en posant chaque contour comme un TRAIT — du texte
+ * creux, en contour. Depuis le 15/11 (décision de Reda : « plein, comme dans
+ * Procreate »), le mur est franchi par un genre que le moteur porte déjà :
+ * l'APLAT du pot de peinture, une zone à trous (`types.ts`, `AplatRec`).
+ * `glyphe-plein.ts` classe les contours de chaque glyphe en îlots (un extérieur
+ * et ses trous) ; chaque îlot devient un aplat. Ils héritent de tout ce que le
+ * pot de peinture a déjà payé : rendu (chunks, loupe du zoom profond, tuiles),
+ * gomme, sélection, transform, undo, persistance, `.encre`, export PNG/SVG/PDF.
  *
- * Mais un contour de glyphe EST une polyligne fermée. Passée dans le chemin de
- * traits existant avec un rayon constant, elle donne du **texte en contour** —
- * l'attribut *Outline* du panneau Attributes de Procreate, une fonction à part
- * entière. Et elle hérite GRATUITEMENT de tout : LOD au zoom, chunks, tuiles,
- * gomme, sélection, découpe, transform 3E, undo, persistance, export SVG et PDF.
- *
- * D'où la propriété qui décide de l'architecture de ce module : **il ne descend
- * AUCUN genre de géométrie nouveau dans le moteur**. Ce qu'il pose, ce sont des
- * `StrokeRec` ordinaires — les dix sites qui re-tessellisent depuis `s.points`
- * (mur n°2 du plan) ne le savent même pas. Les glyphes PLEINS sont la 8.8, avec
- * leur triangulateur et leur vrai prix.
+ * Ce module ne descend donc toujours AUCUN genre neuf dans le moteur : il pose
+ * des aplats ordinaires, « unis », OPAQUES (spec du pot de peinture § 1.8 :
+ * l'opacité se règle au calque, comme le texte de Procreate). Le texte EN
+ * CONTOUR survit comme ATTRIBUT (*Outline* de Procreate, `etat.contour`) : allumé,
+ * la pose reprend le chemin de la décision E, des traits ordinaires.
  *
  * ─────────────────────── CE QUI EST ÉDITABLE, ET CE QUI EST FIGÉ ────────────
  *
@@ -39,7 +41,7 @@ import { citer } from './citer'
  *
  *   • PENDANT la composition, tout est vivant — on tape, on change de police,
  *     de taille, d'alignement, on retire la boîte, le texte se re-coule ;
- *   • au « Terminé », le bloc devient N TRAITS ORDINAIRES et il est FIGÉ. On ne
+ *   • au « Terminé », le bloc devient N APLATS ORDINAIRES et il est FIGÉ. On ne
  *     re-tape plus dedans : on ⌘Z (un seul coup retire le bloc entier) et on
  *     recommence.
  *
@@ -101,16 +103,27 @@ export interface EtatTexte {
   interligne: number
   /** LIGNE DE BASE (*Baseline*) : décalage vertical du bloc, en px de dessin. */
   ligneBase: number
-  /** Opacité de l'encre posée. */
+  /**
+   * Opacité — RELUE ET PERSISTÉE, PLUS LUE PAR LE PANNEAU (lettres pleines,
+   * 15/11) : un aplat uni est opaque, l'opacité se règle au calque. Seule la
+   * façade la donne encore, et seulement en CONTOUR (`poserTexteApi`). Le champ
+   * reste pour relire sans avertissement les réglages d'avant.
+   */
   opacite: number
   alignement: Alignement
   souligne: boolean
   majuscules: boolean
   /**
-   * ÉPAISSEUR DU CONTOUR, en px de dessin. Ce curseur n'est PAS dans le
-   * handbook : chez Procreate le texte est plein et *Outline* est un booléen.
-   * Chez nous tout est contour (décision E), donc son épaisseur est le réglage
-   * qui décide de l'allure — l'omettre laisserait un seul rendu possible.
+   * L'attribut CONTOUR (*Outline* des attributs de Procreate, arbitrage du lead
+   * du 15/11) : éteint = lettres PLEINES (des aplats), le défaut ; allumé = le
+   * texte EN CONTOUR d'avant (chaque contour de glyphe devient un trait, décision
+   * E). Né au schéma 2 : un enregistrement plus ancien, qui ne le porte pas, se
+   * relit « plein », sans avertissement.
+   */
+  contour: boolean
+  /**
+   * ÉPAISSEUR DU CONTOUR, en px de dessin — lue seulement quand `contour` est
+   * allumé ; son curseur n'apparaît qu'alors (jamais un contrôle sans effet).
    */
   epaisseur: number
 }
@@ -125,6 +138,7 @@ const USINE: Required<EtatTexte> = {
   alignement: 'gauche',
   souligne: false,
   majuscules: false,
+  contour: false,
   epaisseur: 2,
 }
 
@@ -240,23 +254,43 @@ export interface TexteHote {
   /** Zoom courant, lu une fois à l'ouverture de la composition. */
   zoom(): number
   /**
-   * POSE le bloc : N traits ordinaires, UN seul pas d'undo. Rend le nombre de
-   * traits créés, ou `-1` si l'hôte a refusé (calque verrouillé, invisible…) —
-   * un refus laisse la composition OUVERTE, sinon le texte serait perdu sans
-   * que rien ne l'ait posé.
+   * POSE le bloc : N aplats, UN seul pas d'undo. Rend le nombre d'aplats
+   * créés, ou `-1` si l'hôte a refusé (calque verrouillé, invisible…) — un
+   * refus laisse la composition OUVERTE, sinon le texte serait perdu sans que
+   * rien ne l'ait posé.
    */
-  poser(traits: TraitTexte[], drawZoom: number, couleur: string, alpha: number, epaisseur: number, nd: number): number
+  poser(aplats: AplatTexte[], drawZoom: number, couleur: string, nd: number): number
+  /**
+   * POSE le bloc EN CONTOUR (attribut Contour) : N traits ordinaires, UN seul
+   * pas d'undo — le chemin d'avant les lettres pleines, au bit. Même contrat de
+   * retour que `poser`.
+   */
+  poserTraits(traits: TraitTexte[], drawZoom: number, couleur: string, alpha: number, epaisseur: number, nd: number): number
 }
 
-/** Un contour prêt à devenir un `StrokeRec`. L'origine est en MONDE (celui du
- * nœud de la composition, qui accompagne les traits jusqu'à `poser`), les points
- * en px de dessin RELATIFS au premier — exactement le contrat de `addStroke`. */
+/** Un contour prêt à devenir un `StrokeRec` (attribut Contour). L'origine est en
+ * MONDE (celui du nœud de la composition), les points en px de dessin RELATIFS au
+ * premier — exactement le contrat de `addStroke`. */
 export interface TraitTexte {
   ox: number
   oy: number
   /** Triplets `x, y, rayon` (px de dessin) ; le rayon est le 3ᵉ canal que
    * `bakedRadius` fait lire comme la largeur FINALE (leçon n°59). */
   points: Float32Array
+}
+
+/** Un ÎLOT de glyphe prêt à devenir un `AplatRec` (un contour extérieur et ses
+ * trous, `glyphe-plein.ts`). L'origine est en MONDE (celui du nœud de la
+ * composition, qui accompagne les aplats jusqu'à `poser`), les anneaux en px de
+ * dessin RELATIFS au premier sommet de l'extérieur — exactement le contrat
+ * d'`AplatRec.anneaux`. */
+export interface AplatTexte {
+  ox: number
+  oy: number
+  /** (x, y) en px de dessin, anneaux enchaînés : l'extérieur, puis ses trous. */
+  anneaux: Float32Array
+  /** Premier sommet de chaque anneau, plus le total (`nAnneaux + 1` entrées). */
+  debuts: Uint32Array
 }
 
 // ──────────────────────────── le registre de polices ─────────────────────────
@@ -471,13 +505,14 @@ const VALIDE: { [K in keyof Required<EtatTexte>]: (v: unknown) => EtatTexte[K] |
   alignement: (v) => (v === 'gauche' || v === 'centre' || v === 'droite' || v === 'justifie' ? v : null),
   souligne: (v) => (typeof v === 'boolean' ? v : null),
   majuscules: (v) => (typeof v === 'boolean' ? v : null),
+  contour: (v) => (typeof v === 'boolean' ? v : null),
   epaisseur: (v) => (estNombre(v) ? borner(v, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max) : null),
 }
 
 /** Version du schéma, et la date de naissance de chaque champ : un champ
  * manquant n'est une anomalie que si l'enregistrement PRÉTEND être assez récent
  * pour le porter (le motif de `DEPUIS` dans `guides.ts`). */
-const SCHEMA = 1
+const SCHEMA = 2
 const DEPUIS: { [K in keyof Required<EtatTexte>]: number } = {
   policeCle: 1,
   taille: 1,
@@ -488,6 +523,7 @@ const DEPUIS: { [K in keyof Required<EtatTexte>]: number } = {
   alignement: 1,
   souligne: 1,
   majuscules: 1,
+  contour: 2,
   epaisseur: 1,
 }
 
@@ -838,30 +874,152 @@ function miseCourante(): Mise {
   return composer(c.texte, c.bl * c.zoomBase, policeCourante())
 }
 
-// ───────────────────────── contours → traits ordinaires ──────────────────────
+// ──────────────────────── contours → aplats (lettres pleines) ─────────────────
 
 /**
  * TOLÉRANCE D'APLATISSEMENT des courbes de glyphe, en px de DESSIN.
  *
- * Le moteur a un LOD : la recuisson raffine les DISQUES du ruban au zoom, mais
- * la ligne centrale, elle, est figée au moment de la pose (ce sont les
- * `points[]` du trait). Une courbe aplatie trop grossièrement montrerait donc
- * des facettes PERMANENTES à fort zoom — la leçon n°5 (« toute finesse fixe
- * casse à un certain zoom ») prise par son autre bout : ici la finesse ne peut
- * pas être adaptative, donc elle doit être choisie pour le zoom où l'on
- * regardera. 0,004 px de dessin, c'est 0,4 px d'écart à un zoom ×100 sur le
- * texte — sous l'échantillonnage MSAA.
+ * Un aplat n'a pas de LOD : ses côtés sont figés au moment de la pose (ce sont
+ * ses `anneaux`). Une courbe aplatie trop grossièrement montrerait donc des
+ * facettes PERMANENTES à fort zoom — la leçon n°5 (« toute finesse fixe casse à
+ * un certain zoom ») prise par son autre bout : ici la finesse ne peut pas être
+ * adaptative, donc elle doit être choisie pour le zoom où l'on regardera.
+ * 0,004 px de dessin, c'est 0,4 px d'écart à un zoom ×100 sur le texte — sous
+ * l'échantillonnage MSAA.
  */
 const TOL_DESSIN = 0.004
 
 /**
- * Le bloc COMPOSÉ, prêt à poser. Chaque contour de chaque glyphe devient UN
- * trait ; le souligné en devient un de plus par ligne.
+ * UN GLYPHE CLASSÉ, en unités de FONTE : ses contours aplatis et ses îlots
+ * (`glyphe-plein.ts`) — la pose ET l'aperçu les lisent, une seule écriture de la
+ * règle. `tri` : la triangulation de chaque îlot, calculée à la demande par le
+ * seul repli de l'aperçu (boîte regardée hors de la garde du tracé).
+ */
+interface GlyphePlein {
+  contours: Float64Array[]
+  ilots: IlotGlyphe[]
+  contreSens: number
+  tri: Array<{ xy: Float64Array; indices: number[] }> | null
+}
+
+/**
+ * LE CACHE DES GLYPHES CLASSÉS, pour UNE fonte et UNE tolérance (donc un corps) :
+ * le premier glyphe d'une autre fonte ou d'un autre corps le vide. Sans lui,
+ * l'aperçu réaplatissait chaque glyphe à chaque frame d'un pan (`p.glyphe`
+ * alloue) et reclassait ses contours en plus. Borné par les glyphes distincts
+ * tapés dans la fonte courante.
+ */
+let pleinsPolice: Police | null = null
+let pleinsTol = 0
+const pleins = new Map<number, GlyphePlein>()
+
+function glyphePlein(p: Police, gid: number, tol: number): GlyphePlein {
+  if (p !== pleinsPolice || tol !== pleinsTol) {
+    pleins.clear()
+    pleinsPolice = p
+    pleinsTol = tol
+  }
+  let g = pleins.get(gid)
+  if (g === undefined) {
+    const contours = p.glyphe(gid, tol).contours
+    // Le bord d'un contour à deux tolérances près : une contreforme qui touche
+    // sa lettre reste un trou (unités de fonte, comme `tol`).
+    const cl = classerContours(contours, 2 * tol)
+    g = { contours, ilots: cl.ilots, contreSens: cl.contreSens, tri: null }
+    pleins.set(gid, g)
+  }
+  return g
+}
+
+/** Les triangles de chaque îlot du glyphe, en unités de fonte (repli de
+ * l'aperçu seulement : la pose les laisse au moteur, `aplat-rendu.ts`). */
+function trianglesGlyphe(g: GlyphePlein): NonNullable<GlyphePlein['tri']> {
+  if (g.tri !== null) return g.tri
+  g.tri = g.ilots.map((il) => {
+    const xy: number[] = []
+    const trous: number[] = []
+    for (const k of [il.ext, ...il.trous]) {
+      if (k !== il.ext) trous.push(xy.length / 2)
+      const ct = g.contours[k]!
+      const n = sommetsUtiles(ct)
+      for (let i = 0; i < n * 2; i++) xy.push(ct[i]!)
+    }
+    return { xy: Float64Array.from(xy), indices: earcut(xy, trous.length > 0 ? trous : undefined, 2) }
+  })
+  return g.tri
+}
+
+/**
+ * Le bloc COMPOSÉ, prêt à poser. Chaque ÎLOT de chaque glyphe devient UN aplat
+ * (son contour extérieur et ses trous) ; le souligné en devient un de plus par
+ * ligne, un rectangle.
  *
- * Les coordonnées sortent en px de DESSIN relatives au premier point du
- * contour, avec l'origine MONDE de ce point — c'est-à-dire exactement ce
- * qu'`addStroke` attend, et sans qu'aucune conversion ne reste à faire chez
+ * Les coordonnées sortent en px de DESSIN relatives au premier sommet de
+ * l'extérieur, avec l'origine MONDE de ce sommet — c'est-à-dire exactement ce
+ * qu'`addAplat` attend, et sans qu'aucune conversion ne reste à faire chez
  * l'appelant (les unités se convertissent là où elles sont connues, leçon n°50).
+ * L'origine PAR ÎLOT borne l'erreur du Float32 des anneaux à l'étendue d'une
+ * lettre, pas à celle du bloc (A98, leçon n°240).
+ */
+function aplatsDuBloc(): AplatTexte[] {
+  const c = composition
+  const p = policeCourante()
+  if (c === null || p === null) return []
+  const mise = miseCourante()
+  const s = etat.taille / p.upem
+  // Tolérance EN UNITÉS DE FONTE : `s` vaut des px de dessin par unité de
+  // fonte, donc la diviser convertit dans le bon sens (leçon n°50).
+  const tol = TOL_DESSIN / s
+  const out: AplatTexte[] = []
+  const inv = 1 / c.zoomBase
+  for (const pose of mise.poses) {
+    const g = glyphePlein(p, pose.gid, tol)
+    for (const il of g.ilots) {
+      const ext = g.contours[il.ext]!
+      let total = sommetsUtiles(ext)
+      for (const k of il.trous) total += sommetsUtiles(g.contours[k]!)
+      // Les contours de fonte ont `y` vers le HAUT ; l'écran et les anneaux
+      // d'un aplat l'ont vers le BAS. Le signe se retourne ICI, une seule fois.
+      const x0 = pose.x + ext[0]! * s
+      const y0 = pose.y - ext[1]! * s
+      const anneaux = new Float32Array(total * 2)
+      const debuts = new Uint32Array(il.trous.length + 2)
+      let v = 0
+      let r = 0
+      for (const k of [il.ext, ...il.trous]) {
+        const ct = g.contours[k]!
+        const n = sommetsUtiles(ct)
+        debuts[r++] = v
+        for (let i = 0; i < n; i++, v++) {
+          anneaux[v * 2] = pose.x + ct[i * 2]! * s - x0
+          anneaux[v * 2 + 1] = pose.y - ct[i * 2 + 1]! * s - y0
+        }
+      }
+      debuts[r] = v
+      out.push({ ox: c.bx + x0 * inv, oy: c.by + y0 * inv, anneaux, debuts })
+    }
+  }
+  if (etat.souligne) {
+    const yU = -p.souligneY * s
+    const ep = Math.max(p.souligneEpaisseur * s, 1)
+    for (const l of mise.lignes) {
+      if (l.largeur <= 0) continue
+      // Le souligné est un RECTANGLE plein, d'épaisseur `ep` centrée sur sa
+      // ligne : la forme que l'aperçu trace (un trait à bouts droits).
+      const h = ep / 2
+      const anneaux = Float32Array.of(0, -h, l.largeur, -h, l.largeur, h, 0, h)
+      out.push({ ox: c.bx + l.x0 * inv, oy: c.by + (l.y + yU) * inv, anneaux, debuts: Uint32Array.of(0, 4) })
+    }
+  }
+  return out
+}
+
+/**
+ * Le bloc COMPOSÉ EN CONTOUR (attribut Contour) : chaque contour de chaque glyphe
+ * devient UN trait, le souligné un de plus par ligne — le code d'avant les
+ * lettres pleines, au bit (les contours viennent du même cache, aplatis à la
+ * même tolérance). Coordonnées en px de DESSIN relatives au premier point du
+ * contour, origine MONDE de ce point : le contrat d'`addStroke`.
  */
 function traitsDuBloc(): TraitTexte[] {
   const c = composition
@@ -870,18 +1028,16 @@ function traitsDuBloc(): TraitTexte[] {
   const mise = miseCourante()
   const s = etat.taille / p.upem
   const rayon = etat.epaisseur / 2
-  // Tolérance EN UNITÉS DE FONTE : `s` vaut des px de dessin par unité de
-  // fonte, donc la diviser convertit dans le bon sens (leçon n°50).
+  // Tolérance EN UNITÉS DE FONTE (leçon n°50).
   const tol = TOL_DESSIN / s
   const out: TraitTexte[] = []
   const inv = 1 / c.zoomBase
   for (const pose of mise.poses) {
-    const g = p.glyphe(pose.gid, tol)
+    const g = glyphePlein(p, pose.gid, tol)
     for (const ct of g.contours) {
       const n = ct.length >> 1
       if (n < 3) continue
-      // Les contours de fonte ont `y` vers le HAUT ; l'écran et les points d'un
-      // trait l'ont vers le BAS. Le signe se retourne ICI, une seule fois.
+      // `y` des contours de fonte vers le HAUT, des points d'un trait vers le BAS.
       const x0 = pose.x + ct[0]! * s
       const y0 = pose.y - ct[1]! * s
       const pts = new Float32Array(n * 3)
@@ -898,9 +1054,8 @@ function traitsDuBloc(): TraitTexte[] {
     const ep = Math.max(p.souligneEpaisseur * s, 1)
     for (const l of mise.lignes) {
       if (l.largeur <= 0) continue
-      // Le souligné est un SEGMENT plein (deux points, rayon = demi-épaisseur),
-      // pas un rectangle en contour : un rectangle dessiné en contour donnerait
-      // deux traits parallèles, ce que personne n'appelle un souligné.
+      // Le souligné d'un texte en contour reste un SEGMENT plein (deux points,
+      // rayon = demi-épaisseur) : deux traits parallèles ne seraient pas un souligné.
       const pts = new Float32Array(6)
       pts[0] = 0
       pts[1] = 0
@@ -974,6 +1129,12 @@ function ecranTexteY(cam: Camera, wx: number, wy: number): number {
 }
 /** Tampon d'un contour de glyphe à l'écran, réutilisé d'un contour à l'autre. */
 const contourEcran: number[] = []
+/** Tampons des anneaux d'un îlot à l'écran (l'extérieur, puis ses trous),
+ * réutilisés d'un îlot à l'autre — l'aperçu plein. */
+const anneauxEcran: number[][] = []
+/** Tampons du repli par triangles de l'aperçu (un triangle, puis son rognage). */
+const triEcran: number[] = [0, 0, 0, 0, 0, 0]
+const triRogne: number[] = []
 
 /** Empreinte des réglages pour le mémo — dérivée de la STRUCTURE, jamais d'une
  * seconde énumération qui oublierait le champ suivant (leçon n°79). */
@@ -988,6 +1149,9 @@ export const texteStats = {
   rebuilds: 0,
   dernierMs: 0,
   pireMs: 0,
+  /** Îlots de glyphe (un extérieur et ses trous) remplis à la dernière frame. */
+  ilots: 0,
+  /** Contours de glyphe tracés à la dernière frame (attribut Contour). */
   contours: 0,
   /** Coût de la DERNIÈRE composition (mise en page seule), en ms. */
   miseMs: 0,
@@ -1205,6 +1369,7 @@ export function dessinerTexte(cam: Camera): void {
   }
   const t0 = performance.now()
   gfx.clear()
+  texteStats.ilots = 0
   texteStats.contours = 0
   const p = policeCourante()
   const mise = miseCourante()
@@ -1218,11 +1383,12 @@ export function dessinerTexte(cam: Camera): void {
   const py = (X: number, Y: number): number => ecranTexteY(cam, c.bx + X / c.zoomBase, c.by + Y / c.zoomBase)
   /**
    * LA GARDE DU TRACÉ (A53, `trace.ts`) : une boîte ouverte à ×1 et regardée à
-   * ×10⁸ a ses glyphes à des centaines de millions de px, et son trait (qui suit
-   * le zoom : `etat.epaisseur × ech`) aussi large. Un contour hors garde est
-   * rogné à la fenêtre ; une épaisseur ne dépasse jamais deux diagonales de la
-   * vue (au-delà, elle couvrirait déjà tout ce que la vue montre de son
-   * contour). Dans la garde, les appels d'avant, au bit.
+   * ×10⁸ a ses glyphes à des centaines de millions de px, et son souligné ou
+   * son contour (qui suivent le zoom) aussi épais. Un îlot hors garde est rempli
+   * par ses triangles rognés à la fenêtre, un contour hors garde est rogné ; une
+   * épaisseur ne dépasse jamais deux diagonales de la vue (au-delà, elle
+   * couvrirait déjà tout ce que la vue montre de son trait). Dans la garde, un
+   * remplissage par îlot, ses trous retranchés — ou le contour d'avant, au bit.
    */
   const w = cam.viewW
   const h = cam.viewH
@@ -1249,12 +1415,13 @@ export function dessinerTexte(cam: Camera): void {
     }
   }
 
-  // ——— LE TEXTE, en contour, dans la couleur active ———
-  if (p !== null && mise.poses.length > 0) {
+  // ——— LE TEXTE EN CONTOUR (attribut Contour) : le tracé d'avant les lettres
+  // pleines, opaque comme la pose du panneau ———
+  if (p !== null && mise.poses.length > 0 && etat.contour) {
     const tol = TOL_DESSIN / s
     const e = contourEcran
     for (const pose of mise.poses) {
-      const g = p.glyphe(pose.gid, tol)
+      const g = glyphePlein(p, pose.gid, tol)
       for (const ct of g.contours) {
         const n = ct.length >> 1
         if (n < 3) continue
@@ -1275,8 +1442,79 @@ export function dessinerTexte(cam: Camera): void {
     gfx.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
       width: Math.min(Math.max(etat.epaisseur * ech, 0.5), LARGEUR_MAX),
-      alpha: etat.opacite,
+      alpha: 1,
     })
+  } else if (p !== null && mise.poses.length > 0) {
+    // ——— LE TEXTE, PLEIN, dans la couleur active — les îlots mêmes que la pose
+    // (`glyphePlein`), donc ce qu'on voit est ce qui sera posé. Opaque, comme
+    // l'aplat qu'il deviendra.
+    const tol = TOL_DESSIN / s
+    const remplissage = { color: Number.parseInt(couleurLue.slice(1), 16), alpha: 1 }
+    /** Le contour `ct` du glyphe à l'écran, dans le tampon d'anneau `r` de
+     * l'îlot ; rend vrai s'il passe la garde. Chaque anneau n'est projeté
+     * qu'UNE fois : le test de garde et le tracé lisent le même tampon. */
+    const versEcran = (ct: Float64Array, pose: PoseGlyphe, r: number): boolean => {
+      const e = (anneauxEcran[r] ??= [])
+      const n = sommetsUtiles(ct)
+      e.length = n * 2
+      for (let i = 0; i < n; i++) {
+        const X = pose.x + ct[i * 2]! * s
+        const Y = pose.y - ct[i * 2 + 1]! * s
+        e[i * 2] = px(X, Y)
+        e[i * 2 + 1] = py(X, Y)
+      }
+      return tousTracables(e, n)
+    }
+    const anneau = (r: number): void => {
+      const e = anneauxEcran[r]!
+      const n = e.length >> 1
+      gfx.moveTo(e[0]!, e[1]!)
+      for (let i = 1; i < n; i++) gfx.lineTo(e[i * 2]!, e[i * 2 + 1]!)
+      gfx.closePath()
+    }
+    for (const pose of mise.poses) {
+      const g = glyphePlein(p, pose.gid, tol)
+      for (let k = 0; k < g.ilots.length; k++) {
+        const il = g.ilots[k]!
+        // Anneau 0 = l'extérieur, 1… = ses trous, dans leurs tampons.
+        let garde = versEcran(g.contours[il.ext]!, pose, 0)
+        for (let t = 0; t < il.trous.length && garde; t++) garde = versEcran(g.contours[il.trous[t]!]!, pose, t + 1)
+        if (garde) {
+          // L'extérieur rempli, puis ses trous retranchés (`cut` les attache au
+          // DERNIER remplissage — d'où un `fill` par îlot).
+          anneau(0)
+          gfx.fill(remplissage)
+          if (il.trous.length > 0) {
+            for (let t = 0; t < il.trous.length; t++) anneau(t + 1)
+            gfx.cut()
+          }
+        } else {
+          // HORS DE LA GARDE (A53 : une boîte ouverte à ×1 regardée à ×10⁸) :
+          // les TRIANGLES de l'îlot, chacun rogné à la fenêtre — convexes, donc
+          // sans trou à retrancher ; ceux qui sortent de la vue ne posent rien.
+          const tri = trianglesGlyphe(g)[k]!
+          const q = triEcran
+          let pose3 = false
+          for (let i = 0; i < tri.indices.length; i += 3) {
+            for (let j = 0; j < 3; j++) {
+              const v = tri.indices[i + j]!
+              const X = pose.x + tri.xy[v * 2]! * s
+              const Y = pose.y - tri.xy[v * 2 + 1]! * s
+              q[j * 2] = px(X, Y)
+              q[j * 2 + 1] = py(X, Y)
+            }
+            const m = rognerPolygone(q, 3, w, h, triRogne)
+            if (m < 3) continue
+            gfx.moveTo(triRogne[0]!, triRogne[1]!)
+            for (let j = 1; j < m; j++) gfx.lineTo(triRogne[j * 2]!, triRogne[j * 2 + 1]!)
+            gfx.closePath()
+            pose3 = true
+          }
+          if (pose3) gfx.fill(remplissage)
+        }
+        texteStats.ilots++
+      }
+    }
   }
   if (etat.souligne && p !== null) {
     const yU = -p.souligneY * s
@@ -1287,7 +1525,7 @@ export function dessinerTexte(cam: Camera): void {
     gfx.stroke({
       color: Number.parseInt(couleurLue.slice(1), 16),
       width: Math.min(Math.max(p.souligneEpaisseur * s * ech, 1), LARGEUR_MAX),
-      alpha: etat.opacite,
+      alpha: 1,
     })
   }
 
@@ -2119,7 +2357,7 @@ export function ouvrirTexte(
  * exactement le « succès indiscernable d'un échec » de la leçon n°64, à
  * l'envers.
  */
-export function poserLeBloc(): void {
+export function poserLeBloc(alphaContour = 1): void {
   const c = composition
   if (c === null) return
   if (c.texte.trim() === '') {
@@ -2137,21 +2375,26 @@ export function poserLeBloc(): void {
     hote?.toast('Les polices ne sont pas encore chargées')
     return
   }
-  const traits = traitsDuBloc()
+  // PLEIN (aplats) ou CONTOUR (traits) selon l'attribut — une seule des deux
+  // listes est calculée.
+  const aplats = etat.contour ? [] : aplatsDuBloc()
+  const traits = etat.contour ? traitsDuBloc() : []
   // UNE mise en page pour les deux annonces de cette fonction (le refus et le
   // message de succès) : elles parlent du MÊME bloc, au même instant.
   const mise = miseCourante()
-  if (traits.length === 0) {
+  if (aplats.length === 0 && traits.length === 0) {
     // Le REFUS dit POURQUOI : caractères absents de la fonte, ou glyphes dont
-    // le décodage a épuisé son budget. « Aucun contour » tout court laisserait
+    // le décodage a épuisé son budget. « Rien à poser » tout court laisserait
     // l'utilisateur chercher une faute de frappe.
     const pourquoi = ennuis(mise)
     hote?.toast(
-      `Aucun contour à poser${pourquoi === null ? ' (ces caractères n’existent pas dans cette police)' : ` — ${pourquoi}`}`,
+      `Rien à poser${pourquoi === null ? ' (ces caractères n’existent pas dans cette police)' : ` — ${pourquoi}`}`,
     )
     return
   }
-  const n = hote?.poser(traits, c.zoomBase, couleurLue, etat.opacite, etat.epaisseur, c.nd) ?? -1
+  const n = (etat.contour
+    ? hote?.poserTraits(traits, c.zoomBase, couleurLue, alphaContour, etat.epaisseur, c.nd)
+    : hote?.poser(aplats, c.zoomBase, couleurLue, c.nd)) ?? -1
   // L'hôte a REFUSÉ (calque verrouillé, invisible…) : il l'a dit, et la
   // composition reste ouverte — sinon le texte disparaîtrait sans avoir été posé.
   if (n < 0) return
@@ -2159,11 +2402,13 @@ export function poserLeBloc(): void {
   // CE QUI N'A PAS ÉTÉ POSÉ se dit AVEC ce qui l'a été : un bloc où il manque
   // la moitié des signes ne doit pas sortir sous un message de succès nu.
   const manquant = ennuis(mise)
-  // A15 — « en contours » se redit ICI, au seul endroit où l'utilisateur
-  // regarde forcément après avoir cliqué « Terminé » : la dernière occasion de
-  // lire ce que le bloc est devenu.
+  // A15 — ce que le bloc est devenu se redit ICI, au seul endroit où
+  // l'utilisateur regarde forcément après avoir cliqué « Terminé ». Le compte
+  // est celui des SIGNES posés (ce qu'on a tapé, espaces exclus), pas des
+  // aplats (un « i » en fait deux) : c'est l'unité que l'utilisateur reconnaît.
+  const g = mise.poses.length
   hote?.toast(
-    `Texte posé en contours — ${n} trait${n > 1 ? 's' : ''} (un seul ⌘Z les retire)` +
+    `Texte posé ${etat.contour ? 'en contour' : 'en lettres pleines'} — ${g} signe${g > 1 ? 's' : ''} (un seul ⌘Z le retire)` +
       (manquant === null ? '' : ` · ${manquant}`),
   )
   fermerComposition()
@@ -2271,8 +2516,25 @@ export function poserTexteApi(o: {
   largeurMonde?: number
   alignement?: Alignement
   couleur?: string
+  /** L'attribut CONTOUR : absent ou faux = lettres PLEINES (aplats opaques). */
+  contour?: boolean
+  /** Épaisseur du contour, en unités MONDE (convertie ici, comme le corps) ;
+   * absente, elle suit le corps (le rapport d'usine). Lue en CONTOUR seulement. */
+  epaisseurMonde?: number
+  /** Opacité des traits du contour. Lue en CONTOUR seulement. */
   opacite?: number
-}): { ok: boolean; raison: string | null; code: RefusTexte | null } {
+}): { ok: boolean; raison: string | null; code: RefusTexte | null; avertissements: string[] } {
+  /**
+   * LES AVERTISSEMENTS NOMMÉS (arbitrage du lead, 15/11) : en lettres PLEINES,
+   * une `epaisseur` ou une `opacite` reçue n'a rien à quoi s'appliquer — l'aplat
+   * est opaque et sans trait. Ni erreur (l'appel est sensé), ni silence (le
+   * modèle croirait l'avoir obtenue, leçon n°64) : une phrase dans la réponse.
+   */
+  const avertissements: string[] = []
+  if (o.contour !== true) {
+    if (o.epaisseurMonde !== undefined) avertissements.push('epaisseur ignorée : le texte est posé en lettres pleines (contour: true pour un texte en contour)')
+    if (o.opacite !== undefined) avertissements.push('opacite ignorée : le texte est posé en lettres pleines et opaques — réglez l’opacité du calque (ou contour: true)')
+  }
   /**
    * UN REFUS EST NOMMÉ **ET CHIFFRÉ**. Le code voyage avec la phrase parce que
    * la façade doit le traduire en code d'erreur typé : un corps hors bornes est
@@ -2280,8 +2542,8 @@ export function poserTexteApi(o: {
    * les rendre tous les deux sous `interne` ferait croire au modèle que la
    * façade a un bug quand c'est son entrée qui est fautive.
    */
-  const refus = (code: RefusTexte, raison: string): { ok: false; raison: string; code: RefusTexte } =>
-    ({ ok: false, raison, code })
+  const refus = (code: RefusTexte, raison: string): { ok: false; raison: string; code: RefusTexte; avertissements: string[] } =>
+    ({ ok: false, raison, code, avertissements })
   // `texteActif()` et non `composition !== null` : le second RÉTRÉCIRAIT le
   // type de `composition` à `null` pour tout le reste de la fonction, et le
   // test qui suit l'ouverture ne compilerait plus.
@@ -2289,7 +2551,7 @@ export function poserTexteApi(o: {
    * UNE BOÎTE VIERGE NE BLOQUE PAS LA FAÇADE (garde) : elle ne contient rien de
    * l'usager (le mot d'accueil n'a pas été tapé). Elle est MISE DE CÔTÉ une fois
    * l'entrée validée, et ne disparaît que si l'appel POSE ; tout refus (calque
-   * verrouillé ou masqué, aucun contour, exception) la remet telle quelle —
+   * verrouillé ou masqué, rien à poser, exception) la remet telle quelle —
    * « refus ⇒ rien n'a changé » (garde, passe 2). Une boîte TAPÉE refuse comme
    * avant — l'API n'efface jamais une frappe.
    */
@@ -2341,8 +2603,8 @@ export function poserTexteApi(o: {
      * ⚠️ LA BASE EST L'USINE, JAMAIS L'ÉTAT DU PANNEAU.
      *
      * Les réglages de texte sont persistés PAR DOCUMENT : le dessinateur peut y
-     * avoir laissé « majuscules », un soulignement, une approche de +200 ou une
-     * épaisseur de contour de 12. Ils sont INVISIBLES pour un modèle qui appelle
+     * avoir laissé « majuscules », un soulignement ou une approche de +200.
+     * Ils sont INVISIBLES pour un modèle qui appelle
      * `dessin.texte` — rien dans sa réponse ne les nomme — et le texte qu'il
      * croit avoir demandé sortirait EN CAPITALES SOULIGNÉES sans qu'aucun refus
      * ne le dise. Un appel d'API doit rendre le même dessin quel que soit l'état
@@ -2363,23 +2625,23 @@ export function poserTexteApi(o: {
      */
     if (o.police !== undefined) etat.policeCle = o.police
     etat.taille = px
-    /**
-     * ⚠️ L'ÉPAISSEUR DU CONTOUR SUIT LE CORPS, et sans ça l'invariance au zoom
-     * est fausse d'un cheveu qui se voit.
-     *
-     * `etat.epaisseur` est en px de DESSIN, donc relative au zoom que la
-     * composition fige : le même appel rendait un contour de 2 unités monde à
-     * zoom 1 et de 0,5 à zoom 4 — mesuré au banc, 3 unités d'écart sur la boîte
-     * du bloc, pour une géométrie de glyphes pourtant identique au centième. Le
-     * rapport d'usine (2 px de contour pour un corps de 64) est conservé : un
-     * texte deux fois plus grand a un contour deux fois plus épais, ce qui est
-     * exactement ce que fait le curseur du panneau quand on grossit le corps.
-     */
-    etat.epaisseur = borner(
-      (px * USINE.epaisseur) / USINE.taille, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max)
     if (o.alignement !== undefined) etat.alignement = o.alignement
-    if (o.opacite !== undefined) {
-      etat.opacite = borner(o.opacite, TEXTE_BORNES.opacite.min, TEXTE_BORNES.opacite.max)
+    if (o.contour === true) {
+      etat.contour = true
+      /**
+       * ⚠️ L'ÉPAISSEUR DU CONTOUR SUIT LE CORPS quand l'appel n'en donne pas, et
+       * sans ça l'invariance au zoom est fausse : `etat.epaisseur` est en px de
+       * DESSIN, relative au zoom que la composition fige — le même appel
+       * rendait 2 unités monde de contour à zoom 1 et 0,5 à zoom 4 (mesuré au
+       * banc). Donnée, elle arrive en MONDE et se convertit au même zoom que le
+       * corps (leçon n°50).
+       */
+      const voulue = o.epaisseurMonde !== undefined ? o.epaisseurMonde * zoom : (px * USINE.epaisseur) / USINE.taille
+      etat.epaisseur = borner(voulue, TEXTE_BORNES.epaisseur.min, TEXTE_BORNES.epaisseur.max)
+      // Une épaisseur DEMANDÉE hors bornes est ramenée — et le dit.
+      if (o.epaisseurMonde !== undefined && etat.epaisseur !== voulue) {
+        avertissements.push(`epaisseur ramenée à ${etat.epaisseur} px de dessin (bornes [${TEXTE_BORNES.epaisseur.min}, ${TEXTE_BORNES.epaisseur.max}] au zoom courant)`)
+      }
     }
     ouvrirTexte(o.centre)
     // `ouvrirTexte` se TAIT quand il refuse (geste en cours) : son verdict se
@@ -2407,7 +2669,17 @@ export function poserTexteApi(o: {
     composition.texte = o.texte
     composition.caret = o.texte.length
     if (o.couleur !== undefined) couleurLue = o.couleur
-    poserLeBloc()
+    // L'opacité du CONTOUR, bornée comme celle du panneau d'avant — et, si la
+    // demande sort des bornes (le schéma de l'API accepte dès 0,01), ramenée EN
+    // LE DISANT, comme l'épaisseur.
+    let alphaContour = 1
+    if (o.contour === true && o.opacite !== undefined) {
+      alphaContour = borner(o.opacite, TEXTE_BORNES.opacite.min, TEXTE_BORNES.opacite.max)
+      if (alphaContour !== o.opacite) {
+        avertissements.push(`opacite ramenée à ${alphaContour} (bornes [${TEXTE_BORNES.opacite.min}, ${TEXTE_BORNES.opacite.max}])`)
+      }
+    }
+    poserLeBloc(alphaContour)
     /**
      * `poserLeBloc` REFERME LA COMPOSITION AU SUCCÈS et la LAISSE OUVERTE sur
      * un refus (son contrat avec l'hôte, pour que le texte ne disparaisse pas
@@ -2419,12 +2691,12 @@ export function poserTexteApi(o: {
       const pourquoi = ennuis(miseCourante())
       annulerTexte()
       return refus('verrou',
-        pourquoi ?? 'aucun contour à poser — calque verrouillé ou masqué, ou caractères absents de la police')
+        pourquoi ?? 'rien à poser — calque verrouillé ou masqué, ou caractères absents de la police')
     }
     // `null` et non un code de repli : un succès n'a pas de nature de refus,
     // et en inventer une la ferait lire un jour comme un verdict.
     pose = true
-    return { ok: true, raison: null, code: null }
+    return { ok: true, raison: null, code: null, avertissements }
   } finally {
     /**
      * L'ORDRE COMPTE : les réglages du dessinateur d'abord, la fermeture
@@ -2504,7 +2776,7 @@ function ajouterAuCentre(): void {
   const v = centreDeVue()
   ouvrirTexte({ x: v.x, y: v.y }, 'centre', v.nd, v.zoom, true)
   if (composition !== null) {
-    hote?.toast('Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose en contours (⌘Z le retire)')
+    hote?.toast('Tapez votre texte · touchez le canevas pour déplacer la boîte · Terminé le pose (⌘Z le retire)')
   }
 }
 
@@ -2565,6 +2837,13 @@ export function setSouligneTexte(v: boolean): void {
 
 export function setMajusculesTexte(v: boolean): void {
   etat.majuscules = v
+  apresReglage()
+}
+
+/** L'attribut CONTOUR : bascule plein ↔ contour ; l'aperçu suit (le mémo porte
+ * les réglages), le curseur d'épaisseur apparaît ou se cache (`majPanneau`). */
+export function setContourTexte(v: boolean): void {
+  etat.contour = v
   apresReglage()
 }
 
@@ -2695,10 +2974,6 @@ function majPanneau(): void {
   if (il !== null) il.value = String(Math.round(etat.interligne * 100))
   const lb = champ('tx-lignebase')
   if (lb !== null) lb.value = String(etat.ligneBase)
-  const op = champ('tx-opacite')
-  if (op !== null) op.value = String(Math.round(etat.opacite * 100))
-  const ep = champ('tx-epaisseur')
-  if (ep !== null) ep.value = String(etat.epaisseur)
   const kr = champ('tx-crenage')
   const c = composition
   const crenage = c === null ? 0 : (c.crenages.get(c.caret) ?? 0)
@@ -2716,7 +2991,6 @@ function majPanneau(): void {
   poserValeur(document.getElementById('tx-approche-val'), `${nombre(etat.approche / 10)} %`)
   poserValeur(document.getElementById('tx-interligne-val'), `${Math.round(etat.interligne * 100)} %`)
   poserValeur(document.getElementById('tx-lignebase-val'), `${nombre(etat.ligneBase)} px`)
-  poserValeur(document.getElementById('tx-opacite-val'), `${Math.round(etat.opacite * 100)} %`)
   poserValeur(document.getElementById('tx-epaisseur-val'), `${nombre(etat.epaisseur)} px`)
   for (const [id, a] of [
     ['tx-al-gauche', 'gauche'],
@@ -2730,6 +3004,15 @@ function majPanneau(): void {
   if (su !== null && su.checked !== etat.souligne) su.checked = etat.souligne
   const mj = champ('tx-majuscules')
   if (mj !== null && mj.checked !== etat.majuscules) mj.checked = etat.majuscules
+  const ct = champ('tx-contour')
+  if (ct !== null && ct.checked !== etat.contour) ct.checked = etat.contour
+  // L'ÉPAISSEUR n'existe qu'en contour : cachée sinon, jamais un contrôle sans
+  // effet (règle de propreté). `display` et non `hidden` : `.ui-rangee` pose
+  // `display: grid`, qui l'emporterait sur l'attribut.
+  const epR = document.getElementById('tx-epaisseur-rangee')
+  if (epR !== null) epR.style.display = etat.contour ? '' : 'none'
+  const ep = champ('tx-epaisseur')
+  if (ep !== null) ep.value = String(etat.epaisseur)
   majNote()
 }
 
@@ -2858,7 +3141,7 @@ function ennuis(mise: Mise, bref = false): string | null {
  * arrive en argument : son appelant l'a déjà composée pour le compteur court,
  * et elle ne doit pas l'être deux fois par touche. */
 function phrase(mise: Mise): readonly string[] {
-  const annonce = ['À poser · contours non pleins']
+  const annonce = [etat.contour ? 'À poser · en contour' : 'À poser · lettres pleines']
   if (!policesPretes) return [...annonce, 'Chargement des polices…']
   const p = policeCourante()
   if (p === null) return [...annonce, '⚠ Police illisible · importez une police']
@@ -2868,7 +3151,7 @@ function phrase(mise: Mise): readonly string[] {
   return [...annonce,
     `${p.famille} ${p.style}`,
     `Taille : ${etat.taille} px de dessin`,
-    `Contour : ${etat.epaisseur} px`,
+    ...(etat.contour ? [`Contour : ${etat.epaisseur} px`] : []),
     `${mise.poses.length} glyphe(s)`,
     ...(mal === null ? [] : mal.split('\n')),
   ]
@@ -2917,16 +3200,16 @@ export function installTexte(
   il?.addEventListener('input', () => setInterligneTexte(Number(il.value) / 100))
   const lb = champ('tx-lignebase')
   lb?.addEventListener('input', () => setLigneBaseTexte(Number(lb.value)))
-  const op = champ('tx-opacite')
-  op?.addEventListener('input', () => setOpaciteTexte(Number(op.value) / 100))
-  const ep = champ('tx-epaisseur')
-  ep?.addEventListener('input', () => setEpaisseurTexte(Number(ep.value)))
   const kr = champ('tx-crenage')
   kr?.addEventListener('input', () => setCrenageTexte(Number(kr.value)))
   const su = champ('tx-souligne')
   su?.addEventListener('change', () => setSouligneTexte(su.checked))
   const mj = champ('tx-majuscules')
   mj?.addEventListener('change', () => setMajusculesTexte(mj.checked))
+  const ctr = champ('tx-contour')
+  ctr?.addEventListener('change', () => setContourTexte(ctr.checked))
+  const ep = champ('tx-epaisseur')
+  ep?.addEventListener('input', () => setEpaisseurTexte(Number(ep.value)))
   const fichier = champ('tx-fichier')
   fichier?.addEventListener('change', () => {
     const f = fichier.files?.[0]
@@ -2980,6 +3263,23 @@ export function installTexte(
 
 // ──────────────────────────────────── banc ───────────────────────────────────
 
+/** Les comptes de `texteLecture().composition` — lus sur `aplatsDuBloc`, la
+ * fonction même de la pose (leçon n°46), et sur le classement des glyphes. */
+function objetsDuBloc(mise: Mise): { objets: number; anneaux: number; contreSens: number } {
+  // En CONTOUR, la pose fait un trait par contour : objets = anneaux = traits.
+  const t = etat.contour ? traitsDuBloc().length : -1
+  const a = etat.contour ? [] : aplatsDuBloc()
+  let anneaux = t >= 0 ? t : 0
+  for (const x of a) anneaux += x.debuts.length - 1
+  let contreSens = 0
+  const p = policeCourante()
+  if (p !== null) {
+    const tol = TOL_DESSIN / (etat.taille / p.upem)
+    for (const pose of mise.poses) contreSens += glyphePlein(p, pose.gid, tol).contreSens
+  }
+  return { objets: t >= 0 ? t : a.length, anneaux, contreSens }
+}
+
 /** Lecture d'état — une VUE de ce que l'application lit, jamais un second état. */
 export function texteLecture(): {
   actif: boolean
@@ -3009,7 +3309,7 @@ export function texteLecture(): {
     crenages: Array<[number, number]>
     lignes: number
     /** Position et largeur de CHAQUE ligne, en px de dessin. Sans elles, un
-     * banc qui compte les contours trouve le même nombre pour les quatre
+     * banc qui compte les objets trouve le même nombre pour les quatre
      * alignements — une grandeur qui ne SÉPARE pas les cas qu'elle prétend
      * distinguer ne mesure rien (leçon n°85). */
     lignesPos: Array<{ x0: number; largeur: number; y: number }>
@@ -3017,7 +3317,16 @@ export function texteLecture(): {
     /** Abscisse du PREMIER glyphe posé : la grandeur que le crénage déplace. */
     premierX: number
     hauteur: number
-    contours: number
+    /** Objets que « Terminé » poserait — en plein, un aplat par îlot de
+     * glyphe (plus un par ligne soulignée) ; en contour, un trait par contour —
+     * par les fonctions mêmes de la pose. */
+    objets: number
+    /** Anneaux de ces aplats (extérieurs + trous) : ce qui SÉPARE « abc »
+     * (5) de « ABC » (6) quand les objets sont trois de chaque côté. */
+    anneaux: number
+    /** Contreformes tournées comme leur extérieur dans les glyphes du bloc — un
+     * défaut de la FONTE que l'inclusion répare (`glyphe-plein.ts`). */
+    contreSens: number
   } | null
   geste: string | null
   overlay: {
@@ -3025,6 +3334,9 @@ export function texteLecture(): {
     rebuilds: number
     dernierMs: number
     pireMs: number
+    /** Îlots remplis à la dernière frame (`texteStats.ilots`). */
+    ilots: number
+    /** Contours tracés à la dernière frame, en contour (`texteStats.contours`). */
     contours: number
     /** Abscisse du repère de largeur d'encre TRACÉ (px de dessin), ou `null`
      * s'il ne l'a pas été — constat n°20, cf. `texteStats.repereEncre`. */
@@ -3080,7 +3392,7 @@ export function texteLecture(): {
             glyphes: mise.poses.length,
             premierX: mise.poses.length === 0 ? 0 : +mise.poses[0]!.x.toFixed(3),
             hauteur: +mise.hauteur.toFixed(3),
-            contours: traitsDuBloc().length,
+            ...objetsDuBloc(mise),
           },
     geste: prise,
     overlay: {
@@ -3088,6 +3400,7 @@ export function texteLecture(): {
       rebuilds: texteStats.rebuilds,
       dernierMs: texteStats.dernierMs,
       pireMs: texteStats.pireMs,
+      ilots: texteStats.ilots,
       contours: texteStats.contours,
       repereEncre: texteStats.repereEncre,
     },
@@ -3133,6 +3446,7 @@ export const texteBanc = {
   alignement: (a: Alignement): void => setAlignementTexte(a),
   souligne: (v: boolean): void => setSouligneTexte(v),
   majuscules: (v: boolean): void => setMajusculesTexte(v),
+  contour: (v: boolean): void => setContourTexte(v),
   crenage: (v: number): void => setCrenageTexte(v),
   reset: (): void => resetTexte(),
   /** Charge les fontes embarquées et rend la main quand elles sont lisibles :
