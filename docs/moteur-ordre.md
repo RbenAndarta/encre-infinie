@@ -26,8 +26,8 @@ id « entre » deux existants (c'est un index de tableau).
 
 ## Confirmation empirique (analyse native EP 2.0.7, 2026-07-24)
 
-Une analyse du bundle Endless Paper 2.0.7 (par Codex, dossier SÉPARÉ hors dépôt
-`~/Bureau - MacBook Air de Reda/endless paper ` — **avec espace final**) a été
+Une analyse du bundle Endless Paper 2.0.7 (par Codex, dans un dossier hors dépôt que Reda a supprimé depuis — il n'en
+reste que le résumé ci-dessous) a été
 menée **sans rien déchiffrer** : ressources non chiffrées du bundle, table
 d'imports `__LINKEDIT`, `default.metallib`, NIB/storyboards, syslog de l'iPad,
 viewer WebXP public. FairPlay chiffre `0x4000`→`0xC6C000` ; ce n'a pas été
