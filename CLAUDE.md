@@ -165,7 +165,7 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 15/11 (15:15) — V1 RÉVISÉE PAR REDA : lasso exact à allumer PAR DÉFAUT (« la coupe au lasso doit être parfaite »), lame parfaite ensuite, A99 a2-2 (fond en vue dense d'un étage profond) à corriger, texte en LETTRES PLEINES ; A109 (encre fantôme après un lasso annulé) corrigé en 042a303 ; 4180 = 042a303 ; en vol : export SVG/PDF des morceaux coupés (worktree `coupe-v1`) et texte plein (worktree `texte-plein`) ; le compte gh actif est RbenAndarta ; REPRISE = bandeau ⚑ 15/11 15:15 de tête de `docs/prompts-reprise.md`.**
+**CAP AU 15/11 (18:00) — « AUCUN KO » (règle de Reda) + V1 RÉVISÉE : lasso exact à allumer PAR DÉFAUT, lame parfaite, A99 a2-2, texte plein ; livrés ce jour : A109 (042a303), A112 petit lasso dans l'épaisseur (493a376), export SVG/PDF des morceaux (f18d4c6), A113 (2301387), texte en lettres pleines (e3bc660) ; 4180 = e3bc660 ; en vol : zoom profond des morceaux f64-a (worktree `coupe-v1`), A107/A108 (worktree `texte-plein`) ; la FILE de correction est dans le bandeau ; le compte gh actif est RbenAndarta ; REPRISE = bandeau ⚑ 15/11 18:00 de tête de `docs/prompts-reprise.md`.**
 
 **CAP PRÉCÉDENT AU 15/11 (matin) — FOCUS V1, régime économe (décision de Reda du 08/11) : Texte en création immédiate (3fb282b) et écran Guides (83f7dad) committés ; SUITE = passage de chaque outil en vrai Chrome puis dossier de gate.**
 

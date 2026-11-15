@@ -1,5 +1,24 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-15 (~18:00) — « AUCUN KO » (règle de Reda) : pointe vague10-theme = e3bc660 ; 4180 = e3bc660
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 18:00 en tête de `docs/prompts-reprise.md` — V1 révisée, aucun KO toléré : la file de correction. »
+>
+> **Règle de Reda (15/11, 15:25) : « je ne veux aucun KO ».** Plus rien n'est « consigné en dette acceptable » pour la V1 : chaque constat ouvert et chaque KO de banc entre dans la file de correction avant le gate (mémoire `reda-aucun-ko`). S'ajoute aux décisions du même jour (bandeau de 15:15 ci-dessous) : lasso exact par défaut, lame parfaite, A99 a2-2, texte plein.
+>
+> **Livré depuis 15:15** (tous gardés, bancs verts au report, poussés) : A109 encre fantôme après un lasso annulé (042a303) ; A112 petit lasso dans l'épaisseur d'un trait (493a376, hors loupe) ; export SVG/PDF des morceaux coupés (f18d4c6) ; A113 morceau coupé qui disparaissait au zoom (2301387) ; texte en lettres pleines + bascule « Contour » (e3bc660). Bancs neufs : `lasso-annule`, `lasso-epaisseur`, `coupe-export`, `coupe-zoom`, `glyphe-plein`. Leçons n°245 et 246. Pièces : `docs/atelier/lasso-parfait/` (état des lieux, rapports, plan f64), `docs/atelier/rapport-texte-plein.md`.
+>
+> **EN VOL (worktrees, rien de committé)** :
+> - `coupe-v1` (agent `impl-coupe`) → sous-tranche **f64-a** du zoom profond des morceaux (plan : `docs/atelier/lasso-parfait/plan-zoom-profond-f64.md`) : loupe pour les morceaux à région, éventail du stencil dans le repère ancré ; cas 7 de `banc:coupe-exacte` au vert. Puis f64-b (coupe exacte ACCEPTÉE sous loupe — la seconde cause d'A112), f64-c (régime arête).
+> - `texte-plein` (agent `impl-texte-plein`) → A107 + A108 (diagnostic puis fermeture), puis A117 (aperçu d'un long texte), puis A116 (rejeu des aplats et des morceaux, à cadrer avec le lead avant de coder).
+> - garde : agent `garde-coupe-export` (hot-path-guard), réutilisé pour chaque tranche.
+>
+> **LA FILE « AUCUN KO »** (ordre) : f64-a → f64-b → plafond de 64 traits à cheval + morceau sous plafond jugé sur son encre visible (A110 a) → booléens Ajouter / Retirer / Intersecter / Inverser par chaînes de régions (A110 b) → traits refusés par la coupe exacte : Surligneur, doux, Alpha Lock, épaisseur verrouillée (A110 c — vrai chantier, à chiffrer) → pot de peinture (barrière = le morceau, pas le parent) → rejeu (A116) → lame face à un morceau, copie verrouillée vers un calque à morceaux → restes de l'export (lasso en 8 lu par Quartz-SVG, couture pâle, devis d'un lasso non décimé, ids de clipPath) → boîte « points ± size » de tout l'index et élagage de `regionStrokes` → mesure du coût GPU sur l'Air → ALLUMAGE du lasso exact par défaut (`?coupe=classique` en secours, a39 allumé ET éteint) → lame exacte → A99 a2-2. Bancs à fermer : A106 (overlays-zoom cas d), A107, A108, A111 (lasso-profond 127/2), A114 (selection-marquee 24/3), A115 (cout-lasso et coupe-cout à la limite sous charge), A100-A104, qs-modif, primitives ; A55/A77 en vrai Chrome.
+>
+> **Outil de recette du lasso** : série de lassos aléatoires enchaînés, oracle au pixel — scratchpad de session `lasso/fuzz-lasso.mjs` (volatil : à verser en banc avec la tranche du plafond). Sur 042a303 : plus d'encre noire dans un lasso ; les KO restants portent tous le toast « N traits pris entiers » (plafond de 64).
+>
+> **Pièges de la journée** : un `pkill -f "bancs/banc-"` tue aussi les bancs des agents (tuer par PID ou par port) ; un agent en worktree ne sert jamais un `vite` dev (cache `.vite` partagé par le lien `node_modules`) ; les bancs de TEMPS ne se jugent que base et diff alternés, machine calme ; les ports 4193-4199 sont ceux d'`impl-coupe`, 4200-4205 ceux d'`impl-texte-plein`, le lead prend 4191-4192.
+
 > # ⚑ 2026-11-15 (~15:15) — V1 RÉVISÉE PAR REDA (lasso et lame « parfaits », A99, texte plein) : pointe vague10-theme = 042a303 ; 4180 = 042a303
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 15:15 en tête de `docs/prompts-reprise.md` — V1 révisée : lasso exact à allumer par défaut. »
