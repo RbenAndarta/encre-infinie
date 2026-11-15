@@ -22,6 +22,8 @@
  * marche — (a) doit y compter l'encre, sinon (a) ne prouve rien.
  * CONTRE-PREUVE : `stack.sabotageRejeuNoeudsVivants` (le troc d'avant, champ
  * racine seul) — (c) doit y retomber (géométrie cuite deux fois).
+ * (e) rejeu ANNULÉ en cours et (f) deux rejeux d'affilée : la map de travail
+ * revient, le champ de nœud du rejeu est détruit, les indices cuits restent.
  * ROUGE CONNU : (a) au nœud, tant que l'étendue du rejeu mêle les unités des
  * nœuds (A116-0b) ; le correctif de cette tranche seul ne suffit pas à l'image.
  *
@@ -182,10 +184,13 @@ async function rejouer(page, nd) {
     X.app.ticker.add(releve, undefined, -100)
   }, nd)
   const dem = await page.evaluate(() => window.__encre.rejouer(2, false))
+  // Le bilan de CE rejeu : on attend qu'il ne soit plus actif (`rejeuBilan` garde
+  // celui du rejeu précédent tant que celui-ci tourne).
   let bilan = null
   for (let i = 0; i < 120 && bilan === null; i++) {
     await dodo(page, 250)
     bilan = await page.evaluate(() => {
+      if (window.__encre.rejeuProgres()?.actif === true) return null
       const b = window.__encre.rejeuBilan()
       return b === null ? null : { ok: b.ok, images: b.images, traits: b.traits, refus: b.refus ?? null }
     })
@@ -237,6 +242,48 @@ await jouer('banc:rejeu-noeuds — A116-0, le rejeu et les champs de NŒUD', asy
           champApres.entrees.every((e) => e === 1),
         sabotage ? { contrePreuve: true } : {})
       if (sabotage) continue
+      if (profond) {
+        // (e) REJEU ANNULÉ EN COURS (Échap / Annuler passent par le même
+        // `interrompre`) : la map de TRAVAIL est rendue (le champ vivant du nœud,
+        // au même objet), le champ de nœud du rejeu DÉTRUIT, la toile intacte.
+        const ann = await page.evaluate(async (n) => {
+          const X = window.__encre
+          const vivant = X.stack.champExistant(X.layers.activeId, n)
+          // 6 s pour 2 traits : le premier est remonté à 3 s (le champ de nœud du
+          // rejeu naît alors), le second à 6 s — on annule entre les deux.
+          X.rejouer(6, false)
+          await new Promise((r) => setTimeout(r, 4000))
+          const pendant = X.stack.champExistant(X.layers.activeId, n)
+          const p = X.rejeuProgres()
+          X.rejeuAnnuler()
+          await new Promise((r) => setTimeout(r, 300))
+          const apres = X.stack.champExistant(X.layers.activeId, n)
+          return {
+            enCours: p?.actif === true && p.traits === 1,
+            pendantNeuf: pendant !== null && pendant !== vivant,
+            rendu: apres === vivant,
+            rejeuDetruit: pendant !== null && pendant !== vivant ? pendant.entries.size === 0 && pendant.layer.parent === null : null,
+            actifApres: X.rejeuProgres()?.actif ?? null,
+          }
+        }, nd)
+        await dodo(page, 300)
+        const champAnn = await lireChamp(page, nd)
+        const sondesAnn = await sondes(page)
+        const ecAnn = avant.map((c, i) => ecart(c, sondesAnn[i]))
+        j.cas(`${nom} · (e) rejeu ANNULÉ en cours : map de travail rendue, champ de nœud du rejeu détruit, toile et champ vivant intacts`,
+          'annulé en cours · champ du rejeu neuf puis détruit · champ vivant rendu (même objet) · indices identiques · toile ≤ 2',
+          { ...ann, champ: champAnn, ecarts: ecAnn },
+          ann.enCours && ann.pendantNeuf && ann.rendu && ann.rejeuDetruit === true && ann.actifApres === false &&
+            champAnn !== null && champAnn.indices === champAvant.indices && champAnn.slots === champAvant.slots && ecAnn.every((e) => e <= 2))
+        // (f) DEUX REJEUX D'AFFILÉE : le champ vivant ne grossit à aucun des deux.
+        const r1 = await rejouer(page, nd)
+        const c1 = await lireChamp(page, nd)
+        const r2 = await rejouer(page, nd)
+        const c2 = await lireChamp(page, nd)
+        j.cas(`${nom} · (f) deux rejeux d’affilée : indices cuits du champ vivant STABLES`,
+          'deux rejeux clos · indices = avant aux deux', { avant: champAvant.indices, apres1: c1?.indices, apres2: c2?.indices, bilans: [r1.bilan?.ok, r2.bilan?.ok] },
+          r1.bilan?.ok === true && r2.bilan?.ok === true && c1?.indices === champAvant.indices && c2?.indices === champAvant.indices)
+      }
       // (d) LA CONSÉQUENCE VISIBLE d'une géométrie cuite deux fois : ⌘Z retire le
       // surligneur (son créneau COURANT) — une copie orpheline resterait dessinée.
       await page.evaluate(() => document.activeElement?.blur())
