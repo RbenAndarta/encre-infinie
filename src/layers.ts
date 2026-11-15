@@ -361,6 +361,15 @@ export type RejeuMemo = Array<{
    * qu'une branche qu'on ajoute quand l'état arrive est une branche qu'on
    * oublie (classe n°49). */
   noeudsVisibles: Array<[number, boolean]>
+  /**
+   * A116-0 — LES CHAMPS DE NŒUD DE TRAVAIL, mis de côté intacts comme `champ` :
+   * le rejeu les troque contre une map NEUVE, où `fieldFor` crée les champs de
+   * nœud du rejeu (hébergés par le champ de rejeu, détruits avec lui). Avant, il
+   * ne troquait que le champ racine : un trait d'un nœud ≠ 0 était remonté dans
+   * le champ de nœud VIVANT, éteint — absent de la vidéo, et cuit une SECONDE
+   * fois dans ce champ, qui revenait après le rejeu (`banc:rejeu-noeuds`).
+   */
+  noeuds: Map<number, ChunkField>
   /** Les meshes et les bandes déplacées des GROUPES D'ÈRE (A40), éteints pour
    * les raisons exactes de `meshesVisible` et `dragEraseVisible` : [groupe,
    * meshes visibles, bandes visibles]. Vide hors calque à planchers. */
@@ -375,13 +384,6 @@ interface LayerScene {
   /** LE CHAMP DE LA RACINE (nœud 0) — celui qui existait avant la phase 2, et
    * dont l'identité comme le conteneur ne bougent pas d'un iota. */
   chunks: ChunkField
-  /**
-   * A89b — L'HÔTE DES CHAMPS DE NŒUD : le champ racine NÉ avec la scène, que le
-   * rejeu ne remplace pas (il troque `chunks`, pas celui-ci). Un champ de nœud créé
-   * PENDANT un rejeu s'héberge donc ici, retiré de la scène avec lui — et non dans
-   * le champ de rejeu, détruit à sa fin avec ce qu'il contiendrait.
-   */
-  readonly racine: ChunkField
   /**
    * LES CHAMPS DES AUTRES NŒUDS (zoom ∞, phase 2, T2a) — un champ de chunks par
    * (calque, nœud), exactement le motif de `fieldFor(layerId)` prolongé d'un
@@ -2071,7 +2073,7 @@ export class LayerStack {
    * (A89) passait sous un translucide plus récent de l'ancêtre, qui avait gravé
    * sa profondeur avant elle — le surligneur sur le papier (`banc:gomme-regle`
    * X bis). Un champ de nœud range désormais tout ce qu'il pose dans les
-   * conteneurs du champ RACINE d'origine (`racine`, cf. `ChunkField.hote`), triés
+   * conteneurs du champ RACINE en place (`chunks`, cf. `ChunkField.hote`), triés
    * par le même zIndex : les bandes de gomme de TOUS les nœuds, puis leur opaque,
    * puis leur flux — la règle d'un champ unique, et le depth tranche le reste.
    * Conséquence voulue : la bande d'un nœud tient aussi l'encre plus ancienne de
@@ -2080,19 +2082,28 @@ export class LayerStack {
    * s'entrelacent ne se fendent pas l'un l'autre (les coupures sont par champ) —
    * entre deux translucides de nœuds différents, l'ordre est celui des zIndex de
    * chunk (leur plus grand `order`), pas celui de chaque trait.
+   *
+   * L'HÔTE EST LE CHAMP RACINE EN PLACE, `chunks`, et la map est celle EN PLACE
+   * (A116-0) : hors rejeu, le champ de travail et ses nœuds ; pendant un rejeu,
+   * le champ de rejeu et les nœuds du rejeu — troqués ensemble par
+   * `rejeuDebut`, rendus ensemble par `rejeuFin`. Un champ de nœud ne vit
+   * jamais plus longtemps que son hôte.
    */
   /** CONTRE-PREUVE de `banc:ordre-champs` (A89b) : posé AVANT la naissance des
    * champs de nœud, ils dessinent dans leur propre conteneur, comme avant. */
   sabotageSansHote = false
   /** CONTRE-PREUVE (cas C) : hébergés, mais coupures hors champ par champ. */
   sabotageCoupesLocales = false
+  /** CONTRE-PREUVE de `banc:rejeu-noeuds` (A116-0) : le rejeu ne troque que le
+   * champ racine, comme avant — ses traits de nœud retournent aux champs vivants. */
+  sabotageRejeuNoeudsVivants = false
 
   fieldFor(layerId: number, nd = 0): ChunkField {
     const sc = this.byId.get(layerId) ?? this.scenes[0]!
     if (nd === 0) return sc.chunks
     let f = sc.chunksParNoeud.get(nd)
     if (f === undefined) {
-      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd), this.tableauPlanchersVerrou(sc.rec.id), this.sabotageSansHote ? null : sc.racine, this.sabotageCoupesLocales)
+      f = new ChunkField(this.strokes, this.tessellate, this.tableauPlanchers(sc.rec.id), this.placeurEres(sc.rec.id, nd), this.tableauPlanchersVerrou(sc.rec.id), this.sabotageSansHote ? null : sc.chunks, this.sabotageCoupesLocales)
       sc.root.addChildAt(f.layer, sc.root.getChildIndex(sc.chunks.layer) + 1)
       sc.chunksParNoeud.set(nd, f)
     }
@@ -2225,6 +2236,7 @@ export class LayerStack {
       meshesVisible: sc.meshes.visible,
       dragEraseVisible: sc.dragErase?.visible ?? true,
       noeudsVisibles: [...sc.chunksParNoeud].map(([nd, f]) => [nd, f.layer.visible] as [number, boolean]),
+      noeuds: sc.chunksParNoeud,
       eresVisibles: [...sc.eres.values()].map((g) => [g, g.meshes.visible, g.dragErase?.visible ?? true] as [GroupeEre, boolean, boolean]),
     }))
     for (const e of memo) {
@@ -2239,6 +2251,9 @@ export class LayerStack {
       e.sc.meshes.visible = false
       if (e.sc.dragErase) e.sc.dragErase.visible = false
       for (const f of e.sc.chunksParNoeud.values()) f.afficher(false)
+      // Et une map NEUVE pour les nœuds du rejeu (A116-0) : `fieldFor` y crée, à la
+      // demande, des champs hébergés par le champ de rejeu.
+      if (!this.sabotageRejeuNoeudsVivants) e.sc.chunksParNoeud = new Map()
       for (const [g] of e.eresVisibles) {
         g.meshes.visible = false
         if (g.dragErase) g.dragErase.visible = false
@@ -2252,6 +2267,16 @@ export class LayerStack {
    * les geometries et leurs buffers derrière lui). */
   rejeuFin(memo: RejeuMemo): void {
     for (const e of memo) {
+      // Les champs de nœud du rejeu D'ABORD (A116-0) : hébergés, ils quittent le
+      // groupe de leur hôte avant que celui-ci ne soit détruit ; puis la map de
+      // travail reprend sa place.
+      if (e.sc.chunksParNoeud !== e.noeuds) {
+        for (const f of e.sc.chunksParNoeud.values()) {
+          e.sc.root.removeChild(f.layer)
+          f.destroy()
+        }
+        e.sc.chunksParNoeud = e.noeuds
+      }
       const rejeu = e.sc.chunks
       const i = e.sc.root.getChildIndex(rejeu.layer)
       e.sc.root.removeChild(rejeu.layer)
@@ -2270,8 +2295,8 @@ export class LayerStack {
       // la valeur mémorisée d'un conteneur alors inexistant est `true`.
       if (e.sc.dragErase) e.sc.dragErase.visible = e.dragEraseVisible
       // Même doctrine pour les champs de nœud : on ne rallume QUE ceux qu'on a
-      // éteints. Un champ né pendant le rejeu n'a jamais été caché — le
-      // rallumer d'office écraserait une visibilité qu'on n'a pas choisie.
+      // éteints, à leur visibilité d'avant. (Un champ né pendant le rejeu est
+      // né dans la map du rejeu — A116-0 — et il est détruit plus haut.)
       for (const [nd, vis] of e.noeudsVisibles) {
         const f = e.sc.chunksParNoeud.get(nd)
         if (f !== undefined) f.afficher(vis)
@@ -3683,7 +3708,7 @@ export class LayerStack {
     meshes.sortableChildren = true
     root.addChild(chunks.layer, meshes)
     root.visible = rec.visible
-    return { rec, root, chunks, racine: chunks, chunksParNoeud: new Map(), meshes, dragErase: null, eres: new Map() }
+    return { rec, root, chunks, chunksParNoeud: new Map(), meshes, dragErase: null, eres: new Map() }
   }
 
   /** Direct (pipeline actuel) ssi un seul calque « neutre » ; sinon les

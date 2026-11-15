@@ -471,10 +471,11 @@ await jouer('BANC DE L’ORDRE ENTRE CHAMPS DE NŒUD (A89b)', async (j) => {
     j.cas('N · encre d’un nœud sous un translucide récent de la racine (chunk, sans loupe) : le glacis', `pôle « glacis » à ≤ ${TOL}`, fmtK(N.k), glacisTenu(N.k))
 
     /**
-     * RJ — LE REJEU troque le champ RACINE contre un champ neuf : un champ de
-     * nœud hébergé l'est par le champ racine NÉ avec la scène (`racine`), pas par
-     * `chunks`. Après un rejeu, la scène de N doit revenir au pixel près — un
-     * hébergement dans le champ de rejeu (détruit à sa fin) la viderait.
+     * RJ — LE REJEU troque le champ RACINE et la map des champs de NŒUD contre
+     * des neufs (A116-0), les champs de nœud du rejeu hébergés par le champ de
+     * rejeu et détruits avec lui. Après un rejeu, la scène de N doit revenir au
+     * pixel près — un champ de travail hébergé par le champ de rejeu (détruit à
+     * sa fin) la viderait.
      */
     const avantRj = [await couleur(page, XG - 4, Y_AXE - 4), await couleur(page, 1100, Y_AXE - 4)]
     const lance = await page.evaluate(() => window.__encre.rejouer(1, false) !== null)
@@ -488,7 +489,7 @@ await jouer('BANC DE L’ORDRE ENTRE CHAMPS DE NŒUD (A89b)', async (j) => {
     if (bilanRj !== null && bilanRj.refus !== null) j.nonJoue('RJ · rejeu', `refusé : ${bilanRj.refus}`)
     else
       j.cas(
-        'RJ · après un rejeu, l’aplat du nœud et le glacis reviennent (hôte = champ racine d’origine)',
+        'RJ · après un rejeu, l’aplat du nœud et le glacis reviennent (hôte = champ racine de travail)',
         'rejeu lancé et clos, ≥ 1 image ; croisement et aplat seul identiques à ±2 par canal',
         `lancé ${lance} · bilan ${bilanRj === null ? 'aucun' : JSON.stringify({ ok: bilanRj.ok, images: bilanRj.images, traits: bilanRj.traits })} · avant ${JSON.stringify(avantRj)} · après ${JSON.stringify(apresRj)}`,
         lance && bilanRj !== null && bilanRj.ok && bilanRj.images > 0 && ecart(avantRj[0], apresRj[0]) <= 2 && ecart(avantRj[1], apresRj[1]) <= 2,
