@@ -165,7 +165,9 @@ de la session du 2026-07-18).
 moteur-ordre → chantier sélection → cutter parqué) : déplacé verbatim dans
 `docs/historique-vagues.md` (2026-08-02, /doctor).
 
-**CAP AU 15/11 (18:00) — « AUCUN KO » (règle de Reda) + V1 RÉVISÉE : lasso exact à allumer PAR DÉFAUT, lame parfaite, A99 a2-2, texte plein ; livrés ce jour : A109 (042a303), A112 petit lasso dans l'épaisseur (493a376), export SVG/PDF des morceaux (f18d4c6), A113 (2301387), texte en lettres pleines (e3bc660) ; 4180 = e3bc660 ; en vol : zoom profond des morceaux f64-a (worktree `coupe-v1`), A107/A108 (worktree `texte-plein`) ; la FILE de correction est dans le bandeau ; le compte gh actif est RbenAndarta ; REPRISE = bandeau ⚑ 15/11 18:00 de tête de `docs/prompts-reprise.md`.**
+**CAP AU 16/11 (01:10) — « AUCUN KO », suite : livrés A107, A108, A117, A116-0, f64-a (pointe af14fec ; 4180 = 2088cca) ; en vol : b1 coupe sous loupe (worktree `coupe-v1`, mineurs de garde en correction) et A116-0b cadrage de l'encre au fond (worktree `texte-plein`) ; constats neufs A118-A120 ; REPRISE = bandeau ⚑ 16/11 01:10 de tête de `docs/prompts-reprise.md`.**
+
+**CAP PRÉCÉDENT AU 15/11 (18:00) — « AUCUN KO » (règle de Reda) + V1 RÉVISÉE : lasso exact à allumer PAR DÉFAUT, lame parfaite, A99 a2-2, texte plein ; livrés ce jour : A109 (042a303), A112 petit lasso dans l'épaisseur (493a376), export SVG/PDF des morceaux (f18d4c6), A113 (2301387), texte en lettres pleines (e3bc660) ; 4180 = e3bc660 ; en vol : zoom profond des morceaux f64-a (worktree `coupe-v1`), A107/A108 (worktree `texte-plein`) ; la FILE de correction est dans le bandeau ; le compte gh actif est RbenAndarta ; REPRISE = bandeau ⚑ 15/11 18:00 de tête de `docs/prompts-reprise.md`.**
 
 **CAP PRÉCÉDENT AU 15/11 (matin) — FOCUS V1, régime économe (décision de Reda du 08/11) : Texte en création immédiate (3fb282b) et écran Guides (83f7dad) committés ; SUITE = passage de chaque outil en vrai Chrome puis dossier de gate.**
 

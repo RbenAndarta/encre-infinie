@@ -1,5 +1,22 @@
 # Prompt de reprise — MARATHON vagues 5 → 10 (2026-07-29 → …)
 
+> # ⚑ 2026-11-16 (~01:10) — « AUCUN KO », suite : pointe vague10-theme = af14fec ; 4180 = 2088cca
+>
+> **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 16/11 01:10 en tête de `docs/prompts-reprise.md` — deux patchs en vol (b1 coupe sous loupe, A116-0b cadrage de l'encre), puis la file. »
+>
+> **Livré depuis le bandeau de 18:00** (gardés, bancs verts au report, poussés) : A107 (f446992) ; A108 polygones à main levée (31ef684) ; A117 aperçu d'un long texte (83615e3) ; A116-0 rejeu, champs de nœud (4563d8c, + bancs af14fec) ; **f64-a** morceaux coupés en zoom profond (2088cca) ; constats A118, A119, A120 (0060834).
+>
+> **EN VOL (worktrees, rien de committé — les patchs sont dans le scratchpad de la session du 15/11, VOLATIL : `/private/tmp/claude-501/-Users-redabenlaid-Bureau---MacBook-Air-de-Reda-Encre-infinie/2d7e4223-2943-4fba-8bbb-09992b62e570/scratchpad/`)** :
+> - `coupe-v1` (agent `impl-coupe`) → **b1**, la coupe exacte SOUS LOUPE (plainte de Reda : petit lasso / petit rectangle zoomé ×10^3,4 dans un trait large). Passé en garde (ni bloquant ni majeur, 6 mineurs) ; l'agent corrige les mineurs 1-4 et 6 et regèle (`coupe/b1.patch`, delta `coupe/delta-b1-8fad727.diff`, rapport `coupe/b1-rapport.md`). À FAIRE : faire relire le DELTA par la garde → reporter → bancs (coupe-profonde, coupe-zoom, coupe-exacte, loupe-vide, loupes-orphelines, coupe-disque, coupe-export, lasso-annule, lasso-epaisseur) → commit → rebâtir 4180 et le dire à Reda (il rejoue sa scène). Limite provisoire à dire : coupe exacte jusqu'à ~×10⁴ à 500 px de l'origine ; au-delà rien de pris + toast, jusqu'à b2.
+>   Suite de `impl-coupe`, dans l'ordre : **(a)** plafond LOUPE_MAX (budget de temps, un mécanisme pour traits et morceaux, entrée de banc déterministe) + les 3 mineurs de garde de f64-a + le mineur 5 de b1 (A118) → **b2** contour f64, `.encre` v5 → **f64-c** → « morceaux dans les tuiles » (cas 5 rouge connu de `banc:coupe-exacte` ; octet de stencil des tuiles à trancher) → contre-preuve de `banc:coupe-cout` (A115).
+> - `texte-plein` (agent `impl-texte-plein`) → **A116-0b** (A120) : étendue de l'encre rendue dans l'ancêtre commun le plus profond ; rejeu + touche F + Vue globale cadrent un dessin fait au fond (étages 1-3). Banc complet `banc-etendue-noeuds.mjs` en cours ; à figer (`texte-plein/a116-0b.patch`), puis garde → report → commit.
+>   Suite de `impl-texte-plein`, dans l'ordre : **A119** (export PNG mono-calque : translucide double-prémultiplié ; cause lue : `getPixels` de Pixi ne déprémultiplie pas ; fermer la classe par un utilitaire d'extraction, CHAQUE site mesuré d'abord : PNG, JPEG, vignettes, pipette, photo en vectoriel, capture du rejeu ; ne pas changer la sémantique de `pick`) → export PNG « tout » au fond → audit + correctif SVG/PDF au fond → API mutante pendant un rejeu = REFUS nommé + `try/finally` de `rejeuFin` → A116a aplats unis (texte plein lettre après lettre) → A116b morceaux et dégradés → traits doux / verrou d'épaisseur / images → `banc:overlays-zoom` cas (d) non déterministe et `banc:stage-repos` au témoin = HEAD.
+> - Garde : agent `garde-coupe-export` (hot-path-guard, lecture seule ; verdicts longs en deux messages). Si les agents ne répondent plus après un /clear : relancer un `implementeur-canvas` par worktree (les worktrees portent l'état) et une garde neuve.
+>
+> **Reste de la file « aucun KO » après ces deux fils** : A110 (plafond de 64 traits à cheval, booléens par chaînes de régions, traits refusés : Surligneur, doux…) ; pot de peinture (barrière = parent), lame face à un morceau, copie verrouillée ; restes de l'export des morceaux ; boîte de l'index et élagage de `regionStrokes` ; mesure GPU sur l'Air ; **ALLUMAGE du lasso exact par défaut** (`?coupe=classique` en secours, a39 allumé ET éteint) ; lame exacte ; A99 a2-2 ; A111, A114, A115, A106, A100-A104 ; verser `lasso/fuzz-lasso.mjs` (scratchpad) en banc ; passage de chaque outil en vrai Chrome ; dossier de gate.
+>
+> **Ports** : lead 4191-4192, impl-coupe 4193-4199, impl-texte-plein 4200-4205 ; 4180 = build de Reda (`reda/build` du scratchpad, rsync d'un build de la pointe).
+
 > # ⚑ 2026-11-15 (~18:00) — « AUCUN KO » (règle de Reda) : pointe vague10-theme = e3bc660 ; 4180 = e3bc660
 >
 > **Prompt de reprise** : « Reprends depuis le bandeau ⚑ du 15/11 18:00 en tête de `docs/prompts-reprise.md` — V1 révisée, aucun KO toléré : la file de correction. »
