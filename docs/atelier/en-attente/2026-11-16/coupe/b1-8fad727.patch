@@ -1,0 +1,999 @@
+diff --git a/bancs/banc-coupe-cout.mjs b/bancs/banc-coupe-cout.mjs
+index 2e5a227..ac65aff 100644
+--- a/bancs/banc-coupe-cout.mjs
++++ b/bancs/banc-coupe-cout.mjs
+@@ -7,8 +7,8 @@
+  * comme le zoom. Ce banc mesure le relâché (`coutLasso().ms`, et la plus longue tâche
+  * déclarée par le navigateur) :
+  *  Z  24 morceaux (12 traits coupés par la porte de banc), un lasso qui les traverse,
+- *     à ×1, ×10, ×100 et ×10⁶ (au-delà de la loupe : le refus « zoom profond » passe
+- *     par le même juge) ;
++ *     à ×1, ×10, ×100 et ×10⁶ (au-delà du critère de précision du contour, f64-b1 : le
++ *     refus passe par le même juge) ;
+  *  Q  une LIGNE longue à deux points (le tracé d'une QuickShape : des segments cuits
+  *     immenses), fine (Stylo 2 px), en diagonale, coupée, lassée à ×100 ;
+  *  G  (garde 2-bis, passe 3, bloquant) un trait de 3 000 points bruts en zigzag serré,
+diff --git a/bancs/banc-coupe-exacte.mjs b/bancs/banc-coupe-exacte.mjs
+index 4b5a09a..1562261 100644
+--- a/bancs/banc-coupe-exacte.mjs
++++ b/bancs/banc-coupe-exacte.mjs
+@@ -148,7 +148,9 @@ await jouer('BANC DE LA COUPE EXACTE (tranche 1a) — les voisins du morceau à
+     await page.evaluate(() => { const c = window.__encre.camera; c.zoomAtDirect(500, 300, 1e6) })
+     await frame(page, 6)
+     const r2 = await page.evaluate(([id]) => window.__encre.coupeExacte(id, [0, 0, 1280, 0, 1280, 400, 0, 400], false), [id2])
+-    j.cas('2 · coupe exacte refusée en zoom profond, en le disant', 'refus « zoom profond… »', JSON.stringify(r2), r2.ok === false && /zoom profond/.test(r2.refus ?? ''))
++    // (f64-b1 : à ×10⁶ et 200 px de l'origine, le contour f32 s'arrondit à ~8 px écran —
++    // au-delà du critère de précision, `refusPrecision`.)
++    j.cas('2 · coupe exacte refusée en zoom profond (au-delà du critère de précision), en le disant', 'refus « zoom trop profond… »', JSON.stringify(r2), r2.ok === false && /zoom trop profond/.test(r2.refus ?? ''))
+ 
+     /* ── 3. Fusion : les trois chemins refusés ── */
+     const L = (fn, ...a) => page.evaluate(([f, args]) => window.__encre.layerHooks[f](...args), [fn, a])
+diff --git a/bancs/banc-coupe-profonde.mjs b/bancs/banc-coupe-profonde.mjs
+new file mode 100644
+index 0000000..2dbc565
+--- /dev/null
++++ b/bancs/banc-coupe-profonde.mjs
+@@ -0,0 +1,489 @@
++/**
++ * BANC DE LA COUPE EXACTE EN ZOOM PROFOND (f64-b1) — la scène de Reda : zoomé à ×10^3,4
++ * dans un trait large, LOIN de son départ (le trait est sous LOUPE), un petit lasso ou un
++ * petit rectangle posé dans l'épaisseur ne prenait RIEN (le refus « zoom profond » de la
++ * coupe exacte, `s.loupe || aChamp > LOUPE_A_BAS`, mordait dès ×330 à 300 px de
++ * l'origine). Le refus est devenu un critère de PRÉCISION DU CONTOUR, par trait
++ * (`refusPrecision` : ½ ulp₃₂ des sommets du lasso < ¼ px écran), et l'aperçu de
++ * l'attente est ancré comme la loupe du trait qu'il remplace.
++ *
++ * Décor : un Pinceau 30 horizontal (x 300 → 900 à ×1) ; la vue zoomée sur x = 800, à
++ * 500 px de dessin de son départ, dans sa moitié basse — la vue ENTIÈRE dans l'encre, le
++ * trait sous loupe (A ≈ 1,3·10⁶ à ×10^3,4). Pour chaque cas :
++ *  - prémisses DOCUMENT : le trait sous loupe ; après le lasso, en attente (aperçu) ;
++ *  - PRIS au pixel : la teinte remplit le lasso, rien de noir dedans, aucune teinte dehors ;
++ *  - l'APERÇU, hors du lasso, rend l'écran d'avant (aucun pixel à plus de 2 niveaux) ;
++ *  - Échap : l'écran d'avant (aucun pixel à plus de 40 d'écart) ;
++ *  - reposé puis déplacé de 120 px (⇧↓ × 12) : 0 LAISSÉ (encre restée dans le trou), 0
++ *    PERDU (papier hors du trou), l'arrivée pleine ;
++ * aux zooms ×10^3,4 et ×10⁴, petit rectangle ET petite patate à main levée, un GRAND
++ * rectangle, et DEUX TRAITS SUPERPOSÉS (les deux coupés, le trou est du papier).
++ *
++ * AU-DELÀ DU CRITÈRE (×10⁵ au même endroit) : rien n'est coupé au tracé, rien n'est pris
++ * en silence — le toast dit « zoom trop profond… », et `regions().profondLaisses` compte.
++ * De même sur un MORCEAU déjà coupé (rien de pris, document inchangé).
++ *
++ * ZOOMÉ ×100 PENDANT L'ATTENTE (bord à 45° dans la vue, lasso à ×10⁴) : l'aperçu refait
++ * au zoom montre le trait que la vue montre sans attente, au même zoom.
++ *
++ * PAN DE 12 ÉCRANS PENDANT L'ATTENTE : l'aperçu se refait quand la vue sort de sa fenêtre
++ * (borné, jamais par frame à caméra immobile, n°33) ; vers le papier, la fenêtre refaite
++ * est vide sans boucler. CP `{ apercuFige }` : l'aperçu reste rogné à sa fenêtre.
++ *
++ * CONTRE-PREUVES : `regionsLoupeSabotage({ refusProfond })` (le refus d'avant) — le petit
++ * rectangle à ×10^3,4 ne prend plus rien ; `{ apercuNonAncre }` — zoomé ×100 pendant
++ * l'attente, l'aperçu non ancré n'est plus le trait. (À ×10⁴, dans le domaine du critère,
++ * l'aperçu non ancré ne s'écarte pas encore de 2 niveaux : mesuré, 0 px.)
++ *
++ *     ENCRE_URL=http://127.0.0.1:PORT node bancs/banc-coupe-profonde.mjs
++ */
++import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { choisirModeSelection, choisirOutil, reglerTaille } from './pilote.mjs'
++
++process.env.ENCRE_HEADED = '0'
++const URL_TESTE = process.env.ENCRE_URL
++if (!URL_TESTE || /:(5173|4180)\b/.test(URL_TESTE)) {
++  console.error('banc:coupe-profonde — ENCRE_URL requis, jamais 5173 ni 4180')
++  process.exit(2)
++}
++const W = 1280
++const H = 800
++const Z34 = 10 ** 3.4
++const dodo = (ms) => new Promise((r) => setTimeout(r, ms))
++/** Le glisser d'un coin à l'autre (Rectangle), densifié : deux points seuls seraient un tap. */
++const glisse = (x0, y0, x1, y1) => segment(x0, y0, x1, y1, 14, 0.5)
++/** La zone de dessin, hors barres et hors panneau de sélection. */
++const VUE = [120, 100, 1260, 590]
++/** Le petit rectangle et le grand, en px CSS. */
++const PETIT = [500, 250, 640, 380]
++const GRAND = [260, 150, 1040, 520]
++/** Dans l'encre d'un trait à 45° dont le bord passe par le centre (au-dessus de la droite
++ * y − 400 = x − 640). */
++const DIAG = [700, 150, 840, 280]
++/** Le déplacement (⇧↓ × 12, 10 px écran chacun). */
++const DY = 120
++
++/** Une capture de la vue entière, en RVB par pixel (1 px CSS = 1 px, dpr 1). */
++async function capture(page) {
++  const png = await page.screenshot()
++  const r = await page.evaluate(async (b64) => {
++    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
++    const bmp = await createImageBitmap(new Blob([bin], { type: 'image/png' }), { colorSpaceConversion: 'none' })
++    const c = new OffscreenCanvas(bmp.width, bmp.height)
++    const x = c.getContext('2d')
++    x.drawImage(bmp, 0, 0)
++    const d = x.getImageData(0, 0, bmp.width, bmp.height).data
++    let s = ''
++    for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000))
++    return { w: bmp.width, h: bmp.height, b64: btoa(s) }
++  }, png.toString('base64'))
++  return { w: r.w, h: r.h, px: Buffer.from(r.b64, 'base64') }
++}
++const noir = (img, x, y) => {
++  const i = (y * img.w + x) * 4
++  return img.px[i] < 60 && img.px[i + 1] < 60 && img.px[i + 2] < 60
++}
++const teinte = (img, x, y) => {
++  const i = (y * img.w + x) * 4
++  const r = img.px[i], g = img.px[i + 1], b = img.px[i + 2]
++  return r > 55 && r < 95 && g > 125 && g < 165 && b > 160 && b < 195
++}
++const ecart = (a, b, x, y) => {
++  const i = (y * a.w + x) * 4
++  return Math.max(Math.abs(a.px[i] - b.px[i]), Math.abs(a.px[i + 1] - b.px[i + 1]), Math.abs(a.px[i + 2] - b.px[i + 2]))
++}
++const dans = (r, x, y, m = 0) => x >= r[0] - m && x < r[2] + m && y >= r[1] - m && y < r[3] + m
++/** Parcourt la vue en pas de 1 px. */
++function parcourir(f) {
++  for (let y = VUE[1]; y < VUE[3]; y++) for (let x = VUE[0]; x < VUE[2]; x++) f(x, y)
++}
++
++async function outilSelection(page, mode) {
++  await choisirOutil(page, 'selection')
++  await choisirModeSelection(page, mode)
++  await frame(page, 3)
++}
++const poser = async (page, cdp, pts) => {
++  await geste(cdp, pts, { type: 'pen' })
++  await dodo(350)
++  await frame(page, 6)
++}
++/** Échap jusqu'à ce que rien ne soit sélectionné NI en attente (une attente par région
++ * n'est pas dans `selectionIds`). */
++const lacher = async (page) => {
++  for (let i = 0; i < 3; i++) {
++    const reste = await page.evaluate(() => (window.__encre.selectionIds?.() ?? []).length + window.__encre.strokes.filter((s) => s.previewSplit).length)
++    if (reste === 0 && i > 0) break
++    await page.keyboard.press('Escape')
++    await dodo(150)
++  }
++  await dodo(400)
++  await frame(page, 8)
++}
++/** La patate à main levée inscrite dans un rectangle. */
++function patate(r) {
++  const cx = (r[0] + r[2]) / 2
++  const cy = (r[1] + r[3]) / 2
++  const rx = (r[2] - r[0]) / 2
++  const ry = (r[3] - r[1]) / 2
++  const p = []
++  for (let k = 0; k <= 48; k++) { const t = (k / 48) * 2 * Math.PI; p.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t), 0.5]) }
++  return p
++}
++/** Le point (x, y) est-il dans la patate de `r`, érodée/dilatée de `m` px ? */
++const dansPatate = (r, x, y, m = 0) => {
++  const cx = (r[0] + r[2]) / 2
++  const cy = (r[1] + r[3]) / 2
++  const rx = (r[2] - r[0]) / 2 + m
++  const ry = (r[3] - r[1]) / 2 + m
++  return rx > 0 && ry > 0 && ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1
++}
++
++/**
++ * Le décor : un (ou deux, superposés) Pinceau 30 à (X, 90 000), puis la vue zoomée ×z sur
++ * x = 800 (500 px de dessin du départ), dans la moitié basse du trait. Rend les ids.
++ */
++async function decor(page, cdp, X, z, deux = false, bord = false, couper = false) {
++  // `bord === 'diag'` : le trait à 45° (x 300 → 900, y 150 → 750), le bord au centre — un
++  // bord que les DEUX coordonnées du trait placent, loin de l'origine (~350 px de dessin
++  // sur chaque axe) : c'est là qu'une tessellation non ancrée se décale.
++  await page.evaluate((x) => window.__encre.teleporter(0, x, 90000, 1), X)
++  await frame(page, 6)
++  const n0 = await page.evaluate(() => window.__encre.strokes.length)
++  await choisirOutil(page, 'pinceau')
++  await reglerTaille(page, 30)
++  await geste(cdp, bord === 'diag' ? segment(300, 150, 900, 750, 80, 0.7) : segment(300, 300, 900, 300, 80, 0.7), { type: 'pen' })
++  await frame(page, 4)
++  if (deux) {
++    await geste(cdp, segment(300, 303, 900, 303, 80, 0.7), { type: 'pen' })
++    await frame(page, 4)
++  }
++  if (couper) {
++    // COUPÉ à ×1 par la porte de banc (rectangle x 240 → 600) : le « dehors » porte x = 800
++    const id = await page.evaluate((n) => window.__encre.strokes.length - 1, n0)
++    await page.evaluate((i) => window.__encre.coupeExacte(i, [240, 200, 600, 200, 600, 400, 240, 400], false), id)
++    await frame(page, 6)
++  }
++  await dodo(300)
++  const img = await capture(page)
++  let haut = -1
++  let bas = -1
++  const xc = bord === 'diag' ? 640 : 800
++  for (let y = 100; y < 700; y++) if (noir(img, xc, y)) { if (haut < 0) haut = y; bas = y }
++  const ym = (haut + bas) / 2 + (bas - haut) / 4
++  if (!bord) {
++    await page.evaluate(([x, y, zz]) => window.__encre.teleporter(0, x, y, zz), [X - W / 2 + 800, 90000 - H / 2 + ym, z])
++    await dodo(500)
++    await frame(page, 10)
++  } else {
++    // LE BORD BAS du trait au centre de la vue, affiné à chaque palier ×10 : lu à l'écran
++    // (dernière ligne noire de la colonne centrale), ramené au centre par un pan.
++    await page.evaluate(([x, y]) => window.__encre.teleporter(0, x, y, 1), [X - W / 2 + xc, 90000 - H / 2 + bas + 0.5])
++    await dodo(300)
++    await frame(page, 6)
++    let zc = 1
++    for (;;) {
++      const im = await capture(page)
++      let yb = -1
++      for (let y = 100; y < 700; y++) if (noir(im, W / 2, y)) yb = y
++      if (process.env.CP_DETAIL) console.log("bord", zc, yb)
++      if (yb > 0) await page.evaluate((d) => window.__encre.camera.panDirect(0, d), yb + 0.5 - H / 2)
++      await frame(page, 4)
++      if (zc >= z) break
++      const f = Math.min(10, z / zc)
++      await page.evaluate((ff) => window.__encre.camera.zoomAtDirect(640, 400, ff), f)
++      zc *= f
++      await dodo(300)
++      await frame(page, 6)
++    }
++    await dodo(500)
++    await frame(page, 10)
++  }
++  const ids = await page.evaluate((n) => window.__encre.strokes.slice(n).filter((s) => !s.deleted).map((s) => s.id), n0)
++  return { ids, epaisseur: bas - haut }
++}
++
++const etat = (page, ids) => page.evaluate((ii) => {
++  const E = window.__encre
++  const R = E.regions()
++  return {
++    loupe: ii.map((i) => E.strokes[i].loupe === true),
++    attente: ii.map((i) => E.strokes[i].previewSplit === true),
++    profondLaisses: R.profondLaisses,
++    replisGenre: R.replisGenre,
++    toast: document.getElementById('toast')?.classList.contains('visible') ? document.getElementById('toast').textContent : '',
++  }
++}, ids)
++
++/**
++ * UN CAS : décor, prémisses, lasso (`forme` 'rect' | 'patate', rectangle `r`), pris au
++ * pixel, aperçu hors du lasso = écran d'avant, Échap = écran d'avant, puis reposé et
++ * déplacé : 0 laissé, 0 perdu, arrivée pleine. `cp` : seuls les verdicts que la
++ * contre-preuve vise sont écrits, en contre-preuve.
++ */
++async function cas(j, page, cdp, nom, X, z, forme, r, o = {}) {
++  const { ids, epaisseur } = await decor(page, cdp, X, z, o.deux === true, o.bord ?? false)
++  const e0 = await etat(page, ids)
++  const avant = await capture(page)
++  let plein = 0
++  let tot = 0
++  parcourir((x, y) => { tot++; if (noir(avant, x, y)) plein++ })
++  // le BORD dans la vue : l'encre au-dessus du centre, le papier en dessous
++  let haut = 0, totHaut = 0, bas = 0, totBas = 0
++  // (le bord passe par le centre ; à 45° il suit y − H/2 = x − W/2, l'encre au-dessus)
++  const sousBord = (x, y) => y - H / 2 - (o.bord === 'diag' ? x - W / 2 : 0)
++  if (o.bord) parcourir((x, y) => {
++    if (sousBord(x, y) < -20) { totHaut++; if (noir(avant, x, y)) haut++ }
++    if (sousBord(x, y) > 20) { totBas++; if (noir(avant, x, y)) bas++ }
++  })
++  if (!o.cp && !o.bord) {
++    j.cas(`(P) ${nom} · décor : ${ids.length} trait(s) large(s), sous LOUPE, la vue entière dans l’encre`, `épaisseur ≥ 16 px à ×1, loupe vraie, ≥ 99 % de noir`,
++      JSON.stringify({ epaisseur, loupe: e0.loupe, plein: +(plein / tot).toFixed(4) }), epaisseur >= 16 && e0.loupe.every(Boolean) && plein >= tot * 0.99)
++  }
++  if (o.bord) {
++    j.cas(`(P) ${nom} · décor : le BORD du trait traverse la vue (encre au-dessus, papier en dessous), sous LOUPE`, 'loupe vraie, ≥ 99 % de noir au-dessus, 0 noir en dessous (bande de 20 px exclue)',
++      JSON.stringify({ loupe: e0.loupe, haut: +(haut / totHaut).toFixed(4), bas }), e0.loupe.every(Boolean) && haut >= totHaut * 0.99 && bas === 0)
++  }
++  const m = forme === 'rect' ? 'rect' : 'lasso'
++  const trace = forme === 'rect' ? glisse(r[0], r[1], r[2], r[3]) : patate(r)
++  const dansL = forme === 'rect' ? (x, y, mm) => dans(r, x, y, mm) : (x, y, mm) => dansPatate(r, x, y, mm)
++  await outilSelection(page, m)
++  await poser(page, cdp, trace)
++  const e1 = await etat(page, ids)
++  const apercu = await capture(page)
++  let tDedans = 0, nDedans = 0, totDedans = 0, tDehors = 0, diffDehors = 0
++  parcourir((x, y) => {
++    if (dansL(x, y, -2)) {
++      totDedans++
++      if (teinte(apercu, x, y)) tDedans++
++      if (noir(apercu, x, y)) nDedans++
++    } else if (!dansL(x, y, 3) && !(forme === 'patate' && Math.hypot(x - r[2], y - (r[1] + r[3]) / 2) < 10)) {
++      if (teinte(apercu, x, y)) tDehors++
++      if (ecart(apercu, avant, x, y) > 2) {
++        diffDehors++
++        if (process.env.CP_DETAIL && diffDehors <= 6) console.log('diff', x, y, [...apercu.px.subarray((y * apercu.w + x) * 4, (y * apercu.w + x) * 4 + 3)], [...avant.px.subarray((y * avant.w + x) * 4, (y * avant.w + x) * 4 + 3)])
++      }
++    }
++  })
++  const pris = { teinte: +(tDedans / totDedans).toFixed(4), noirDedans: nDedans, teinteDehors: tDehors }
++  const prisOk = tDedans >= totDedans * 0.97 && nDedans === 0 && tDehors <= 4
++  if (o.cp === 'refusProfond') {
++    j.cas(`CP · ${nom} — le refus « zoom profond » d’avant b1`, 'doit tomber : pris au pixel', JSON.stringify({ ...pris, attente: e1.attente }), prisOk, { contrePreuve: true })
++    await lacher(page)
++    return
++  }
++  /**
++   * ZOOMÉ PENDANT L'ATTENTE (×`zoomAttente` autour du centre, hors du lasso) : l'aperçu se
++   * refait au zoom (`retessPreview`) ; le trait qu'il montre doit être celui que la vue
++   * montre après Échap, au même zoom (aucun pixel à plus de 2 niveaux). Puis retour.
++   */
++  let zoomDiff = null
++  if (o.zoomAttente) {
++    await page.evaluate((f) => window.__encre.camera.zoomAtDirect(640, 400, f), o.zoomAttente)
++    await dodo(700)
++    await frame(page, 12)
++    const pendant = await capture(page)
++    const attenteZ = (await etat(page, ids)).attente
++    await lacher(page)
++    await dodo(500)
++    await frame(page, 10)
++    const sans = await capture(page)
++    zoomDiff = 0
++    parcourir((x, y) => { if (ecart(pendant, sans, x, y) > 2) zoomDiff++ })
++    const verdict = { diff: zoomDiff, attenteZ }
++    if (o.cp === 'apercuNonAncre') {
++      j.cas(`CP · ${nom} — l’aperçu de l’attente NON ancré, zoomé ×${o.zoomAttente}`, 'doit tomber : 0 pixel à plus de 2 niveaux du trait sans attente', JSON.stringify(verdict), zoomDiff === 0, { contrePreuve: true })
++      return
++    }
++    j.cas(`${nom} · zoomé ×${o.zoomAttente} PENDANT l’attente : l’aperçu montre le trait que la vue montre sans attente`, 'attente vraie pendant, 0 pixel à plus de 2 niveaux',
++      JSON.stringify(verdict), attenteZ.every(Boolean) && zoomDiff === 0)
++    await page.evaluate((f) => window.__encre.camera.zoomAtDirect(640, 400, 1 / f), o.zoomAttente)
++    await dodo(700)
++    await frame(page, 12)
++  } else if (o.cp === 'apercuNonAncre') {
++    j.cas(`CP · ${nom} — l’aperçu de l’attente NON ancré`, 'doit tomber : hors du lasso, 0 pixel à plus de 2 niveaux de l’écran d’avant', `${diffDehors} px`, diffDehors === 0, { contrePreuve: true })
++    await lacher(page)
++    return
++  }
++  j.cas(`(P) ${nom} · le lasso met ${ids.length > 1 ? 'les traits' : 'le trait'} EN ATTENTE (aperçu), sans refus ni repli`, 'attente vraie, profondLaisses et replisGenre inchangés',
++    JSON.stringify({ attente: e1.attente, profond: e1.profondLaisses - e0.profondLaisses, replis: e1.replisGenre - e0.replisGenre }),
++    e1.attente.every(Boolean) && e1.profondLaisses === e0.profondLaisses && e1.replisGenre === e0.replisGenre)
++  j.cas(`${nom} · PRIS au pixel`, 'teinte ≥ 97 % dedans (érodé de 2 px), 0 noir dedans, ≤ 4 px de teinte dehors', JSON.stringify(pris), prisOk)
++  j.cas(`${nom} · l’APERÇU rend l’écran d’avant hors du lasso`, '0 pixel à plus de 2 niveaux (hors du lasso dilaté de 3 px)', `${diffDehors} px`, diffDehors === 0)
++  // Échap : l'écran d'avant (déjà lâché au zoom profond si `zoomAttente`)
++  if (!o.zoomAttente) await lacher(page)
++  const apres = await capture(page)
++  let diffEchap = 0
++  parcourir((x, y) => { if (ecart(apres, avant, x, y) > 40) diffEchap++ })
++  const e2 = await etat(page, ids)
++  j.cas(`${nom} · Échap : l’écran d’avant, plus d’attente`, '0 pixel à plus de 40 d’écart, attente fausse', JSON.stringify({ diffEchap, attente: e2.attente }), diffEchap === 0 && !e2.attente.some(Boolean))
++  // Reposé, puis déplacé de 120 px : le trou et l'arrivée
++  await outilSelection(page, m)
++  await poser(page, cdp, trace)
++  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
++  for (let i = 0; i < DY / 10; i++) await page.keyboard.press('Shift+ArrowDown')
++  await dodo(700)
++  await lacher(page)
++  const fin = await capture(page)
++  const dansArr = (x, y, mm) => dansL(x, y - DY, mm)
++  let laisses = 0, perdus = 0, arrNoir = 0, arrTot = 0
++  parcourir((x, y) => {
++    const a = dansArr(x, y, 2)
++    if (dansL(x, y, -2) && !a) { if (noir(fin, x, y)) laisses++ }
++    if (dansArr(x, y, -2) && noir(avant, x, y - DY)) { arrTot++; if (noir(fin, x, y)) arrNoir++ }
++    if (!dansL(x, y, 2) && !a && noir(avant, x, y) && !noir(fin, x, y)) perdus++
++  })
++  const e3 = await page.evaluate(() => window.__encre.regions().vivants)
++  j.cas(`${nom} · déplacé de ${DY} px : 0 LAISSÉ, 0 PERDU, l’arrivée pleine`, '0 noir dans le trou (érodé de 2 px), 0 papier hors du trou et de l’arrivée (dilatés de 2 px), arrivée ≥ 99 % noire',
++    JSON.stringify({ laisses, perdus, arrivee: +(arrNoir / arrTot).toFixed(4), morceaux: e3 }), laisses === 0 && perdus === 0 && arrNoir >= arrTot * 0.99)
++}
++
++/**
++ * PAN PENDANT L'ATTENTE (bord à 45°, lasso à ×10⁴) : 12 écrans LE LONG du bord — la vue
++ * sort de la fenêtre de l'aperçu, qui se refait (au plus 2 fois, puis plus jamais à
++ * caméra immobile : n°33) et montre le trait que la vue montre sans attente ; puis 12
++ * écrans vers le PAPIER — la fenêtre refaite est vide (un hôte vide, pas une boucle).
++ */
++async function panAttente(j, page, cdp, X, cp = false) {
++  const { ids } = await decor(page, cdp, X, 1e4, false, 'diag')
++  await outilSelection(page, 'rect')
++  await poser(page, cdp, glisse(...DIAG))
++  const refaits = () => page.evaluate(() => window.__encre.regions().apercusRefaits)
++  const r0 = await refaits()
++  const d = 12 * W
++  await page.evaluate((dd) => window.__encre.camera.panDirect(dd, dd), d)
++  await dodo(500)
++  await frame(page, 30)
++  const r1 = await refaits()
++  await frame(page, 30)
++  const r2 = await refaits()
++  const pendant = await capture(page)
++  const att = (await etat(page, ids)).attente
++  if (cp) {
++    await lacher(page)
++    await dodo(500)
++    await frame(page, 10)
++    const sans = await capture(page)
++    let diff = 0
++    parcourir((x, y) => { if (ecart(pendant, sans, x, y) > 2) diff++ })
++    j.cas('CP · PAN de 12 écrans pendant l’attente — la fenêtre de l’aperçu jamais tenue pour sortie', 'doit tomber : 0 pixel à plus de 2 niveaux du trait sans attente', JSON.stringify({ diff, refaits: r2 - r0 }), diff === 0, { contrePreuve: true })
++    return
++  }
++  // vers le papier : la vue quitte l'encre, la fenêtre refaite est vide
++  await page.evaluate((dd) => window.__encre.camera.panDirect(-dd, dd), d)
++  await dodo(500)
++  await frame(page, 30)
++  const r3 = await refaits()
++  await frame(page, 30)
++  const r4 = await refaits()
++  const papier = await capture(page)
++  let encre = 0
++  parcourir((x, y) => { if (noir(papier, x, y) || teinte(papier, x, y)) encre++ })
++  await page.evaluate((dd) => window.__encre.camera.panDirect(dd, -dd), d)
++  await dodo(500)
++  await frame(page, 30)
++  const r5 = await refaits()
++  const retour = await capture(page)
++  await lacher(page)
++  await dodo(500)
++  await frame(page, 10)
++  const sans = await capture(page)
++  let diff = 0
++  let diffRetour = 0
++  parcourir((x, y) => {
++    if (ecart(pendant, sans, x, y) > 2) diff++
++    if (ecart(retour, sans, x, y) > 2) diffRetour++
++  })
++  j.cas('PAN de 12 écrans le long du bord pendant l’attente : l’aperçu se refait, borné, et montre le trait que la vue montre sans attente',
++    'attente vraie ; 1 ou 2 refaits, puis 0 sur 30 frames immobiles ; 0 pixel à plus de 2 niveaux',
++    JSON.stringify({ attente: att, refaits: r1 - r0, immobile: r2 - r1, diff }), att.every(Boolean) && r1 - r0 >= 1 && r1 - r0 <= 2 && r2 === r1 && diff === 0)
++  j.cas('… puis 12 écrans vers le PAPIER : la fenêtre refaite est vide (un hôte vide), aucune boucle',
++    '≤ 2 refaits, puis 0 sur 30 frames immobiles ; aucune encre à l’écran ; revenu sur le bord, le trait (0 pixel à plus de 2 niveaux)',
++    JSON.stringify({ refaits: r3 - r2, immobile: r4 - r3, encre, retour: r5 - r4, diffRetour }), r3 - r2 <= 2 && r4 === r3 && encre === 0 && diffRetour === 0)
++}
++
++await jouer('banc:coupe-profonde — la coupe exacte prend ce qu’elle entoure en zoom profond (f64-b1)', async (j) => {
++  const { page, cdp, fermer } = await ouvrir({ base: URL_TESTE, query: '?seed=1&coupe=exacte', w: W, h: H })
++  try {
++    await frame(page, 6)
++    let X = 90000
++    const suivant = () => (X += 6000)
++    await cas(j, page, cdp, '×10^3,4 · petit rectangle', suivant(), Z34, 'rect', PETIT)
++    await cas(j, page, cdp, '×10^3,4 · petite patate', suivant(), Z34, 'patate', PETIT)
++    await cas(j, page, cdp, '×10⁴ · petit rectangle', suivant(), 1e4, 'rect', PETIT)
++    await cas(j, page, cdp, '×10⁴ · petite patate', suivant(), 1e4, 'patate', PETIT)
++    await cas(j, page, cdp, '×10^3,4 · GRAND rectangle', suivant(), Z34, 'rect', GRAND)
++    await cas(j, page, cdp, '×10^3,4 · DEUX traits superposés, petit rectangle', suivant(), Z34, 'rect', PETIT, { deux: true })
++    await cas(j, page, cdp, '×10⁴ · DEUX traits superposés, petite patate', suivant(), 1e4, 'patate', PETIT, { deux: true })
++    await cas(j, page, cdp, '×10⁴ · petit rectangle, le BORD du trait dans la vue', suivant(), 1e4, 'rect', PETIT, { bord: true })
++    await cas(j, page, cdp, '×10⁴ · petit rectangle, le BORD d’un trait à 45° dans la vue', suivant(), 1e4, 'rect', DIAG, { bord: 'diag' })
++    await cas(j, page, cdp, '×10⁴ · petit rectangle, bord à 45°, ZOOM ×100 pendant l’attente', suivant(), 1e4, 'rect', DIAG, { bord: 'diag', zoomAttente: 100 })
++
++    await panAttente(j, page, cdp, suivant())
++
++    // ═══ AU-DELÀ DU CRITÈRE : ×10⁵, au même endroit ═══
++    {
++      const { ids } = await decor(page, cdp, suivant(), 1e5)
++      const e0 = await etat(page, ids)
++      await outilSelection(page, 'rect')
++      await poser(page, cdp, glisse(...PETIT))
++      const e1 = await etat(page, ids)
++      const img = await capture(page)
++      let t = 0
++      parcourir((x, y) => { if (teinte(img, x, y)) t++ })
++      j.cas('×10⁵ (au-delà du critère) · petit rectangle : rien n’est coupé au tracé ni pris, et c’est DIT',
++        'aucune attente, 0 teinte, profondLaisses +1, le toast dit « zoom trop profond »',
++        JSON.stringify({ attente: e1.attente, teinte: t, profond: e1.profondLaisses - e0.profondLaisses, toast: e1.toast }),
++        !e1.attente.some(Boolean) && t === 0 && e1.profondLaisses - e0.profondLaisses === 1 && /zoom trop profond/.test(e1.toast))
++      await lacher(page)
++    }
++
++    // ═══ UN MORCEAU, au-delà du critère : ×10⁵, au même endroit ═══
++    {
++      const { ids } = await decor(page, cdp, suivant(), 1e5, false, false, true)
++      const doc = () => page.evaluate((ii) => {
++        const E = window.__encre
++        return { n: E.strokes.length, vivants: E.regions().vivants, regions: ii.map((i) => { const r = E.strokes[i].region; return r === undefined ? null : Array.from(r.poly).join(',') }), sel: (E.selectionIds?.() ?? []).length }
++      }, ids)
++      const d0 = await doc()
++      const e0 = await etat(page, ids)
++      await outilSelection(page, 'rect')
++      await poser(page, cdp, glisse(...PETIT))
++      const e1 = await etat(page, ids)
++      const d1 = await doc()
++      const img = await capture(page)
++      let t = 0
++      parcourir((x, y) => { if (teinte(img, x, y)) t++ })
++      j.cas('(P) ×10⁵ · MORCEAU : le décor est coupé en morceaux à région, celui de la vue sous loupe', '≥ 2 morceaux vivants (document entier), un morceau du décor à région, sous loupe',
++        JSON.stringify({ vivants: d0.vivants, regions: d0.regions.filter((r) => r !== null).length, loupe: e0.loupe }), d0.vivants >= 2 && d0.regions.some((r) => r !== null) && e0.loupe.some(Boolean))
++      j.cas('×10⁵ (au-delà du critère) · petit rectangle sur un MORCEAU : rien de pris, c’est DIT, le document est inchangé',
++        'aucune attente ni sélection, 0 teinte, profondLaisses +1, toast « zoom trop profond », traits et contours identiques',
++        JSON.stringify({ attente: e1.attente, sel: d1.sel, teinte: t, profond: e1.profondLaisses - e0.profondLaisses, toast: e1.toast, docIdentique: JSON.stringify(d0) === JSON.stringify({ ...d1, sel: d0.sel }) }),
++        !e1.attente.some(Boolean) && d1.sel === 0 && t === 0 && e1.profondLaisses - e0.profondLaisses === 1 && /zoom trop profond/.test(e1.toast) &&
++        JSON.stringify(d0) === JSON.stringify({ ...d1, sel: d0.sel }))
++      await lacher(page)
++    }
++
++    // ═══ CONTRE-PREUVES ═══
++    await page.evaluate(() => window.__encre.regionsLoupeSabotage({ refusProfond: true }))
++    try {
++      await cas(j, page, cdp, '×10^3,4 · petit rectangle', suivant(), Z34, 'rect', PETIT, { cp: 'refusProfond' })
++    } finally {
++      await page.evaluate(() => window.__encre.regionsLoupeSabotage({}))
++    }
++    await page.evaluate(() => window.__encre.regionsLoupeSabotage({ apercuNonAncre: true }))
++    try {
++      await cas(j, page, cdp, '×10⁴ · petit rectangle, bord à 45°, ZOOM ×100 pendant l’attente', suivant(), 1e4, 'rect', DIAG, { cp: 'apercuNonAncre', bord: 'diag', zoomAttente: 100 })
++    } finally {
++      await page.evaluate(() => window.__encre.regionsLoupeSabotage({}))
++    }
++    await page.evaluate(() => window.__encre.regionsLoupeSabotage({ apercuFige: true }))
++    try {
++      await panAttente(j, page, cdp, suivant(), true)
++    } finally {
++      await page.evaluate(() => window.__encre.regionsLoupeSabotage({}))
++    }
++  } finally {
++    await fermer()
++  }
++})
+diff --git a/bancs/banc-lasso-epaisseur.mjs b/bancs/banc-lasso-epaisseur.mjs
+index 7105ada..524cee9 100644
+--- a/bancs/banc-lasso-epaisseur.mjs
++++ b/bancs/banc-lasso-epaisseur.mjs
+@@ -156,8 +156,8 @@ await jouer('LASSO DANS L’ÉPAISSEUR — grande ou petite, la sélection prend
+     await lacher(page)
+ 
+     // ——— C. ×2 500, la vue entière dans l'encre (le cas de Reda) ———
+-    // La vue reste à moins de 40 px de dessin de l'ORIGINE du trait : au-delà, le trait
+-    // passe sous loupe et la coupe exacte est refusée (zoom profond, dette f64 — A110).
++    // La vue reste à moins de 40 px de dessin de l'ORIGINE du trait (hors loupe). Le même
++    // geste LOIN de l'origine, trait sous loupe, est le banc de f64-b1 (`banc:coupe-profonde`).
+     await trait(page, cdp, 99000)
+     const c2 = await corps(page, 322, 300)
+     const m2 = (c2.haut + c2.bas) / 2
+diff --git a/package.json b/package.json
+index 382b9dc..4eea3f7 100644
+--- a/package.json
++++ b/package.json
+@@ -71,6 +71,7 @@
+     "banc:a39-moteur": "node bancs/banc-a39-moteur.mjs",
+     "banc:coupe-exacte": "node bancs/banc-coupe-exacte.mjs",
+     "banc:coupe-zoom": "node bancs/banc-coupe-zoom.mjs",
++    "banc:coupe-profonde": "node bancs/banc-coupe-profonde.mjs",
+     "banc:lasso-annule": "node bancs/banc-lasso-annule.mjs",
+     "banc:lasso-epaisseur": "node bancs/banc-lasso-epaisseur.mjs",
+     "banc:coupe-disque": "node bancs/banc-coupe-disque.mjs",
+diff --git a/src/coupe-exacte.ts b/src/coupe-exacte.ts
+index e3fbceb..4fa8da9 100644
+--- a/src/coupe-exacte.ts
++++ b/src/coupe-exacte.ts
+@@ -87,6 +87,9 @@ export const sondeRegions = {
+   pairesOrphelines: 0,
+   /** Encadrements d'un mesh de LOUPE, sa région ramenée dans le repère ancré. */
+   recalesLoupe: 0,
++  /** Aperçus d'attente par région REFAITS par `retessPreview` (zoom, ou vue sortie de
++   * leur fenêtre — f64-b1) : borné, jamais par frame à caméra immobile (n°33). */
++  apercusRefaits: 0,
+   /** … dont le morceau n'avait rien de visible dans la fenêtre (non dessiné). */
+   videsLoupe: 0,
+ }
+@@ -140,6 +143,18 @@ export const sabotageRegions = {
+    * rendue dès que sa boîte visible quitte la vue — l'oscillation au bord de la vue pose
+    * et rend à chaque passage, `banc:coupe-zoom` DOIT rougir. Lu par `refreshVisible`. */
+   sortieSurVisible: false,
++  /** Le refus « zoom profond » d'avant f64-b1 (`s.loupe || aChamp > LOUPE_A_BAS`) au lieu
++   * du critère de précision du contour (`refusPrecision`, main.ts) : le petit rectangle
++   * dans l'épaisseur à ×10^3,4 ne prend plus rien, `banc:coupe-profonde` DOIT rougir. */
++  refusProfond: false,
++  /** L'aperçu d'une attente par région tessellé SANS ancre, comme avant f64-b1
++   * (`hoteDeRegion`, main.ts) : hors du lasso, il ne rend plus au bit le trait sous loupe
++   * qu'il remplace — `banc:coupe-profonde` DOIT rougir. */
++  apercuNonAncre: false,
++  /** La fenêtre d'un aperçu ancré n'est jamais tenue pour sortie de la vue
++   * (`apercuCouvre`, main.ts) : un pan pendant l'attente laisse l'aperçu rogné au bord de
++   * sa fenêtre, `banc:coupe-profonde` DOIT rougir. */
++  apercuFige: false,
+   /** Un « dedans » VIDE dans la fenêtre de la loupe est traité comme une région
+    * absente : le mesh se dessine SANS test — le parent entier là où le morceau n'a
+    * rien (`banc:coupe-zoom`, cas « vide », DOIT rougir). */
+@@ -712,9 +727,11 @@ export function encadrerRegion(mesh: Container, region: RegionTrait, ancrage: An
+  * de 6 et 4 avec deux encadrements (garde 1b, mineur 3). Les deux meshes doivent
+  * être frères ET voisins (`dedans` puis `dehors`) ; les marqueurs vivent et meurent
+  * avec leur conteneur, détruit d'un bloc (`destroyPreviewHost`) — rien ne les
+- * suit d'un parent à l'autre, à la différence d'`encadrer`.
++ * suit d'un parent à l'autre, à la différence d'`encadrer`. `ancrage` : celui de
++ * l'aperçu s'il est tessellé ancré (f64-b1) — le contour est alors décalé de (dx, dy),
++ * en f64, avant l'arrondi f32 ; `null`, le contour tel quel (au bit).
+  */
+-export function encadrerPaire(dedans: Container, dehors: Container, poly: Float32Array): void {
++export function encadrerPaire(dedans: Container, dehors: Container, poly: Float32Array, ancrage: AncrageRegion | null = null): void {
+   const parent = dedans.parent
+   if (parent === null || dehors.parent !== parent) {
+     // Garde passe 2 de la 1b : jamais une sortie MUETTE sur ce mécanisme — deux meshes
+@@ -725,7 +742,8 @@ export function encadrerPaire(dedans: Container, dehors: Container, poly: Float3
+     sondeRegions.pairesOrphelines++
+     return
+   }
+-  const { avant, apres, bascule } = marqueurs(dedans, { poly, dedans: true }, true)
++  const p = ancrage === null ? poly : Float32Array.from(poly, (v, i) => v - (i % 2 === 0 ? ancrage.dx : ancrage.dy))
++  const { avant, apres, bascule } = marqueurs(dedans, { poly: p, dedans: true }, true)
+   avant.zIndex = dedans.zIndex - 0.125 / ORDER_UNIT
+   bascule!.zIndex = (dedans.zIndex + dehors.zIndex) / 2
+   apres.zIndex = dehors.zIndex + 0.125 / ORDER_UNIT
+diff --git a/src/main.ts b/src/main.ts
+index 4548d96..4245a87 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -2245,7 +2245,7 @@ let sabotageMargeRegions = false
+  */
+ let geoJumelle: { points: Float32Array; brush: BrushOptions; detail: number | undefined; geo: StrokeGeometry | null } | null = null
+ /** Sonde des régions côté document (`__encre.regions()`). */
+-const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, refusOutils: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0, boitesCalculees: 0, boitesMs: 0, boitesDiffereesTraitees: 0 }
++const regionsDoc = { coupes: 0, replisVerrou: 0, replisGenre: 0, profondLaisses: 0, refusOutils: 0, eteintsVerrou: 0, refusFusion: 0, geoPartagees: 0, boitesVides: 0, boitesPlafond: 0, boitesCalculees: 0, boitesMs: 0, boitesDiffereesTraitees: 0 }
+ /**
+  * LES BUDGETS de `boiteVisible` (coupe exacte 3c), en UNITÉS de coût : un jugement par la
+  * chaîne (point axial ou échantillon d'arête dans l'encre : le test cher) vaut 1, un
+@@ -6265,6 +6265,14 @@ interface PreviewSplitView {
+   zoom: number
+ }
+ const previewSplits = new Map<number, PreviewSplitView>()
++/** L'ANCRE d'un aperçu d'attente par région tessellé ancré (`hoteDeRegion`, f64-b1), en
++ * px de DESSIN relatifs à l'origine du trait (le `originShift` de sa géométrie), et la
++ * demi-largeur de sa FENÊTRE carrée centrée sur elle (même unité) : `layoutPreviewOf` le
++ * pose par `origine + décalage / drawZoom`, `retessPreview` le refait quand la vue sort
++ * de la fenêtre (`apercuCouvre`). Relative à l'origine, elle suit le rebasage d'origine
++ * flottante sans qu'on la touche. Absente = posé par l'origine, au bit d'avant. Portée
++ * par le conteneur : elle meurt avec lui. */
++const ancresApercu = new WeakMap<Container, readonly [number, number, number]>()
+ /** Bornes LOCALES (px de dessin, marge de rayon incluse, mêmes formules
+  * qu'`addStroke`) des tronçons INTÉRIEURS d'une découpe en attente : c'est ce
+  * que la boîte de transform doit cadrer, et non le trait parent entier qui
+@@ -8697,8 +8705,10 @@ function layoutPreviewOf(s: StrokeRec, host: Container): void {
+     return
+   }
+   host.visible = true
+-  const dxv = s.originX - camera.vueX
+-  const dyv = s.originY - camera.vueY
++  // L'ancre d'un aperçu ancré (f64-b1), l'origine sinon : ses sommets sont relatifs à elle.
++  const a = ancresApercu.get(host)
++  const dxv = (a === undefined ? s.originX : s.originX + a[0] / s.drawZoom) - camera.vueX
++  const dyv = (a === undefined ? s.originY : s.originY + a[1] / s.drawZoom) - camera.vueY
+   const zv = camera.vueZoom
+   // La MÊME expression que `camera.worldToScreenX/Y`, opérande pour opérande :
+   // à la racine, l'aperçu tombe au bit là où il tombait.
+@@ -8710,6 +8720,27 @@ function layoutPreviewOf(s: StrokeRec, host: Container): void {
+   host.rotation = camera.angle
+ }
+ 
++/**
++ * LA FENÊTRE D'UN APERÇU ANCRÉ COUVRE-T-ELLE LA VUE (f64-b1) ? — la demi-diagonale
++ * d'écran plus une marge d'un écran, dans le repère du trait (px de dessin relatifs à
++ * son origine), la règle de `fenetreCouvre` pour une loupe. Vrai sans ancre (rien n'est
++ * clippé) et sur un nœud injoignable (l'aperçu y est caché, `layoutPreviewOf`).
++ */
++function apercuCouvre(s: StrokeRec, host: Container): boolean {
++  const a = ancresApercu.get(host)
++  return a === undefined || sabotageRegions.apercuFige || !camera.poserVue(s.nd ?? 0) || fenetreApercuCouvre(s, a[0], a[1], a[2])
++}
++/** La vue du nœud du trait (déjà POSÉE par l'appelant) tient-elle, marge d'un écran
++ * comprise, dans la fenêtre de centre (dx, dy) et de demi-largeur `demi` (px de dessin
++ * relatifs à l'origine) ? */
++function fenetreApercuCouvre(s: StrokeRec, dx: number, dy: number, demi: number): boolean {
++  const k = s.drawZoom / camera.vueZoom
++  const cx = (camera.vueX - s.originX) * s.drawZoom - dx
++  const cy = (camera.vueY - s.originY) * s.drawZoom - dy
++  const bord = (Math.hypot(camera.viewW, camera.viewH) / 2 + Math.max(camera.viewW, camera.viewH)) * k
++  return Math.abs(cx) + bord <= demi && Math.abs(cy) + bord <= demi
++}
++
+ function layoutPreview(): void {
+   if (previewSplits.size === 0) return // aucun aperçu : coût nul hors sélection
+   for (const [id, v] of previewSplits) layoutPreviewOf(strokes[id]!, v.host)
+@@ -14678,7 +14709,8 @@ function poserRegionNee(rec: StrokeRec, region: RegionTrait): void {
+  * retombe alors sur le morceau classique, jamais en silence.
+  *  - un calque à PLANCHER DE VERROU : ses marqueurs d'ère prennent l'octet de
+  *    stencil entier (option B du lead, `src/coupe-exacte.ts`) ;
+- *  - un trait sous LOUPE ou au-delà de son seuil (zoom profond, dette f64) ;
++ *  (Le ZOOM PROFOND n'est plus un refus du TRAIT : c'est la précision du CONTOUR tracé
++ *  à ce zoom, jugée au lasso par `refusPrecision` — f64-b1.)
+  *  - une encre TRANSLUCIDE, DOUCE, à ALPHA LOCK, une GOMME, un trait VERROUILLÉ en
+  *    épaisseur : leurs
+  *    chemins de rendu (flux ordonné, couverture, blend `alpha-lock`, filtre
+@@ -14709,14 +14741,45 @@ function refusRegion(s: TraitRec): string | null {
+   if (stack.layers().some((l) => stack.plancherClipDe(l.id) > 0 && (l.id === s.layerId || stack.clipBaseRec(l.id)?.id === s.layerId))) {
+     return 'calque à plancher d’écrêtage'
+   }
+-  // ZOOM PROFOND (garde 1a, bloquant n°3) : un morceau à région SE REND sous loupe depuis
+-  // f64-a, mais la COUPE au-delà du seuil n'est pas encore prise en charge — l'aperçu de
+-  // l'attente n'est pas ancré, et le contour f32 se quantifie à ces échelles. C'est la
+-  // sous-tranche f64-b (critère de précision par trait au lieu de ce refus).
+-  if (s.loupe || aChamp(s) > LOUPE_A_BAS) return 'zoom profond (la coupe exacte n’y est pas encore prise en charge)'
+   return null
+ }
+ 
++/**
++ * LA PRÉCISION DU CONTOUR (f64-b1) — `null` si un contour tracé À CE ZOOM tient dans le
++ * Float32 du document (`RegionTrait.poly`, px de DESSIN relatifs à l'origine du trait) à
++ * moins de `PRECISION_CONTOUR_PX` écran ; la raison sinon. Elle remplace le refus « zoom
++ * profond » d'avant (`s.loupe || aChamp > LOUPE_A_BAS`), qui mordait dès ×330 à 300 px de
++ * l'origine — la plainte de Reda, ×10^3,4 dans un trait large — bien avant toute perte
++ * réelle : depuis f64-a, un morceau se REND sous loupe, et seul l'arrondi de son contour
++ * borne la coupe.
++ *
++ * L'erreur d'un sommet stocké est ½ ulp₃₂ de sa magnitude, en px de dessin, soit
++ * `½ ulp₃₂(m) × k` px écran (`k` = px écran par px de dessin, le zoom du nœud du trait
++ * sur son `drawZoom`, n°50). `m` majore les sommets d'un lasso tracé dans la vue : la
++ * distance (par axe) de l'origine au centre de vue, plus la demi-diagonale de l'écran —
++ * jugée sur le DOCUMENT (l'origine) et la caméra, par trait, AU LASSO seulement : à la
++ * matérialisation le contour est déjà rangé, le zoom d'alors ne dit plus rien de lui.
++ *
++ * Au-delà (×10⁴ passé ~500 px de l'origine), le refus est DIT — jamais un « ne prend
++ * rien » muet (`profondLaisses`) ; le contour f64 qui le lèvera est f64-b2.
++ */
++const PRECISION_CONTOUR_PX = 0.25
++const REFUS_PROFOND = 'zoom trop profond pour couper ce trait exactement : dézoomez un peu'
++function refusPrecision(s: TraitRec): string | null {
++  // CONTRE-PREUVE : le refus d'avant b1, sur le seuil de la loupe.
++  if (sabotageRegions.refusProfond) return s.loupe || aChamp(s) > LOUPE_A_BAS ? REFUS_PROFOND : null
++  // Nœud injoignable : le lasso n'a pas pu l'atteindre (`noeudVersEcran`) — rien à juger.
++  if (!camera.poserVue(s.nd ?? 0)) return null
++  const k = camera.vueZoom / s.drawZoom
++  const m = (Math.max(Math.abs(s.originX - camera.vueX), Math.abs(s.originY - camera.vueY)) * camera.vueZoom +
++    Math.hypot(camera.viewW, camera.viewH) / 2) / k
++  return 0.5 * ulpF32(m) * k < PRECISION_CONTOUR_PX ? null : REFUS_PROFOND
++}
++/** L'écart entre deux Float32 voisins autour de `m` (> 0) : `2^(⌊log₂ m⌋ − 23)`. */
++function ulpF32(m: number): number {
++  return m > 0 ? 2 ** (Math.floor(Math.log2(m)) - 23) : 0
++}
++
+ /**
+  * LA COUPE EXACTE D'UN TRAIT (tranche 1) : deux morceaux, « dedans » et « dehors »
+  * du contour `poly` (px de DESSIN, repère local du trait), qui portent CHACUN la
+@@ -18376,6 +18439,10 @@ function selectByLasso(poly: number[]): void {
+   let plateauxPris = 0
+   let plateauxLaisses = 0
+   let douxPris = 0
++  /** Traits que le lasso entame AU-DELÀ du critère de précision du contour
++   * (`refusPrecision`, f64-b1) : jamais coupés au tracé (inexact) ni laissés en silence
++   * — LAISSÉS, et dit. */
++  let profondLaisses = 0
+   /** Morceaux à RÉGION (coupe exacte) que le lasso entame : pris ENTIERS si leur
+    * points est dedans — les redécouper en morceaux classiques depuis la recette
+    * du parent ferait réapparaître tout le parent (la recoupe est la tranche 2). */
+@@ -18839,9 +18906,30 @@ function selectByLasso(poly: number[]): void {
+      * Un trait refusé (`refusRegion`) prend le chemin classique, compté.
+      */
+     if (coupeExacte) {
+-      const refus = refusRegion(s)
+-      // Un morceau à région REFUSÉ (calque verrouillé depuis, zoom profond) reste
+-      // pris entier : jamais de clip classique sur la recette du parent.
++      const refus = refusRegion(s) ?? refusPrecision(s)
++      /**
++       * UN MORCEAU AU-DELÀ DU CRITÈRE (f64-b1, décision du lead) : la même règle qu'un trait
++       * ordinaire — PRIS ENTIER seulement s'il est prouvé tout dedans ; sinon, si le lasso
++       * entame son encre visible, LAISSÉ, compté et dit. « Pris entier » emporterait plus
++       * que ce que la main a entouré ; rien de pris, et le dire, est le moindre mal jusqu'au
++       * contour f64 (f64-b2).
++       */
++      if (refus === REFUS_PROFOND && aRegion(s)) {
++        const e = encreDe(s)
++        if (toutDedansProuve(e, s.region!, lassoJuge, osx, osy, sc, c, sn)) {
++          tintSelected(s)
++          continue
++        }
++        const v = jugerEncreVisible(e, s.region!, lassoJuge, osx, osy, sc, c, sn, budgetRelache)
++        budgetRelache -= v.compte
++        if (v.dans || (!v.conclu && rencontreLasso(e, s.region!, lassoJuge, osx, osy, sc, c, sn))) {
++          profondLaisses++
++          regionsDoc.profondLaisses++
++        }
++        continue
++      }
++      // Un morceau à région REFUSÉ (calque verrouillé depuis) reste pris entier : jamais
++      // de clip classique sur la recette du parent.
+       if (refus !== null && aRegion(s)) {
+         prendreSansRecoupe(s, refus, osx, osy, sc, c, sn)
+         continue
+@@ -18957,6 +19045,27 @@ function selectByLasso(poly: number[]): void {
+         if (!beginPreviewSplit(s, attente) && anyIn && s.region === undefined) tintSelected(s)
+         continue
+       }
++      /**
++       * AU-DELÀ DU CRITÈRE DE PRÉCISION (f64-b1) : le trait n'est pas coupé au TRACÉ — la
++       * découpe classique, inexacte, perdrait et emporterait de l'encre (le défaut que la
++       * coupe exacte ferme) —, il est LAISSÉ, et dit, dès que le lasso entame son encre :
++       * à cheval par sa ligne, ou le juge y voit de l'encre (le lasso dans l'épaisseur, la
++       * plainte de Reda — avant, la porte « hors de portée » le sautait en silence). Un
++       * trait dont la ligne est TOUT dedans garde le chemin d'avant (pris entier).
++       */
++      if (refus === REFUS_PROFOND && !(anyIn && !anyOut)) {
++        let entame = anyIn
++        if (!entame) {
++          const v = jugerEncreVisible(encreDe(s), REGION_NEUTRE, lassoJuge, osx, osy, sc, c, sn, budgetRelache, true)
++          budgetRelache -= v.compte
++          entame = v.dans || !v.conclu
++        }
++        if (entame) {
++          profondLaisses++
++          regionsDoc.profondLaisses++
++        }
++        continue
++      }
+       if (anyIn && anyOut) {
+         if (refus === 'calque à plancher de verrou') regionsDoc.replisVerrou++
+         else regionsDoc.replisGenre++
+@@ -19190,6 +19299,11 @@ function selectByLasso(poly: number[]): void {
+     const p = plateauxPris > 1 ? 's' : ''
+     causes.push(`${nTraits(plateauxPris)} pris entier${p} — trop court${p} pour être découpé${p} au bord du lasso`)
+   }
++  if (profondLaisses > 0) {
++    console.warn(`[encre] découpe : ${profondLaisses} traits LAISSÉS (zoom trop profond pour une coupe exacte, critère ${PRECISION_CONTOUR_PX} px — f64-b2)`)
++    const p = profondLaisses > 1 ? 's' : ''
++    causes.push(`${nTraits(profondLaisses)} laissé${p} — ${REFUS_PROFOND}`)
++  }
+   if (plateauxLaisses > 0) {
+     console.warn(`[encre] découpe : ${plateauxLaisses} traits courts LAISSÉS (le lasso entame leur corps, A28)`)
+     const p = plateauxLaisses > 1 ? 's' : ''
+@@ -22606,9 +22720,9 @@ function beginPreviewSplit(s: TraitRec, runs: ClipRun[]): boolean {
+ 
+ /** Construit le conteneur d'aperçu d'un trait : un mesh par tronçon, UN SEUL
+  * AlphaFilter posé sur le conteneur. Null si rien n'est tessellable. */
+-function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
++function buildPreviewHost(s: TraitRec, runs: ClipRun[], refait = false): Container | null {
+   const region = runsRegion.get(runs)
+-  if (region !== undefined) return hoteDeRegion(s, region)
++  if (region !== undefined) return hoteDeRegion(s, region, refait)
+   const base = { ...tessOptionsFor(s), bakedRadius: true }
+   const host = new Container()
+   host.zIndex = s.order
+@@ -22681,10 +22795,71 @@ function buildPreviewHost(s: TraitRec, runs: ClipRun[]): Container | null {
+  * eux. Un trait éligible est opaque et hors verrou (`refusRegion`) : ni filtre
+  * d'opacité, ni marqueurs d'ère.
+  */
+-function hoteDeRegion(s: TraitRec, poly: Float32Array): Container | null {
+-  const geo = tessellateStroke(s.points, tessOptionsFor(s))
+-  if (geo.indexCount === 0) return null
++function hoteDeRegion(s: TraitRec, poly: Float32Array, refait = false): Container | null {
++  /**
++   * ANCRÉ COMME LE TRAIT QU'IL REMPLACE (f64-b1) : la coupe se fait désormais sous loupe,
++   * et un aperçu tessellé depuis l'origine porterait l'erreur f32 de la magnitude
++   * `|vue − origine|` — l'écran changerait sous le lasso hors de sa zone, et plus encore
++   * si l'on zoome pendant l'attente (`retessPreview` le reconstruit). L'ancre :
++   *  - celle de la LOUPE du parent s'il en porte une — le même rendu, au bit ;
++   *  - sinon, au-delà du seuil de la loupe (`aChamp > LOUPE_A_HAUT` : le parent a rendu
++   *    la sienne en quittant `mounted` — balayage des orphelines —, ou le plafond la lui
++   *    refuse), le CENTRE DE VUE, posé dans le nœud du trait par `aChamp` ;
++   *  - sous le seuil, aucune : le chemin d'avant, au bit.
++   * Ni fenêtre (un pan pendant l'attente ne doit pas faire apparaître un bord de clip),
++   * ni arête (un parent n'y entre pas : la coupe est refusée bien avant). Les marqueurs
++   * reçoivent le même décalage (le contour suit le mesh), et le GRAIN son repère
++   * (`meshFromGeo` le pose sur `ancreX`, qui ne connaît que l'ancre de loupe).
++   */
++  let dx = 0
++  let dy = 0
++  let ancre = false
++  if (!sabotageRegions.apercuNonAncre) {
++    const a = s.loupe ? ancresLoupe.get(s) : undefined
++    if (a !== undefined && !a.arete) {
++      dx = (a.x - s.originX) * s.drawZoom
++      dy = (a.y - s.originY) * s.drawZoom
++      ancre = true
++    } else if (aChamp(s) > LOUPE_A_HAUT) {
++      dx = (camera.vueX - s.originX) * s.drawZoom
++      dy = (camera.vueY - s.originY) * s.drawZoom
++      ancre = true
++    }
++  }
++  // LA FENÊTRE (celle d'une loupe, `ancrageEcran` : un carré de `LOUPE_FENETRE_M` écrans
++  // centré sur l'ancre) : sans elle, le trait ENTIER se tessellerait au détail du zoom
++  // courant — jusqu'à 10⁶, un trait de 1 000 px en millions de sommets si l'on zoome
++  // pendant l'attente. `aChamp` (ou la loupe du parent, posée à cette frame) a posé la
++  // vue du nœud du trait ; un nœud injoignable ne pose pas d'aperçu ancré.
++  // Une ancre de loupe dont la fenêtre ne couvrirait pas la vue (le parent l'a rendue
++  // vieille : elle ne suit plus la grille hors de `mounted`) cède au CENTRE DE VUE — sans
++  // quoi `retessPreview`, qui refait l'aperçu tant que la vue sort de sa fenêtre, le
++  // referait à chaque frame avec la même ancre (n°33). Au centre de vue, la fenêtre
++  // (8 écrans de demi-côté) couvre toujours la demi-diagonale plus un écran.
++  let demi = 0
++  if (ancre) {
++    if (camera.poserVue(s.nd ?? 0)) {
++      demi = (LOUPE_FENETRE_M * Math.max(camera.viewW, camera.viewH)) / camera.vueZoom / 2 * s.drawZoom
++      if (!fenetreApercuCouvre(s, dx, dy, demi)) {
++        dx = (camera.vueX - s.originX) * s.drawZoom
++        dy = (camera.vueY - s.originY) * s.drawZoom
++      }
++    } else ancre = false
++  }
++  const geo = tessellateStroke(s.points, ancre
++    ? { ...tessOptionsFor(s), originShift: [dx, dy], fenetre: [dx - demi, dy - demi, dx + demi, dy + demi] }
++    : tessOptionsFor(s))
++  // UNE FENÊTRE VIDE au REFAIT (`retessPreview` : la vue a quitté l'encre du trait) : un
++  // hôte VIDE, ancré sur cette fenêtre — rien à montrer ici, et `apercuCouvre` le tient
++  // pour couvrant tant que la vue y reste. Rendre `null` laisserait l'ancien hôte, qui
++  // ne couvre pas, et `retessPreview` réessaierait à chaque frame (n°33).
++  if (geo.indexCount === 0 && !(ancre && refait)) return null
+   const host = new Container()
++  if (ancre) ancresApercu.set(host, [dx, dy, demi])
++  if (geo.indexCount === 0) {
++    stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
++    return host
++  }
+   host.zIndex = s.order
+   const teinte = selFill ? selectionTint(s.color) : s.color
+   // UN CRÉNEAU PAR MESH (ceux d'`encadrerMorceau`) : un zIndex non nul rend ce
+@@ -22693,14 +22868,21 @@ function hoteDeRegion(s: TraitRec, poly: Float32Array): Container | null {
+   // écraserait le test du premier, qui ne se dessinait plus du tout (mesuré).
+   const dedans = meshFromGeo(geo, teinte, s.order + 0.25 / ORDER_UNIT, s, Chunk.depthFor(s.order))
+   const dehors = meshFromGeo(geo, s.color, s.order + 0.625 / ORDER_UNIT, s, Chunk.depthFor(s.order))
++  if (ancre) {
++    for (const m of [dedans, dehors]) {
++      const sh = meshShader(m)
++      if (sh !== null) grainMeshRepereEchelle(sh, 1 / s.drawZoom, s.originX + dx / s.drawZoom, s.originY + dy / s.drawZoom)
++    }
++  }
+   host.addChild(dedans, dehors)
+   // UN contour pour les deux (garde 1b, mineur 3) : 3 éventails par trait et par
+   // passe, pas 6. Un parent DÉJÀ coupé (recoupe, tranche 2) porte sa chaîne : chaque
+   // moitié la sienne, par l'encadrement d'un morceau.
+-  if (s.region === undefined) encadrerPaire(dedans, dehors, poly)
++  const ancrage = ancre ? { dx, dy } : null
++  if (s.region === undefined) encadrerPaire(dedans, dehors, poly, ancrage)
+   else {
+-    encadrerRegion(dedans, { poly, dedans: true, suite: s.region })
+-    encadrerRegion(dehors, { poly, dedans: false, suite: s.region })
++    dedans.renderable = encadrerRegion(dedans, { poly, dedans: true, suite: s.region }, ancrage)
++    dehors.renderable = encadrerRegion(dehors, { poly, dedans: false, suite: s.region }, ancrage)
+   }
+   stack.meshHostFor(s.layerId, stack.ereDe(s)).addChild(host)
+   return host
+@@ -22833,8 +23015,9 @@ function materializeSelection(forDrag = false, suivreLignee = forDrag): boolean
+       continue
+     }
+     // Attente par RÉGION (tranche 1b) : la coupe exacte, « dedans » en premier.
+-    // Un trait devenu inéligible depuis le lasso (calque verrouillé, zoom
+-    // profond…) est pris ENTIER et le toast le dit (n°64) ; il n'entre pas dans
++    // Un trait devenu inéligible depuis le lasso (calque verrouillé…) est pris
++    // ENTIER et le toast le dit (n°64) — pas le zoom : le contour est rangé, sa
++    // précision s'est jugée au lasso (`refusPrecision`, f64-b1) ; il n'entre pas dans
+     // la lignée — la rendre le remettrait sous un aperçu que la coupe refuse.
+     const region = runsRegion.get(runs)
+     if (region !== undefined) {
+@@ -33203,11 +33386,11 @@ function retessPreview(): void {
+   if (previewSplits.size === 0 || gestureActive()) return
+   for (const [id, v] of previewSplits) {
+     const s = strokes[id]!
+-    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.thicknessLocked ? 0.08 : 0.3)) continue
++    if (Math.abs(Math.log(camera.zoom / v.zoom)) < (s.thicknessLocked ? 0.08 : 0.3) && apercuCouvre(s, v.host)) continue
+     const runs = pendingSplits.get(id)
+     // (Un aplat n'a jamais d'aperçu de découpe — pris entier, spec § 3.4.)
+     if (s.deleted || !runs || s.forme !== undefined) continue
+-    const host = buildPreviewHost(s, runs)
++    const host = buildPreviewHost(s, runs, true)
+     if (!host) {
+       // Rien de tessellable à ce détail : on GARDE l'aperçu en place, et on note
+       // la tentative au zoom courant. Sans cette note, ce parent serait réessayé
+@@ -33220,6 +33403,7 @@ function retessPreview(): void {
+     destroyPreviewHost(v.host)
+     v.host = host
+     v.zoom = camera.zoom
++    if (runsRegion.has(runs)) sondeRegions.apercusRefaits++
+     layoutPreviewOf(s, host) // placé À LA CRÉATION (leçons n°9 et 34)
+     return // un seul par frame — les suivants passeront aux frames d'après
+   }
+@@ -44434,7 +44618,7 @@ app.ticker.add(
+     if (!coupeExacte) return { ok: false, refus: 'drapeau ?coupe=exacte éteint', ids: [] as number[] }
+     const s = strokes[id]
+     if (s === undefined || s.deleted || s.forme !== undefined) return { ok: false, refus: 'pas un trait vivant', ids: [] as number[] }
+-    const refus = refusRegion(s)
++    const refus = refusRegion(s) ?? refusPrecision(s)
+     if (refus !== null) {
+       if (refus === 'calque à plancher de verrou') regionsDoc.replisVerrou++
+       else regionsDoc.replisGenre++
+@@ -44469,7 +44653,7 @@ app.ticker.add(
+   /** CONTRE-PREUVE (hors production, f64-a) : sous loupe, l'éventail lit la région du
+    * document sans la ramener dans le repère du mesh ancré — les loupes sont rendues
+    * pour que la prochaine pose le prenne en compte. `banc:coupe-zoom` doit rougir. */
+-  regionsLoupeSabotage: (on: boolean | { videCommeNul?: boolean; retirerAuGlisse?: boolean; sansGelGeste?: boolean; sortieSurVisible?: boolean }) => {
++  regionsLoupeSabotage: (on: boolean | { videCommeNul?: boolean; retirerAuGlisse?: boolean; sansGelGeste?: boolean; sortieSurVisible?: boolean; refusProfond?: boolean; apercuNonAncre?: boolean; apercuFige?: boolean }) => {
+     if (typeof on === 'boolean') sabotageRegions.sansRecalageLoupe = on
+     else {
+       // garde f64-a : le « dedans » vide dessiné sans test, la loupe rendue à chaque
+@@ -44478,6 +44662,10 @@ app.ticker.add(
+       sabotageRegions.retirerAuGlisse = on.retirerAuGlisse === true
+       sabotageRegions.sansGelGeste = on.sansGelGeste === true
+       sabotageRegions.sortieSurVisible = on.sortieSurVisible === true
++      // f64-b1 : le refus « zoom profond » d'avant, l'aperçu de l'attente non ancré
++      sabotageRegions.refusProfond = on.refusProfond === true
++      sabotageRegions.apercuNonAncre = on.apercuNonAncre === true
++      sabotageRegions.apercuFige = on.apercuFige === true
+     }
+     retirerLoupes()
+     camera.dirty = true

@@ -1,0 +1,677 @@
+diff --git a/src/main.ts b/src/main.ts
+index a9e47ad..703e3b6 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1513,7 +1513,17 @@ const camera = new Camera(window.innerWidth, window.innerHeight)
+  * abandonné et `F` refait un cadrage neuf. C'est le sens SÛR de l'échec — jamais
+  * un retour vers une pose qui ne veut plus rien dire.
+  */
+-let fitMemo: { fx: number; fy: number; fz: number; tx: number; ty: number; tz: number } | null = null
++/** CONTRE-PREUVE (`__encre.etendueSabotage`, A116-0b) : `etendueEncre` cadre à la
++ * racine quoi qu'il arrive. */
++let sabotageEtendueRacine = false
++let fitMemo: {
++  fx: number; fy: number; fz: number; tx: number; ty: number; tz: number
++  /** A116-0b — le cadrage a VOLÉ dans un nœud (dessin au fond) : le retour se fait
++   * en poses LOCALES — le départ, et l'arrivée telle que le vol l'a normalisée —,
++   * jamais en poses composées à la racine, qui n'ont plus les chiffres d'un
++   * dessin profond. `fx…tz` y sont sans objet. */
++  vol?: { depart: { nd: number; x: number; y: number; zoom: number }; arrivee: { nd: number; x: number; y: number; zoom: number } }
++} | null = null
+ 
+ /**
+  * Un `#hash` vient de placer la caméra (7.5). Déclaré ICI, en tête de module,
+@@ -13681,9 +13691,25 @@ const FIT_MARGE = 0.05
+ function fitToInk(retourPossible = true): boolean {
+   // Nouvelle commande de caméra : la main reprend la main (tranche 11).
+   camera.stopGlide()
++  if (retourPossible && fitMemo !== null && fitMemo.vol !== undefined) {
++    // Retour d'un cadrage VOLÉ (A116-0b) : arrivé, et pas bougé depuis.
++    const a = fitMemo.vol.arrivee
++    const p = camera.poseLocale()
++    if (!camera.volActif && p.nd === a.nd && p.tx === a.x && p.ty === a.y && p.tz === a.zoom) {
++      const d = fitMemo.vol.depart
++      fitMemo = null
++      if (camera.lancerVol(d.nd, d.x, d.y, d.zoom)) {
++        volsLances++
++        preparerPrecuisson()
++        camera.dirty = true
++      }
++      return true
++    }
++  }
+   if (
+     retourPossible &&
+     fitMemo !== null &&
++    fitMemo.vol === undefined &&
+     camera.tx === fitMemo.tx &&
+     camera.ty === fitMemo.ty &&
+     camera.tzoom === fitMemo.tz
+@@ -13694,19 +13720,43 @@ function fitToInk(retourPossible = true): boolean {
+     fitMemo = null
+     return true
+   }
+-  const b = bboxEncreVisible()
++  const b = etendueEncre()
+   if (!b) {
+     // Rien de visible : on ne bouge pas, et on le DIT (une commande muette
+     // laisserait croire au raccourci cassé — règle UX de Reda).
+     toast('Rien à cadrer — aucune encre visible')
+     return false
+   }
++  if (b.nd !== 0 && cadrerParVol(b)) return true
+   const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
+   camera.fitTo(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+   fitMemo = { ...depart, tx: camera.tx, ty: camera.ty, tz: camera.tzoom }
+   return true
+ }
+ 
++/**
++ * A116-0b — CADRER UN DESSIN AU FOND : le rectangle est en unités du nœud `b.nd`
++ * (`etendueEncre`), le cadrage se calcule DANS ce nœud (`poseCadrage`, pure
++ * arithmétique) et la caméra y VOLE (`lancerVol`, qui franchit les étages et
++ * normalise l'arrivée dans la bande stable). `fitTo` ne le peut pas : il ramène
++ * à la racine, où un dessin d'étage ≥ 2 n'a plus les chiffres de sa taille et
++ * où le moteur ne rend pas les petits-enfants (mesuré, `banc:etendue-noeuds`).
++ * Rend `false` (vol refusé, rectangle dégénéré) : l'appelant reprend `fitTo`.
++ */
++function cadrerParVol(b: { nd: number; x0: number; y0: number; x1: number; y1: number }): boolean {
++  const c = camera.poseCadrage(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
++  if (c === null) return false
++  const p = camera.poseLocale()
++  const depart = { nd: p.nd, x: p.tx, y: p.ty, zoom: p.tz }
++  if (!camera.lancerVol(b.nd, c.x, c.y, c.zoom)) return false
++  volsLances++
++  preparerPrecuisson()
++  camera.dirty = true
++  const arrivee = camera.volCible()
++  fitMemo = arrivee === null ? null : { fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, vol: { depart, arrivee: { ...arrivee } } }
++  return true
++}
++
+ /**
+  * LA BOÎTE DE L'ENCRE VISIBLE, en monde — c'est-à-dire « le dessin », au sens
+  * où l'utilisateur l'entend. Extraite de `fitToInk` par la 7.1, qui a besoin
+@@ -13737,20 +13787,117 @@ function fitToInk(retourPossible = true): boolean {
+  * jamais une frame : rien de tout ceci ne tourne par frame.
+  */
+ function bboxEncreVisible(): { x0: number; y0: number; x1: number; y1: number } | null {
++  return etendueEncre(0)
++}
++/**
++ * A116-0b — L'ÉTENDUE DU DESSIN DANS UN NŒUD : la même boîte, exprimée dans les
++ * unités du nœud `{ nd }` rendu — par défaut l'ANCÊTRE COMMUN le plus profond des
++ * nœuds de l'encre visible (un dessin fait au fond se cadre dans son nœud, où il
++ * a ses chiffres), ou le nœud imposé (`0` : la racine, ce que lisent l'export et
++ * la façade). La racine pour un document qui n'a jamais plongé : le chemin
++ * d'avant, au bit.
++ */
++function etendueEncre(impose?: number): { nd: number; x0: number; y0: number; x1: number; y1: number } | null {
+   const visibles = new Set<number>()
+   for (const l of stack.layers()) if (stack.effVisible(l)) visibles.add(l.id)
++  const R = impose ?? (sabotageEtendueRacine ? 0 : ancetreCommunEncre(visibles))
++  if (R === null) return null
+   let x0 = Infinity
+   let y0 = Infinity
+   let x1 = -Infinity
+   let y1 = -Infinity
++  /**
++   * A116-0b — EN UNITÉS DU NŒUD `R` (leçon n°50). Les bornes `wx0…wy1` d'un
++   * trait sont dans les unités de SON nœud : les unir telles quelles mêlait des
++   * référentiels séparés de 2^(E·étage) — un trait du nœud 1 de 4·10⁻⁷ unités de
++   * racine y comptait pour ±400, et le rejeu, la touche F et l'export « tout le
++   * dessin » cadraient à côté (vidéo vide). Chaque nœud se ramène à `R` par sa
++   * chaîne, `o + b·2⁻ᴱ` à chaque étage (la composition de `poserVue`), sous la
++   * forme affine `a + k·b`, calculée une fois par nœud.
++   */
++  let affines: Map<number, readonly [number, number, number] | null> | null = null
+   for (const s of strokes) {
+     if (s.deleted || s.erase || !visibles.has(s.layerId)) continue
+-    if (s.wx0 < x0) x0 = s.wx0
+-    if (s.wy0 < y0) y0 = s.wy0
+-    if (s.wx1 > x1) x1 = s.wx1
+-    if (s.wy1 > y1) y1 = s.wy1
++    const nd = s.nd ?? 0
++    if (nd === R) {
++      if (s.wx0 < x0) x0 = s.wx0
++      if (s.wy0 < y0) y0 = s.wy0
++      if (s.wx1 > x1) x1 = s.wx1
++      if (s.wy1 > y1) y1 = s.wy1
++      continue
++    }
++    affines ??= new Map()
++    let a = affines.get(nd)
++    if (a === undefined) {
++      a = affineVers(nd, R)
++      affines.set(nd, a)
++    }
++    // Un nœud absent de la table, ou hors de la descendance de `R` (impossible
++    // pour l'ancêtre commun ; possible pour un nœud imposé), n'a pas de place
++    // dans `R` : son encre n'y est pas cadrée.
++    if (a === null) continue
++    const bx0 = a[0] + s.wx0 * a[2]
++    const by0 = a[1] + s.wy0 * a[2]
++    const bx1 = a[0] + s.wx1 * a[2]
++    const by1 = a[1] + s.wy1 * a[2]
++    if (bx0 < x0) x0 = bx0
++    if (by0 < y0) y0 = by0
++    if (bx1 > x1) x1 = bx1
++    if (by1 > y1) y1 = by1
++  }
++  return x0 > x1 ? null : { nd: R, x0, y0, x1, y1 }
++}
++/** L'ancêtre commun le plus PROFOND des nœuds qui portent de l'encre visible
++ * (`null` : aucune encre). Un nœud inconnu de la table vaut la racine. */
++function ancetreCommunEncre(visibles: Set<number>): number | null {
++  let commun: number | null = null
++  let chemin: number[] = []
++  for (const s of strokes) {
++    if (s.deleted || s.erase || !visibles.has(s.layerId)) continue
++    const nd = s.nd ?? 0
++    if (commun === null) {
++      commun = nd
++      chemin = cheminVersRacine(nd)
++      continue
++    }
++    if (nd === commun || commun === 0) continue
++    // Remonter `nd` jusqu'au premier nœud du chemin de `commun`.
++    let cur: number | undefined = nd
++    while (cur !== undefined && !chemin.includes(cur)) cur = camera.table.get(cur)?.parent
++    const i = cur === undefined ? chemin.length - 1 : chemin.indexOf(cur)
++    chemin = chemin.slice(i)
++    commun = chemin[0] ?? 0
++  }
++  return commun
++}
++/** `[nd, parent, …, 0]` — le nœud et ses ancêtres jusqu'à la racine. */
++function cheminVersRacine(nd: number): number[] {
++  const out: number[] = []
++  let cur = camera.table.get(nd)
++  while (cur !== undefined) {
++    out.push(cur.id)
++    if (cur.parent === RACINE_ETAGE) return out
++    cur = camera.table.get(cur.parent)
++  }
++  // Nœud inconnu (ou chaîne rompue) : la racine.
++  if (out[out.length - 1] !== 0) out.push(0)
++  return out
++}
++/** `[ax, ay, k]` tels qu'un point `(x, y)` du nœud `nd` soit `(ax + k·x, ay + k·y)`
++ * dans son ancêtre `R` — ou `null` si `nd` n'est pas un descendant de `R`. */
++function affineVers(nd: number, R: number): readonly [number, number, number] | null {
++  const ch = camera.table.chaine(nd, R)
++  if (ch === null) return null
++  const e = 2 ** -ETAGE_E
++  let ax = 0
++  let ay = 0
++  let k = 1
++  for (const n of ch) {
++    ax = n.ox + ax * e
++    ay = n.oy + ay * e
++    k *= e
+   }
+-  return x0 > x1 ? null : { x0, y0, x1, y1 }
++  return [ax, ay, k]
+ }
+ 
+ // --- historique (undo/redo illimité) ---
+@@ -37558,7 +37705,7 @@ rejeu = installRejeu({
+    * effacés en sont exclus — un trait supprimé n'apparaît jamais, c'est la
+    * divergence n°3 du contrat, écrite dans le panneau. */
+   chronologie: () => strokes.filter((s) => !s.deleted),
+-  etendue: bboxEncreVisible,
++  etendue: () => etendueEncre(),
+   moteurChunke: () => useChunks,
+   // Le POT DE PEINTURE (T4) pose À LA RÉPONSE du Worker, après le relâché : un
+   // rejeu lancé pendant l'attente recevrait l'aplat dans ses champs de travail.
+@@ -41367,7 +41514,10 @@ installReperes({
+    * cadrer : `fitToInk` d'avant, qui le dit.
+    */
+   cadrerTout: () => {
+-    const b = bboxEncreVisible()
++    // Un dessin au FOND (A116-0b) : son rectangle et son vol dans son nœud.
++    const e = etendueEncre()
++    if (e !== null && e.nd !== 0) return cadrerParVol(e) || fitToInk(false)
++    const b = e
+     const c = b === null ? null : camera.poseCadrage(b.x0, b.y0, b.x1, b.y1, Math.min(camera.viewW, camera.viewH) * FIT_MARGE)
+     if (c !== null) {
+       const depart = { fx: camera.tx, fy: camera.ty, fz: camera.tzoom }
+@@ -45432,6 +45582,11 @@ app.ticker.add(
+    * « ce navigateur ne sait pas encoder le WebM ». Sans l'avoir vu refuser, le
+    * refus n'est qu'une branche non exécutée. Hors production. */
+   rejeuSabotage: (on: boolean) => rejeuSabotageEncodeur(on),
++  /** CONTRE-PREUVE d'A116-0b (`banc:etendue-noeuds`) : l'étendue ramenée de force
++   * à la RACINE — le rejeu et F au fond doivent y retomber. */
++  etendueSabotage: (on: boolean) => {
++    sabotageEtendueRacine = on
++  },
+   /**
+    * FORMAT NATIF (vague 7, T2/T3) — le MÊME chemin que les deux boutons, jamais
+    * un second : un banc qui écrirait le fichier en direct prouverait quelque
+diff --git a/src/rejeu.ts b/src/rejeu.ts
+index 5248ace..d14c044 100644
+--- a/src/rejeu.ts
++++ b/src/rejeu.ts
+@@ -1,6 +1,7 @@
+ import type { Camera } from './camera'
+ import type { LayerStack, RejeuMemo } from './layers'
+ import type { StrokeRec } from './types'
++import { normaliserPose } from './etage'
+ import { onPopoverChange, togglePopover } from './tools'
+ import { poserLectures } from './panneau-ui'
+ 
+@@ -151,9 +152,10 @@ export interface RejeuHote {
+    * « le document est vide » ne se lit pas sur une structure de rendu.
+    */
+   chronologie(): StrokeRec[]
+-  /** Bbox MONDE de l'encre visible, ou `null`. Le cadrage du rejeu (question de
+-   * gate n°13 : fixe sur l'étendue du dessin, façon Procreate). */
+-  etendue(): { x0: number; y0: number; x1: number; y1: number } | null
++  /** Bbox de l'encre visible DANS SON NŒUD `nd` (A116-0b : un dessin fait au fond
++   * se cadre dans son nœud), ou `null`. Le cadrage du rejeu (question de gate
++   * n°13 : fixe sur l'étendue du dessin, façon Procreate). */
++  etendue(): { nd: number; x0: number; y0: number; x1: number; y1: number } | null
+   /** Moteur chunké ? Le rejeu n'existe pas sans champ de chunks (`?legacy=1`). */
+   moteurChunke(): boolean
+   gesteActif(): boolean
+@@ -220,6 +222,11 @@ export class Rejeu {
+     tx: number; ty: number; tzoom: number
+     angle: number; viewW: number; viewH: number
+     gvx: number; gvy: number; dirty: boolean
++    /** A116-0b — la pose LOCALE (nœud + unités du nœud), le patron de
++     * l'exporteur : au fond, les poses composées ci-dessus n'ont plus les
++     * chiffres de la vue (mesuré : 12 px de saut au retour, étage 2, loin de
++     * l'origine). À la racine, les setters d'avant, au bit. */
++    locale: ReturnType<Camera['poseLocale']>
+   } | null = null
+ 
+   private flux: MediaStream | null = null
+@@ -407,6 +414,7 @@ export class Rejeu {
+       tx: cam.tx, ty: cam.ty, tzoom: cam.tzoom,
+       angle: cam.angle, viewW: cam.viewW, viewH: cam.viewH,
+       gvx: cam.gvx, gvy: cam.gvy, dirty: cam.dirty,
++      locale: cam.poseLocale(),
+     }
+ 
+     this.traits = this.hote.chronologie()
+@@ -430,12 +438,27 @@ export class Rejeu {
+     // document se regarde dans les axes du document, sinon le dessin arrive
+     // penché et les coins sont du vide.
+     cam.setAngle(0)
+-    cam.fitTo(etendue.x0, etendue.y0, etendue.x1, etendue.y1, MARGE_PX)
+-    // Pose ÉPINGLÉE (leçon n°57) : `fitTo` n'écrit que les CIBLES, et le lissage
+-    // ne tournera pas — le ticker de rejeu n'appelle pas `camera.update`.
+-    cam.x = cam.tx
+-    cam.y = cam.ty
+-    cam.zoom = cam.tzoom
++    /**
++     * UN DESSIN AU FOND (A116-0b) se cadre DANS son nœud : `poseCadrage` (pure
++     * arithmétique, unités du nœud), puis la pose ramenée dans la bande stable
++     * (`normaliserPose`, les bascules de la caméra) et posée telle quelle
++     * (`restaurerPose` : pose = cible, rien à épingler). `fitTo` ramènerait à la
++     * racine, d'où le moteur ne rend pas les petits-enfants et où un dessin
++     * d'étage ≥ 2 n'a plus les chiffres de sa taille — la vidéo sortait vide
++     * (mesuré, `banc:etendue-noeuds`).
++     */
++    const fond = etendue.nd === 0 ? null : cam.poseCadrage(etendue.x0, etendue.y0, etendue.x1, etendue.y1, MARGE_PX)
++    if (fond !== null) {
++      const p = normaliserPose(cam.table, { nd: etendue.nd, x: fond.x, y: fond.y, zoom: fond.zoom })
++      cam.restaurerPose({ nd: p.nd, x: p.x, y: p.y, z: p.zoom, tx: p.x, ty: p.y, tz: p.zoom })
++    } else {
++      cam.fitTo(etendue.x0, etendue.y0, etendue.x1, etendue.y1, MARGE_PX)
++      // Pose ÉPINGLÉE (leçon n°57) : `fitTo` n'écrit que les CIBLES, et le
++      // lissage ne tournera pas — le ticker de rejeu n'appelle pas `camera.update`.
++      cam.x = cam.tx
++      cam.y = cam.ty
++      cam.zoom = cam.tzoom
++    }
+     cam.gvx = 0
+     cam.gvy = 0
+     cam.dirty = true
+@@ -588,12 +611,15 @@ export class Rejeu {
+       const p = this.pose
+       cam.setViewport(p.viewW, p.viewH)
+       cam.setAngle(p.angle)
+-      cam.x = p.x
+-      cam.y = p.y
+-      cam.zoom = p.zoom
+-      cam.tx = p.tx
+-      cam.ty = p.ty
+-      cam.tzoom = p.tzoom
++      if (p.locale.nd !== 0) cam.restaurerPose(p.locale)
++      else {
++        cam.x = p.x
++        cam.y = p.y
++        cam.zoom = p.zoom
++        cam.tx = p.tx
++        cam.ty = p.ty
++        cam.tzoom = p.tzoom
++      }
+       cam.gvx = p.gvx
+       cam.gvy = p.gvy
+       cam.dirty = p.dirty
+--- a/package.json
++++ b/package.json
+@@ -91,6 +91,7 @@
+     "banc:gomme-echelle": "node bancs/banc-gomme-echelle.mjs",
+     "banc:gomme-regle": "node bancs/banc-gomme-regle.mjs",
+     "banc:ordre-champs": "node bancs/banc-ordre-champs.mjs",
++    "banc:etendue-noeuds": "node bancs/banc-etendue-noeuds.mjs",
+     "banc:rejeu-noeuds": "node bancs/banc-rejeu-noeuds.mjs",
+     "banc:a97-remontee": "node bancs/banc-a97-remontee.mjs",
+     "banc:a99-invalidation": "node bancs/banc-a99-invalidation.mjs",
+--- a/bancs/banc-rejeu-noeuds.mjs
++++ b/bancs/banc-rejeu-noeuds.mjs
+@@ -24,8 +24,7 @@
+  * racine seul) — (c) doit y retomber (géométrie cuite deux fois).
+  * (e) rejeu ANNULÉ en cours et (f) deux rejeux d'affilée : la map de travail
+  * revient, le champ de nœud du rejeu est détruit, les indices cuits restent.
+- * ROUGE CONNU : (a) au nœud, tant que l'étendue du rejeu mêle les unités des
+- * nœuds (A116-0b) ; le correctif de cette tranche seul ne suffit pas à l'image.
++ * (a) au nœud exige aussi le cadrage du rejeu DANS le nœud du dessin (A116-0b).
+  *
+  * Usage : ENCRE_URL=http://127.0.0.1:PORT node bancs/banc-rejeu-noeuds.mjs
+  */
+@@ -227,11 +226,11 @@
+           c !== null && c.neuf && c.slots === 2 && c.allume && c.dansLaScene, sabotage ? { contrePreuve: true } : {})
+       }
+       const presents = rj.releve !== null && rj.releve.sombre >= 200 && rj.releve.orange >= 200
+-      // Au NŒUD, la présence exige AUSSI l'étendue du rejeu en unités de racine
+-      // (`bboxEncreVisible` unit des bornes de nœuds différents) : A116-0b.
++      // Au NŒUD, la présence exige AUSSI que le rejeu cadre DANS le nœud du
++      // dessin (A116-0b, `etendueEncre`).
+       if (!sabotage) {
+         j.cas(`${nom} · (a) les deux traits sont DANS la vidéo (image capturée pendant la queue)`,
+-          '≥ 200 px d’encre sombre ET ≥ 200 px orange', rj.releve, presents, profond ? { dette: 'A116-0b' } : {})
++          '≥ 200 px d’encre sombre ET ≥ 200 px orange', rj.releve, presents)
+       }
+       const ecarts = avant.map((c, i) => ecart(c, apres[i]))
+       j.cas(`${nom} · (b) la toile après le rejeu est celle d’avant (croisement, pinceau seul, surligneur seul)`,
+diff --git a/bancs/banc-etendue-noeuds.mjs b/bancs/banc-etendue-noeuds.mjs
+new file mode 100644
+index 0000000..1d9ee51
+--- /dev/null
++++ b/bancs/banc-etendue-noeuds.mjs
+@@ -0,0 +1,282 @@
++/**
++ * BANC DE L'ÉTENDUE DU DESSIN EN ZOOM PROFOND (A116-0b).
++ *
++ * LE DÉFAUT : `bboxEncreVisible` unissait les bornes `wx0…wy1` de tous les traits
++ * telles quelles, alors qu'elles sont dans les unités de LEUR nœud (leçon n°50).
++ * Un dessin fait au fond (nœud ≠ 0) était cadré à côté par ses TROIS lecteurs :
++ *  - le REJEU vidéo (`etendue`) — une vidéo vide ;
++ *  - la touche F (« Ajuster à l'écran ») — un cadrage dans le vide ;
++ *  - l'EXPORT « tout le dessin » (`rectangleCadre('tout')`) — une image vide.
++ *
++ * LA SCÈNE : un document VIDE (aucun semis), la caméra à l'origine, plongée de
++ * `étage` × (×5·10⁹) — un nœud par plongée —, puis un pinceau sombre et un
++ * surligneur orange qui le croisent. Une scène MIXTE (un trait à la racine, un
++ * au nœud 1) garde la non-régression du cas courant.
++ *
++ * LES TROIS MESURES, lues sur ce qui sort (jamais sur une structure) — pixels
++ * d'encre sombre (r, g, b < 90) et orange :
++ *  - F : la caméra est d'abord éloignée (×10⁻³ : l'encre tombe sous le pixel),
++ *    puis `f`, puis 2 s de glissement ; relevé `gl.readPixels` après le rendu ;
++ *  - export « tout » : le PNG de l'exporteur (`exportPixel`) ;
++ *  - rejeu : l'image capturée pendant la queue (`gl.readPixels` après le rendu).
++ *
++ * CONTRE-PREUVE : `__encre.etendueSabotage` (l'étendue forcée à la racine, le
++ * palier d'avant) — aux étages ≥ 2, le rejeu (et F loin de l'origine) retombent.
++ * ROUGE CONNU : l'export « tout » aux étages ≥ 2 (A116-0c, l'export dans un nœud).
++ * Et après chaque rejeu, la vue doit être celle d'avant (pose LOCALE restaurée).
++ *
++ * Usage : ENCRE_URL=http://127.0.0.1:PORT node bancs/banc-etendue-noeuds.mjs
++ * (`ETENDUE_ETAGES=1,2,3` pour choisir les étages ; défaut 1,2,3.)
++ */
++
++import { frame, geste, jouer, ouvrir, segment } from './harnais.mjs'
++import { choisirOutil, reglerTaille } from './pilote.mjs'
++
++const XG = 640
++const Y_AXE = 400
++const ETAGES = (process.env.ETENDUE_ETAGES ?? '1,2,3').split(',').map(Number)
++
++const dodo = async (page, ms = 300) => {
++  await page.evaluate((m) => new Promise((r) => setTimeout(r, m)), ms)
++  await frame(page, 6)
++}
++
++async function zoomer(page, x, y, f) {
++  await page.evaluate(([a, b, ff]) => {
++    const c = window.__encre.camera
++    c.stopGlide()
++    c.zoomAtDirect(a, b, ff)
++  }, [x, y, f])
++  await dodo(page, 250)
++  for (let i = 0; i < 30; i++) {
++    const e = await page.evaluate(() => window.__encre.etageCam())
++    if (e.zoomLocal < 2 ** 32 && e.zoomLocal >= 2 ** -4) break
++    await frame(page, 4)
++  }
++}
++
++async function outil(page, nom) {
++  await choisirOutil(page, nom)
++  const lu = await page.evaluate(() => {
++    const T = window.__encre.tools
++    T.setFacet('streamline', 0)
++    return T.brushParams().streamline
++  })
++  if (lu !== 0) throw new Error(`lissage de « ${nom} » : ${lu} au lieu de 0`)
++}
++
++async function touche(page, k) {
++  await page.evaluate(() => document.activeElement?.blur())
++  await page.keyboard.press(k)
++  await frame(page, 2)
++}
++
++const api = (page, nom, e) => page.evaluate(([n, x]) => window.encre.appeler(n, x), [nom, e])
++
++/**
++ * Caméra à l'origine, ×1, puis `etages` plongées de ×5·10⁹ (une bascule chacune).
++ * LA BUTÉE DU ZOOM (constat n°22) se règle sur l'encre la plus profonde du
++ * document : sans encre à l'étage k, on ne descend pas au-delà de k + 1. Chaque
++ * étage intermédiaire reçoit donc une « marche » — un court trait sur un calque
++ * à part, MASQUÉ à la fin : `bboxEncreVisible` ne lit que les calques visibles,
++ * le dessin cadré est donc bien « de l'encre seulement au fond ».
++ */
++async function plonger(page, cdp, etages, loin = 0) {
++  await page.evaluate((L) => {
++    const c = window.__encre.camera
++    c.stopGlide()
++    c.zoomAtDirect(640, 400, 1 / c.tzoom)
++    c.x = L
++    c.y = L
++    c.tx = L
++    c.ty = L
++  }, loin)
++  await dodo(page, 250)
++  let marche = null
++  for (let e = 0; e < etages; e++) {
++    if (e >= 1) {
++      if (marche === null) {
++        const r = await api(page, 'calques.creer', { nom: 'marche' })
++        if (!r.ok) throw new Error(`calque « marche » refusé : ${JSON.stringify(r)}`)
++        marche = r.sortie.id
++        await api(page, 'calques.modifier', { id: marche, actif: true })
++      }
++      await outil(page, 'pinceau')
++      await touche(page, '1')
++      await geste(cdp, segment(600, 650, 700, 650, 10, 0.9), { type: 'pen' })
++      await dodo(page, 200)
++    }
++    for (let k = 0; k < 4; k++) await zoomer(page, XG, Y_AXE, 100)
++    await zoomer(page, XG, Y_AXE, 50)
++  }
++  if (marche !== null) {
++    await api(page, 'calques.modifier', { id: 0, actif: true })
++    await api(page, 'calques.modifier', { id: marche, visible: false })
++    await dodo(page, 200)
++  }
++}
++
++async function tracerCroix(page, cdp) {
++  await outil(page, 'pinceau')
++  await touche(page, '1')
++  await reglerTaille(page, 30)
++  await geste(cdp, segment(200, Y_AXE, 1100, Y_AXE, 45, 0.9), { type: 'pen' })
++  await dodo(page, 300)
++  await outil(page, 'surligneur')
++  await touche(page, '5')
++  await reglerTaille(page, 30)
++  await geste(cdp, segment(XG, 150, XG, 650, 30, 0.9), { type: 'pen' })
++  await dodo(page, 600)
++}
++
++/** Compte, dans un tampon RGBA, l'encre sombre et l'orange. */
++// « orange » = toute TEINTE ni papier ni sombre : le banc juge le CADRAGE, pas la
++// fidélité de couleur (l'export d'un document à un calque rend le surligneur
++// terne — défaut séparé, signalé à part).
++const COMPTER = `(px) => {
++  let sombre = 0, orange = 0
++  for (let i = 0; i < px.length; i += 4) {
++    const r = px[i], g = px[i + 1], b = px[i + 2]
++    if (r < 90 && g < 90 && b < 90) sombre++
++    else if (Math.abs(r - 247) + Math.abs(g - 245) + Math.abs(b - 240) > 40) orange++
++  }
++  return { sombre, orange }
++}`
++
++/** Le canvas tel qu'il vient d'être rendu (`gl.readPixels` dans le ticker, après
++ * le rendu) — `quand` : prédicat évalué à chaque frame (défaut : la prochaine). */
++async function releverEcran(page, quand = null) {
++  await page.evaluate(([compter, q]) => {
++    const X = window.__encre
++    const gl = X.app.renderer.gl
++    const f = (0, eval)(compter)
++    const pred = q === null ? () => true : (0, eval)(q)
++    X.__releve = null
++    const releve = () => {
++      if (!pred(X)) return
++      const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4)
++      gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px)
++      X.__releve = f(px)
++      X.app.ticker.remove(releve)
++    }
++    X.app.ticker.add(releve, undefined, -100)
++  }, [COMPTER, quand])
++}
++const lireReleve = (page) => page.evaluate(() => window.__encre.__releve)
++
++async function mesurerF(page) {
++  await zoomer(page, XG, Y_AXE, 1e-3)
++  await releverEcran(page)
++  await dodo(page, 200)
++  const loin = await lireReleve(page)
++  await touche(page, 'f')
++  await dodo(page, 2000)
++  await releverEcran(page)
++  await dodo(page, 200)
++  const apres = await lireReleve(page)
++  const cam = await page.evaluate(() => window.__encre.etageCam())
++  return { loin, apres, node: cam.node, zoomTotal: cam.zoomTotal }
++}
++
++async function mesurerExport(page) {
++  return page.evaluate(async (compter) => {
++    const E = window.__encre
++    const b = await E.exporter({ cadre: 'tout', telecharger: false })
++    if (!b.ok) return { refus: b.raison ?? b.erreur ?? 'refusé' }
++    const t = E.exportTaille()
++    const px = new Uint8Array(t.w * t.h * 4)
++    for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) px.set(E.exportPixel(x, y), (y * t.w + x) * 4)
++    return { w: t.w, h: t.h, ...(0, eval)(compter)(px) }
++  }, COMPTER)
++}
++
++async function mesurerRejeu(page) {
++  const avant = await page.evaluate(() => window.__encre.camera.poseLocale())
++  await releverEcran(page, `(X) => { const p = X.rejeuProgres(); return p !== null && p.actif && p.traits >= p.total }`)
++  const dem = await page.evaluate(() => window.__encre.rejouer(2, false))
++  let fini = false
++  for (let i = 0; i < 120 && !fini; i++) {
++    await dodo(page, 250)
++    fini = await page.evaluate(() => window.__encre.rejeuProgres()?.actif === false)
++  }
++  await dodo(page, 300)
++  const apres = await page.evaluate(() => window.__encre.camera.poseLocale())
++  return { demarre: dem?.ok ?? dem, image: await lireReleve(page), vue: { avant, apres } }
++}
++/** La vue d'après le rejeu est celle d'avant : même nœud, même zoom local à
++ * 10⁻⁹ près, et un centre à moins d'un DIXIÈME DE PIXEL (écart × zoom local) —
++ * la tolérance de ce que l'œil verrait, pas celle d'un arrondi. */
++const memeVue = (v) => v.avant.nd === v.apres.nd &&
++  Math.abs(v.avant.z - v.apres.z) <= 1e-9 * v.avant.z &&
++  Math.abs(v.avant.x - v.apres.x) * v.avant.z <= 0.1 && Math.abs(v.avant.y - v.apres.y) * v.avant.z <= 0.1
++
++const present = (m) => m !== null && m !== undefined && m.sombre >= 200 && m.orange >= 200
++
++await jouer('banc:etendue-noeuds — A116-0b, l’étendue du dessin au fond du zoom', async (j) => {
++  // LOIN de l'origine (×1 à 5 000 unités de racine) : là où le f64 de la racine
++  // n'a plus les chiffres d'un dessin profond — la mesure de « où ça casse ».
++  const scenes = [
++    { nom: 'RACINE (témoin)', etages: 0, mixte: false, loin: 0 },
++    ...ETAGES.map((e) => ({ nom: `ÉTAGE ${e}`, etages: e, mixte: false, loin: 0 })),
++    ...ETAGES.map((e) => ({ nom: `ÉTAGE ${e} LOIN`, etages: e, mixte: false, loin: 5000 })),
++    { nom: 'MIXTE racine + nœud 1', etages: 1, mixte: true, loin: 0 },
++  ]
++  for (const sc of scenes) {
++    const { page, cdp, fermer } = await ouvrir({ query: '' })
++    try {
++      if (sc.mixte) {
++        // Un pinceau à la racine (en haut de l'écran), puis la croix au nœud 1.
++        await plonger(page, cdp, 0)
++        await outil(page, 'pinceau')
++        await touche(page, '1')
++        await reglerTaille(page, 30)
++        await geste(cdp, segment(200, 200, 1100, 200, 45, 0.9), { type: 'pen' })
++        await dodo(page, 300)
++        await plonger(page, cdp, 1)
++      } else await plonger(page, cdp, sc.etages, sc.loin)
++      await tracerCroix(page, cdp)
++      const doc = await page.evaluate(() => {
++        const X = window.__encre
++        return { node: X.etageCam().node, etage: X.etageCam().etage, nds: X.strokes.filter((s) => !s.deleted && !s.erase && s.layerId === 0).map((s) => s.nd ?? 0) }
++      })
++      j.cas(`prémisse · ${sc.nom} · le dessin est où on l’a tracé`,
++        sc.mixte ? 'calque 0 : un trait nd 0 puis deux nd 1' : `calque 0 : deux traits au nœud de la caméra, étage ${sc.etages}`, doc,
++        sc.mixte ? doc.nds.length === 3 && doc.nds[0] === 0 && doc.nds[1] === 1 && doc.nds[2] === 1
++          : doc.nds.length === 2 && doc.nds.every((n) => n === doc.node) && doc.etage === sc.etages)
++      const f = await mesurerF(page)
++      // MIXTE : le pinceau de la racine domine le cadrage (la croix du nœud 1 y est
++      // sous le pixel) — l'encre sombre doit revenir ; l'orange n'est pas attendu.
++      j.cas(`${sc.nom} · touche F : de loin (encre sous le pixel), F ramène le dessin à l’écran`,
++        sc.mixte ? 'après F : ≥ 200 px d’encre sombre' : 'après F : ≥ 200 px sombres ET orange',
++        f, sc.mixte ? f.apres !== null && f.apres.sombre >= 200 : present(f.apres))
++      const ex = await mesurerExport(page)
++      // L'export « tout » cadre encore à la RACINE (palier 1) : au-delà de
++      // l'étage 1, c'est la tranche suivante (A116-0c, l'export dans un nœud).
++      j.cas(`${sc.nom} · export « tout le dessin » : l’image contient le dessin`,
++        sc.mixte ? '≥ 200 px sombres' : '≥ 200 px sombres ET orange', ex,
++        ex.refus === undefined && (sc.mixte ? ex.sombre >= 200 : present(ex)), sc.etages >= 2 ? { dette: 'A116-0c' } : {})
++      const rj = await mesurerRejeu(page)
++      j.cas(`${sc.nom} · rejeu : la dernière image (queue) contient le dessin`,
++        sc.mixte ? '≥ 200 px sombres' : '≥ 200 px sombres ET orange', { demarre: rj.demarre, image: rj.image },
++        rj.demarre === true && (sc.mixte ? rj.image !== null && rj.image.sombre >= 200 : present(rj.image)))
++      j.cas(`${sc.nom} · rejeu : après lui, la vue est celle d’avant (même nœud, même pose locale)`,
++        'même nœud · même zoom local · centre à < 0,1 px', rj.vue, memeVue(rj.vue))
++      // CONTRE-PREUVE (scènes d'étage ≥ 2) : l'étendue forcée à la racine — le
++      // rejeu et F au fond doivent retomber (vidéo vide, F dans le vide).
++      if (sc.etages >= 2 && !sc.mixte) {
++        await page.evaluate(() => window.__encre.etendueSabotage(true))
++        const rjS = await mesurerRejeu(page)
++        j.cas(`CP · ${sc.nom} · sabotage « étendue à la racine » — « le rejeu montre le dessin »`, '≥ 200 px sombres ET orange',
++          rjS.image, present(rjS.image), { contrePreuve: true })
++        if (sc.loin > 0) {
++          const fS = await mesurerF(page)
++          j.cas(`CP · ${sc.nom} · sabotage « étendue à la racine » — « F ramène le dessin »`, '≥ 200 px sombres ET orange',
++            fS.apres, present(fS.apres), { contrePreuve: true })
++        }
++        await page.evaluate(() => window.__encre.etendueSabotage(false))
++      }
++    } finally {
++      await fermer()
++    }
++  }
++})
